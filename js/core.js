@@ -349,7 +349,11 @@
     'don w reynolds technology cntr': 'REYN',
     'don w reynolds technology center': 'REYN',
     'tulsa main hall': 'TMH',
-    'off campus': 'Off Campus'
+    'off campus': 'Off Campus',
+    'health & environmental tech': 'HET',
+    'health and environmental tech': 'HET',
+    'health & environmental technology': 'HET',
+    'health and environmental technology': 'HET'
   };
   function decodeHtml(s) {
     return String(s == null ? '' : s)
@@ -402,12 +406,18 @@
   function parseBannerSearch(text) {
     var raw = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
     var lines = raw.split('\n').map(function (l) { return decodeHtml(l).replace(/\s+$/, ''); });
-    var recs = [], i = 0, warnings = [], credits = {};
+    var recs = [], i = 0, warnings = [], credits = {}, termName = '';
+    var termLine = /(?:^|\n)\s*Term:\s*([^\n]+)/i.exec(raw);
+    if (termLine) termName = termLine[1].replace(/\s+Subject:.*$/i, '').trim();
+    function isOnlineMeeting(m) {
+      return /web\s*\/?\s*online|^online$/i.test(m.typ || '') || /^online$/i.test(m.bld || '');
+    }
     function skipNoise() {
       while (i < lines.length) {
         var L = lines[i].trim();
         if (!L || /^Class search results$/i.test(L) || /^Show\/hide columns$/i.test(L) ||
-            /^Title\tSubject\tCourse Number\tCRN/i.test(L)) { i++; continue; }
+            /^Title\tSubject\tCourse Number\tCRN/i.test(L) || /^Search Results\b/i.test(L) ||
+            /^Search Again$/i.test(L) || /^Term:\s*/i.test(L)) { i++; continue; }
         break;
       }
     }
@@ -451,6 +461,10 @@
         i++;
       }
       if (!meetings.length) meetings.push({ begin: null, end: null, typ: '', bld: '', room: '', sd: '', ed: '' });
+      var onlineMs = meetings.filter(isOnlineMeeting), physicalMs = meetings.filter(function (m) { return !isOnlineMeeting(m); });
+      var method = '';
+      if (physicalMs.length && onlineMs.length) { meetings = physicalMs; method = 'Blended'; }
+      else if (!physicalMs.length && onlineMs.length) { method = 'Online'; }
       var hr = hours !== '' && !isNaN(+hours) ? +hours : null;
       if (hr != null) credits[courseKey(subj, num)] = hr;
       var typ0 = (meetings[0].typ || '').toLowerCase();
@@ -458,7 +472,7 @@
       meetings.forEach(function (m, mi) {
         recs.push({
           title: title, subj: subj, num: num, crn: crn, hours: hr, inst: inst, pot: pot,
-          campus: campus, maxEnr: maxEnr, sched: sched, attr: attr, mtg: mtg,
+          campus: campus, maxEnr: maxEnr, sched: sched, attr: attr, mtg: mtg, method: method,
           begin: m.begin, end: m.end, typ: m.typ, bld: m.bld, room: m.room, sd: m.sd, ed: m.ed,
           extraMeeting: mi > 0
         });
@@ -474,7 +488,7 @@
         TITLE_SHORT_DESC: r.title, SUBJECT: r.subj, COURSE_NUMBER: r.num, COURSE_REFERENCE_NUMBER: r.crn,
         PRIMARY_INSTRUCTOR_FIRST_NAME: r.inst.first, PRIMARY_INSTRUCTOR_LAST_NAME: r.inst.last,
         CAMPUS_DESC: r.campus, MAXIMUM_ENROLLMENT: r.maxEnr === '' ? '' : r.maxEnr,
-        SCHEDULE_DESC: r.sched, MEETING_TYPE: r.mtg,
+        SCHEDULE_DESC: r.sched, MEETING_TYPE: r.mtg, INSTRUCTION_METHOD_DESC: r.method || '',
         BUILDING: r.bld, ROOM: r.room,
         BEGIN_TIME: r.begin != null ? toHHMM(r.begin) : '',
         END_TIME: r.end != null ? toHHMM(r.end) : '',
@@ -490,13 +504,15 @@
     model.rows.forEach(function (r) { r.isNew = false; });
     model.ext = model.ext || {};
     model.ext.credits = credits;
+    if (termName) model.ext.term = termName;
     var n = recs.length;
     var msg = 'Detected ' + n + ' Banner Class Search section' + (n === 1 ? '' : 's') +
+      (termName ? ' (' + termName + ')' : '') +
       ' (times, rooms, instructors & dates loaded; pick MW/TR days on each card since Banner plain-text doesn\'t include highlighted days).';
     return {
       error: null, rows: n, cols: HEADERS.length, hasHeader: true, delim: '\t',
       warnings: warnings, aoa: modelToAOA(model, { timeFormat: 'HHMM', dateFormat: 'YYYY-MM-DD' }),
-      model: model, source: 'banner-search', smtwtfs: true, message: msg, credits: credits
+      model: model, source: 'banner-search', smtwtfs: true, message: msg, credits: credits, term: termName
     };
   }
 
@@ -587,6 +603,7 @@
     'ETDE 1293': { t: 'AC/DC Circuits II', tl: 1 }, 'ETDE 1343': { t: 'Motors & Controls', tl: 1 },
     'ETDE 1363': { t: 'Electronic Devices & Standards' }, 'ETDE 1373': { t: 'Digital Systems & Microcontrollers' },
     'ETDE 2113': { t: 'Introduction to PLCs', tl: 1 }, 'ETDE 2133': { t: 'Instrumentation' },
+    'ETDE 2183': { t: 'Fiber Optic Fundamentals', tl: 1 },
     'ETDE 2223': { t: 'Electrical Power Distribution' }, 'ETDE 2253': { t: 'Hydraulics & Pneumatics' },
     'ETDE 2273': { t: 'Electronic Control Devices' }, 'ETDE 2809': { t: 'Electrical/Electronic Internship', intern: 1 },
     'ETDE 3143': { t: 'PLC Applications' }, 'ETDE 3213': { t: 'Project Management & Engineering Economics' },

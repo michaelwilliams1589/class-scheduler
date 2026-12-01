@@ -338,6 +338,62 @@ t('Banner Class Search parser (synthetic DEMO data)', () => {
   assert.strictEqual(p.credits['DEMO 4112'], 12);
   assert.strictEqual(p.credits['DEMO 2113'], 3);
 });
+
+t('ETDE 2183 Fiber Optic Fundamentals is 3 credits, lecture+lab', () => {
+  const i = C.catalogInfo('ETDE', '2183', 'Combined lecture and lab');
+  assert.strictEqual(i.known, true);
+  assert.strictEqual(i.title, 'Fiber Optic Fundamentals');
+  assert.strictEqual(i.cr, 3);
+  assert.strictEqual(i.lec, 2);
+  assert.strictEqual(i.lab, 1);
+  assert.strictEqual(i.kind, 'lecture+lab');
+  assert.strictEqual(C.shortBuilding('Health & Environmental Tech'), 'HET');
+  assert.strictEqual(C.shortBuilding('Health and Environmental Technology'), 'HET');
+});
+
+t('Banner Class Search: preamble Term line and blended dual meeting rows', () => {
+  const text = [
+    'Search Results 2 Classes',
+    'Term: Spring 2027 Subject: Electrical & Electronics',
+    'Search Again',
+    'Class search results',
+    'Title\tSubject\tCourse Number\tCRN\tHours\tInstructor\tPart of Term\tMeeting Dates Times and Location\tCampus\tEnrollment/Waitlist\tSchedule Type\tAttribute\tLinked Sections\t',
+    'Show/hide columns',
+    'Fiber Optic Fundamentals\tDEMO\t2183\t91001\t3\tExample, Pat (Primary)',
+    '1\t',
+    'SMTWTFS 09:15 AM - 11:20 AM Type: Combined Lecture/Lab Building: Don W Reynolds Technology Cntr Room: 210 Start Date: 01/11/2027 End Date: 04/22/2027',
+    'SMTWTFS Type: Web/Online Building: Online Room: None Start Date: 01/11/2027 End Date: 04/22/2027',
+    'OSUIT-Okmulgee\t5 of 10 seats remain.',
+    'Combined lecture and lab\t\t\t',
+    'Instrumentation Capstone\tDEMO\t4813\t91002\t3\tSample, Sam (Primary)',
+    '1\t',
+    'SMTWTFS 08:45 AM - 12:15 PM Type: Combined Lecture/Lab Building: Health &amp; Environmental Tech Room: 140 Start Date: 01/11/2027 End Date: 04/22/2027',
+    'OSUIT-Okmulgee\t2 of 8 seats remain.',
+    'Combined lecture and lab\t\t\t'
+  ].join('\n');
+  const p = C.parsePaste(text);
+  assert.strictEqual(p.source, 'banner-search');
+  assert.strictEqual(p.rows, 2);
+  assert.strictEqual(p.term, 'Spring 2027');
+  assert.strictEqual(p.model.ext.term, 'Spring 2027');
+  assert.strictEqual(p.warnings.length, 0);
+  const row = (crn) => p.model.rows.find(r => String(C.get(p.model, r, 'COURSE_REFERENCE_NUMBER')) === crn);
+  const a = row('91001'), m = C.meetingOf(p.model, a);
+  assert.strictEqual(C.courseName(p.model, a), 'DEMO 2183');
+  assert.strictEqual(C.get(p.model, a, 'TITLE_SHORT_DESC'), 'Fiber Optic Fundamentals');
+  assert.strictEqual(C.get(p.model, a, 'INSTRUCTION_METHOD_DESC'), 'Blended');
+  assert.strictEqual(m.bld, 'REYN');
+  assert.strictEqual(m.room, '210');
+  assert.strictEqual(m.b, 9 * 60 + 15);
+  assert.strictEqual(m.e, 11 * 60 + 20);
+  assert.ok(!p.model.rows.some(r => C.get(p.model, r, 'BUILDING') === 'Online'));
+  const cap = row('91002'), cm = C.meetingOf(p.model, cap);
+  assert.strictEqual(cm.bld, 'HET');
+  assert.strictEqual(cm.room, '140');
+  assert.strictEqual(C.get(p.model, cap, 'INSTRUCTION_METHOD_DESC'), '');
+  assert.strictEqual(C.get(p.model, a, 'ACADEMIC_PERIOD'), '202720');
+});
+
 t('snap daytime starts to nearest anchor, leave evening classes alone', () => {
   const anchors = C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT);
   // 8:00 AM (480) is 30 min from 7:30 and 45 from 8:45 → 7:30; 135 min length stays 135

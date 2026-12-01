@@ -495,3 +495,38 @@ body.whole-cal .cc-n { font-size: 12px; }
 @media print {
   .course-counts { display: none !important; }
 }
+
+/* ===== How-To Guide ===== */
+.help-dialog { width: min(820px, 96vw); max-height: min(92vh, 900px); padding: 0; overflow: hidden; }
+.help-dialog[open] { display: flex; flex-direction: column; }
+.help-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 16px 18px 10px; border-bottom: 1px solid var(--border); background: var(--panel); }
+.help-top h2 { margin: 0 0 2px; font-size: 20px; }
+.help-top-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.help-nav { display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 8px 18px; border-bottom: 1px solid var(--border); background: var(--panel2); position: sticky; top: 0; z-index: 2; }
+.help-nav a { font-size: 12.5px; font-weight: 600; color: var(--accent); text-decoration: none; padding: 2px 0; }
+.help-nav a:hover { text-decoration: underline; }
+.help-body { overflow: auto; padding: 6px 20px 24px; min-height: 0; flex: 1; }
+.help-body section { margin: 18px 0 8px; scroll-margin-top: 8px; }
+.help-body h3 { margin: 0 0 8px; font-size: 17px; }
+.help-body p, .help-body li { line-height: 1.5; }
+.help-body ul, .help-body ol { margin: 0 0 10px; padding-left: 1.25em; }
+.help-body li { margin: 0 0 6px; }
+.help-tip, .help-warn { border-radius: 10px; padding: 8px 12px; margin: 10px 0 0; font-size: 13.5px; }
+.help-tip { background: var(--ok-soft); border: 1px solid color-mix(in srgb, var(--ok) 35%, var(--border)); }
+.help-warn { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 40%, var(--border)); }
+.help-cheat { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0 12px; }
+.help-cheat th, .help-cheat td { text-align: left; vertical-align: top; border: 1px solid var(--border); padding: 6px 8px; }
+.help-cheat th { background: var(--panel2); }
+.help-cheat tr:nth-child(even) td { background: color-mix(in srgb, var(--panel2) 65%, transparent); }
+.help-print { display: none; }
+@media print {
+  body.printing-guide header, body.printing-guide .app, body.printing-guide footer,
+  body.printing-guide .lib-warn, body.printing-guide dialog, body.printing-guide .toast-wrap,
+  body.printing-guide .file-overlay, body.printing-guide .popover { display: none !important; }
+  body.printing-guide .help-print { display: block !important; padding: 0 8px; color: #111; }
+  body.printing-guide .help-print h2 { margin: 0 0 8px; }
+  body.printing-guide .help-print h3 { margin: 16px 0 6px; page-break-after: avoid; }
+  body.printing-guide .help-print section { page-break-inside: avoid; }
+  body.printing-guide .help-print .help-tip, body.printing-guide .help-print .help-warn { border: 1px solid #999; padding: 6px 8px; }
+  body.printing-guide .help-print .help-cheat th, body.printing-guide .help-print .help-cheat td { border: 1px solid #999; }
+}

@@ -293,7 +293,8 @@
     b.textContent = n ? '⚠ ' + n + ' conflict' + (n > 1 ? 's' : '') : '✓ No conflicts';
     var st = C.stats(model);
     var ap = model.rows.length ? C.get(model, model.rows[0], 'ACADEMIC_PERIOD') : '';
-    $('termLabel').textContent = (ap ? 'Term ' + ap + ' · ' : '') + st.scheduled + ' / ' + st.total + ' scheduled' + (model.fileName ? ' · ' + model.fileName : '');
+    var termName = (model.ext && model.ext.term) || '';
+    $('termLabel').textContent = (termName ? termName + ' · ' : (ap ? 'Term ' + ap + ' · ' : '')) + st.scheduled + ' / ' + st.total + ' scheduled' + (model.fileName ? ' · ' + model.fileName : '');
     $('progressText').textContent = st.scheduled + ' / ' + st.total;
     var f = $('progressFill'); f.style.width = (st.total ? 100 * st.scheduled / st.total : 0) + '%'; f.classList.toggle('done', st.total > 0 && st.scheduled === st.total);
   }
@@ -473,6 +474,20 @@
     var d = String(C.get(model, r0, 'SUB_ACADEMIC_PERIOD_DESC') || '').trim(), ap = String(C.get(model, r0, 'ACADEMIC_PERIOD') || '').trim();
     return settings.prTerm || (ap ? 'Term ' + ap : '') + (d && !/full/i.test(d) ? ' · ' + d : '');
   }
+  function openHelp() {
+    var d = $('helpDialog'); if (!d) return;
+    d.showModal();
+    var body = $('helpBody'); if (body) body.scrollTop = 0;
+  }
+  function printGuide() {
+    var src = $('helpBody'), dest = $('helpPrint');
+    if (!src || !dest) return;
+    dest.innerHTML = '<h1>Class Scheduler How-To Guide</h1><p>A plain-English handbook for the live app at your computer. Everything stays in the browser.</p>' + src.innerHTML;
+    dest.hidden = false;
+    document.body.classList.add('printing-guide');
+    if ($('helpDialog').open) $('helpDialog').close();
+    setTimeout(function () { window.print(); }, 50);
+  }
   function openPrint() {
     if (!model) return;
     $('prDept').value = settings.prDept || 'Instrumentation & Automation';
@@ -526,7 +541,7 @@
     renderGrid();
     setTimeout(function () { window.print(); }, 50);
   }
-  window.addEventListener('afterprint', function () { document.body.classList.remove('printing-pack'); document.body.classList.remove('pk-grid'); });
+  window.addEventListener('afterprint', function () { document.body.classList.remove('printing-pack'); document.body.classList.remove('pk-grid'); document.body.classList.remove('printing-guide'); var hp = $('helpPrint'); if (hp) { hp.hidden = true; hp.innerHTML = ''; } });
 
   // ---------- standalone seat time calculator ----------
   function openSeatCalc() {
@@ -1250,6 +1265,18 @@
     $('btnDemo').onclick = $('welcomeDemo').onclick = loadDemo;
     $('btnExport').onclick = openExport;
     $('btnPrint').onclick = openPrint;
+    if ($('btnHelp')) $('btnHelp').onclick = openHelp;
+    if ($('welcomeHelp')) $('welcomeHelp').onclick = openHelp;
+    if ($('helpClose')) $('helpClose').onclick = function () { if ($('helpDialog').open) $('helpDialog').close(); };
+    if ($('helpPrintBtn')) $('helpPrintBtn').onclick = printGuide;
+    if ($('helpNav')) $('helpNav').addEventListener('click', function (e) {
+      var a = e.target.closest('a'); if (!a) return;
+      var id = (a.getAttribute('href') || '').replace('#', '');
+      var t = id && document.getElementById(id);
+      if (!t) return;
+      e.preventDefault();
+      t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     $('prGo').onclick = function (e) { e.preventDefault(); doPrintPack(); };
     $('prExport').onclick = function () { $('printDialog').close(); openExport(); };
     $('btnSeat').onclick = openSeatCalc;
@@ -1661,9 +1688,10 @@
     if (mode === 'append' && model && model.rows.length) {
       mutate(function () {
         C.appendModel(model, p.model);
-        if (p.model.ext && p.model.ext.credits) {
+        if (p.model.ext) {
           model.ext = model.ext || {};
-          model.ext.credits = Object.assign({}, model.ext.credits || {}, p.model.ext.credits);
+          if (p.model.ext.credits) model.ext.credits = Object.assign({}, model.ext.credits || {}, p.model.ext.credits);
+          if (p.model.ext.term && !model.ext.term) model.ext.term = p.model.ext.term;
         }
         if (doAuto) C.autoPlace(model, { anchors: settings.anchors, snap: false, blank: false, defaultDuration: settings.defaultDuration, rules: settings.seat });
       }, { editor: true });
