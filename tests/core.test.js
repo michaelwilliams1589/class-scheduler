@@ -394,4 +394,50 @@ t('auto-place blank classes across anchors (MW/TR, seat-time length)', () => {
   assert.strictEqual(C.findConflicts(m).length, 0);
 });
 
+t('courseCounts groups unique sections, dedupes same-CRN meetings, and formats the tooltip', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (fields) => C.addRow(m, Object.assign({ SUBJECT: 'ETDE' }, fields)).row;
+  add({ COURSE_REFERENCE_NUMBER: '101', COURSE_NUMBER: '1363', TITLE_SHORT_DESC: 'Electronic Devices & Standards', CAMPUS_DESC: 'OSUIT-Okmulgee', MAXIMUM_ENROLLMENT: 10, PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum', M: 'M', W: 'W', BEGIN_TIME: '0730', END_TIME: '0845' });
+  add({ COURSE_REFERENCE_NUMBER: '102', COURSE_NUMBER: '1363', TITLE_SHORT_DESC: 'Electronic Devices & Standards', CAMPUS_DESC: 'OSUIT-Okmulgee', MAXIMUM_ENROLLMENT: 10, PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum' });
+  add({ COURSE_REFERENCE_NUMBER: '103', COURSE_NUMBER: '1363', TITLE_SHORT_DESC: 'Electronic Devices & Standards', CAMPUS_DESC: 'OSUIT-Okmulgee', MAXIMUM_ENROLLMENT: 10, PRIMARY_INSTRUCTOR_FIRST_NAME: 'Michael', PRIMARY_INSTRUCTOR_LAST_NAME: 'Williams' });
+  add({ COURSE_REFERENCE_NUMBER: '104', COURSE_NUMBER: '1363', TITLE_SHORT_DESC: 'Electronic Devices & Standards', CAMPUS_DESC: 'OSUIT-Tulsa', MAXIMUM_ENROLLMENT: 10, PRIMARY_INSTRUCTOR_FIRST_NAME: 'Darrel', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cunningham' });
+  // second meeting of CRN 101 (Mon lecture already added; this is a Wed lab row) must not count as a 5th class
+  add({ COURSE_REFERENCE_NUMBER: '101', COURSE_NUMBER: '1363', TITLE_SHORT_DESC: 'Electronic Devices & Standards', CAMPUS_DESC: 'OSUIT-Okmulgee', MAXIMUM_ENROLLMENT: 10, PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum', W: 'W', BEGIN_TIME: '1000', END_TIME: '1115' });
+  add({ COURSE_REFERENCE_NUMBER: '201', COURSE_NUMBER: '1293', TITLE_SHORT_DESC: 'AC/DC Circuits II', CAMPUS_DESC: 'OSUIT-Okmulgee', MAXIMUM_ENROLLMENT: 10, PRIMARY_INSTRUCTOR_FIRST_NAME: 'Matthew', PRIMARY_INSTRUCTOR_LAST_NAME: 'Williams' });
+  add({ COURSE_REFERENCE_NUMBER: '202', COURSE_NUMBER: '1293', TITLE_SHORT_DESC: 'AC/DC Circuits II', CAMPUS_DESC: 'OSUIT-Okmulgee', MAXIMUM_ENROLLMENT: 10, PRIMARY_INSTRUCTOR_FIRST_NAME: 'Matthew', PRIMARY_INSTRUCTOR_LAST_NAME: 'Williams' });
+  // untitled / no course code falls back to the title (do not default SUBJECT)
+  C.addRow(m, { TITLE_SHORT_DESC: 'Special Topics', CAMPUS_DESC: 'OSUIT-Okmulgee' });
+  const out = C.courseCounts(m);
+  assert.strictEqual(out.totalCourses, 3);
+  assert.strictEqual(out.totalSections, 7); // 4 + 2 + 1, not 8
+  const a = out.courses.find(c => c.code === 'ETDE 1293');
+  const e = out.courses.find(c => c.code === 'ETDE 1363');
+  const tpc = out.courses.find(c => c.key === 'Special Topics');
+  assert.ok(a && e && tpc);
+  assert.strictEqual(out.courses[0].code, 'ETDE 1293'); // sorted by course code
+  assert.strictEqual(a.count, 2); assert.strictEqual(a.scheduled, 0); assert.strictEqual(a.unscheduled, 2);
+  assert.strictEqual(e.count, 4); assert.strictEqual(e.scheduled, 1); assert.strictEqual(e.unscheduled, 3);
+  assert.strictEqual(e.totalSeats, 40);
+  assert.strictEqual(e.campuses['OSUIT-Okmulgee'], 3);
+  assert.strictEqual(e.campuses['OSUIT-Tulsa'], 1);
+  assert.strictEqual(e.instructors['Amanda Cullum'], 2);
+  assert.strictEqual(e.instructors['Michael Williams'], 1);
+  assert.strictEqual(e.instructors['Darrel Cunningham'], 1);
+  assert.strictEqual(tpc.count, 1);
+  const tip = C.formatCourseCountTip(e);
+  assert.ok(tip.startsWith('ETDE 1363 Electronic Devices & Standards: 4 sections (3 Okmulgee, 1 Tulsa)'));
+  assert.ok(tip.includes('40 max seats'));
+  assert.ok(tip.includes('Cullum (2)'));
+  assert.ok(tip.includes('Cunningham (1)'));
+  assert.ok(tip.includes('Williams (1)'));
+  assert.ok(tip.includes('3 unscheduled'));
+  const m2 = C.modelFromAOA([C.HEADERS.slice()]);
+  C.addRow(m2, { SUBJECT: 'ETDE', COURSE_NUMBER: '2223', TITLE_SHORT_DESC: 'Electrical Power Distribution', COURSE_REFERENCE_NUMBER: '1', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Matthew', PRIMARY_INSTRUCTOR_LAST_NAME: 'Williams', CAMPUS_DESC: 'OSUIT-Okmulgee' });
+  C.addRow(m2, { SUBJECT: 'ETDE', COURSE_NUMBER: '2223', TITLE_SHORT_DESC: 'Electrical Power Distribution', COURSE_REFERENCE_NUMBER: '2', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Michael', PRIMARY_INSTRUCTOR_LAST_NAME: 'Williams', CAMPUS_DESC: 'OSUIT-Okmulgee' });
+  const tip2 = C.formatCourseCountTip(C.courseCounts(m2).courses[0]);
+  assert.ok(tip2.includes('M. Williams (1)'));
+  assert.notStrictEqual(tip2.indexOf('M. Williams (1)'), tip2.lastIndexOf('M. Williams (1)'));
+});
+
+
 console.log(n + ' tests passed');

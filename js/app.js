@@ -17,7 +17,7 @@
   var model = null;     // {headers,map,rows,nextId,sheetName,fileName}
   var settings = loadSettings();
   var palette = loadPalette();   // hand-added instructor names and rooms (saved in localStorage)
-  var ui = { selected: null, view: 'board', armed: null, flashId: null, status: 'unscheduled', q: '', campus: '', subject: '', gRoom: '', gInst: '', gCampus: '', hInst: '', wholeCal: false, hideEmpty: false };
+  var ui = { selected: null, view: 'board', armed: null, flashId: null, status: 'unscheduled', q: '', campus: '', subject: '', gRoom: '', gInst: '', gCampus: '', hInst: '', gCourse: '', courseOpen: true, wholeCal: false, hideEmpty: false };
   var undoStack = [], redoStack = [], lastCoalesce = { key: null, t: 0 };
   var conflicts = [], conflictIdx = {};
   var dragState = null, lastDown = { t: 0, target: null }, lastPasteSource = '';
@@ -120,6 +120,22 @@
         '<span class="hs-n">' + esc(instLabel(e)) + internTag + '</span><span class="hs-h">' + fmtH(e.hours) + '</span><span class="hs-bar"><i style="width:' + pct + '%"></i></span><span class="hs-s">' + esc(loadLabel(e.hours)) + '</span></button>';
     }).join('') + (ui.hInst ? '<button type="button" class="btn small" data-hinst="">Show all</button>' : '');
   }
+  function renderCourseCounts() {
+    var el = $('courseCounts'); if (!el) return;
+    if (!model || !model.rows.length) { el.hidden = true; el.innerHTML = ''; return; }
+    var out = C.courseCounts(model);
+    el.hidden = false;
+    el.classList.toggle('collapsed', !ui.courseOpen);
+    var head = '<div class="cc-head"><span class="cc-title">Course counts <small>' + out.totalSections + ' section' + (out.totalSections === 1 ? '' : 's') + ' across ' + out.totalCourses + ' course' + (out.totalCourses === 1 ? '' : 's') + '</small></span>' +
+      (ui.gCourse ? '<button type="button" class="btn small" data-cc="">Show all</button>' : '') +
+      '<button type="button" class="btn small toggle" data-cc-toggle="1">' + (ui.courseOpen ? 'Hide' : 'Show') + '</button></div>';
+    var chips = out.courses.map(function (e) {
+      return '<button type="button" class="cc' + (ui.gCourse === e.key ? ' on' : '') + '" data-cc="' + esc(e.key) + '" title="' + esc(C.formatCourseCountTip(e)) + '"><span class="cc-code">' + esc(e.code) + '</span>' +
+        (e.title && e.title !== e.code ? '<span class="cc-title-s">· ' + esc(e.title) + '</span>' : '') +
+        '<span class="cc-n">' + e.count + '</span></button>';
+    }).join('');
+    el.innerHTML = head + '<div class="cc-chips">' + chips + '</div>';
+  }
   function timeRange(m) { return m.b != null ? C.fmt12(m.b) + (m.e != null ? '–' + C.fmt12(m.e) : '') : ''; }
   function dayStr(m) { return m.days.join(''); }
   function snapshot() { return JSON.stringify(model); }
@@ -151,7 +167,7 @@
   }
   function setModel(m) {
     undoStack = []; redoStack = []; model = m; ui.selected = null; ui.armed = null;
-    ui.gRoom = ui.gInst = ui.gCampus = ui.q = ui.campus = ui.subject = '';
+    ui.gRoom = ui.gInst = ui.gCampus = ui.hInst = ui.gCourse = ui.q = ui.campus = ui.subject = '';
     $('search').value = '';
     saveModel(); refresh({ editor: true });
   }
@@ -197,9 +213,14 @@
       if (ui.status === 'problem' && !(conflictIdx[r.id] || (m.scheduled && isOffAnchor(m)) || (m.scheduled && seatProblem(r)))) return false;
       if (ui.campus && g(r, 'CAMPUS_DESC') !== ui.campus) return false;
       if (ui.subject && g(r, 'SUBJECT') !== ui.subject) return false;
+      if (ui.gCourse && courseKeyOf(r) !== ui.gCourse) return false;
       if (q && rowText(r).indexOf(q) < 0) return false;
       return true;
     });
+  }
+  function courseKeyOf(r) {
+    var code = (String(g(r, 'SUBJECT') || '').trim().toUpperCase() + ' ' + String(g(r, 'COURSE_NUMBER') || '').trim()).trim();
+    return code || String(g(r, 'TITLE_SHORT_DESC') || '').trim() || '(untitled)';
   }
   function gridRows() {
     return rowsOf().filter(function (r) {
@@ -208,6 +229,7 @@
       if (ui.gInst && m.instKey !== ui.gInst) return false;
       if (ui.hInst && nameKey(g(r, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), g(r, 'PRIMARY_INSTRUCTOR_LAST_NAME')) !== ui.hInst) return false;
       if (ui.gCampus && g(r, 'CAMPUS_DESC') !== ui.gCampus) return false;
+      if (ui.gCourse && courseKeyOf(r) !== ui.gCourse) return false;
       return true;
     });
   }
@@ -228,7 +250,7 @@
     $('btnExport').disabled = !has; $('btnPrint').disabled = !has;
     $('btnUndo').disabled = !undoStack.length; $('btnRedo').disabled = !redoStack.length;
     renderHeader(has);
-    renderFilters(); renderTrays(); renderHoursStrip(); renderSnapBar(); renderAutoPlaceBtn();
+    renderFilters(); renderTrays(); renderHoursStrip(); renderCourseCounts(); renderSnapBar(); renderAutoPlaceBtn();
     applyWholeCal();
     if (has) {
       renderViews(); renderPrintBits();
@@ -239,9 +261,13 @@
   }
   function renderViews() { renderBoard(); renderGrid(); renderTable(); }
   function setWholeCal(on) {
-    ui.wholeCal = !!on;
+    on = !!on;
+    if (on && !ui.wholeCal) { ui._courseOpenSaved = ui.courseOpen; ui.courseOpen = false; }
+    if (!on && ui.wholeCal && ui._courseOpenSaved != null) ui.courseOpen = ui._courseOpenSaved;
+    ui.wholeCal = on;
     if (!ui.wholeCal) document.body.classList.remove('hide-empty');
     applyWholeCal();
+    renderCourseCounts();
   }
   function applyWholeCal() {
     document.body.classList.toggle('whole-cal', !!ui.wholeCal);
@@ -302,7 +328,7 @@
     fillSelect($('gRoom'), knownRooms(), ui.gRoom, 'All');
     fillSelect($('gInstructor'), knownInstructors(), ui.gInst, 'All');
     fillSelect($('gCampus'), uniq(rows.map(function (r) { return g(r, 'CAMPUS_DESC'); })), ui.gCampus, 'All');
-    $('btnClearFilters').hidden = !(ui.gRoom || ui.gInst || ui.gCampus || ui.hInst);
+    $('btnClearFilters').hidden = !(ui.gRoom || ui.gInst || ui.gCampus || ui.hInst || ui.gCourse);
     $('colorMode').value = settings.colorMode; $('showWeekend').checked = settings.showWeekend; $('zoom').value = settings.zoom;
     document.querySelectorAll('#statusSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.status === ui.status); });
     document.querySelectorAll('#viewSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.view === ui.view); });
@@ -426,7 +452,7 @@
       }).join('') + '</tbody></table>';
   }
   function renderTable() {
-    var rows = model.rows.slice().sort(function (a, b) { return cname(a).localeCompare(cname(b), undefined, { numeric: true }) || String(g(a, 'COURSE_REFERENCE_NUMBER')).localeCompare(String(g(b, 'COURSE_REFERENCE_NUMBER'))); });
+    var rows = model.rows.slice().filter(function (r) { return !ui.gCourse || courseKeyOf(r) === ui.gCourse; }).sort(function (a, b) { return cname(a).localeCompare(cname(b), undefined, { numeric: true }) || String(g(a, 'COURSE_REFERENCE_NUMBER')).localeCompare(String(g(b, 'COURSE_REFERENCE_NUMBER'))); });
     $('tableWrap').innerHTML = tableHTML(rows, { editable: true });
   }
   function renderPrintBits() {
@@ -434,6 +460,7 @@
     if (ui.gRoom) f.push('Room: ' + ($('gRoom').selectedOptions[0] || {}).text);
     if (ui.gInst) f.push('Instructor: ' + ($('gInstructor').selectedOptions[0] || {}).text);
     if (ui.gCampus) f.push('Campus: ' + ui.gCampus);
+    if (ui.gCourse) f.push('Course: ' + ui.gCourse);
     var st = C.stats(model), ap = C.get(model, model.rows[0], 'ACADEMIC_PERIOD');
     $('printHead').innerHTML = '<h1>Class Schedule' + (ap ? ' — Term ' + esc(ap) : '') + '</h1><p>' + st.scheduled + ' of ' + st.total + ' sections scheduled' + (f.length ? ' · ' + esc(f.join(' · ')) : ' · All rooms and instructors') + ' · Printed ' + new Date().toLocaleDateString() + '</p>';
     var rows = model.rows.slice().sort(function (a, b) { return cname(a).localeCompare(cname(b), undefined, { numeric: true }); });
@@ -466,7 +493,17 @@
       Object.keys(tot).forEach(function (k) { if (!list.some(function (x) { return x.key === k; })) list.push({ key: k, first: tot[k].first, last: tot[k].last, hours: tot[k].hours, sections: tot[k].sections }); });
       h += '<h2>Instructor workload</h2><table class="pp-tbl"><thead><tr><th>Instructor</th><th>Sections</th><th>Teaching hours</th><th>Target</th><th>Status</th></tr></thead><tbody>' +
         list.map(function (e) { return '<tr><td>' + esc(instLabel(e)) + '</td><td>' + e.sections + '</td><td><b>' + fmtH(e.hours) + '</b></td><td>' + r.target + '</td><td>' + esc(loadLabel(e.hours)) + '</td></tr>'; }).join('') + '</tbody></table>' +
-        '<p class="pp-note">Teaching hours = catalog credit hours × % responsibility (each CRN counted once).</p>';
+        '<p class="pp-note">Teaching hours = catalog credit hours × % responsibility (each CRN counted once). Internships use the Internship load hours setting (default 0).</p>';
+    }
+    if (o.counts) {
+      var cc = C.courseCounts(model);
+      h += '<h2>Course Section Counts</h2><table class="pp-tbl"><thead><tr><th>Course</th><th>Title</th><th>Sections</th><th>Scheduled</th><th>Campuses</th><th>Instructors</th><th>Max seats</th></tr></thead><tbody>' +
+        cc.courses.map(function (e) {
+          var camps = Object.keys(e.campuses).sort().map(function (c) { return e.campuses[c] + ' ' + String(c).replace(/^OSUIT[-\s]*/i, ''); }).join(', ');
+          var insts = Object.keys(e.instructors).sort(function (a, b) { return a.split(/\s+/).pop().localeCompare(b.split(/\s+/).pop()); }).map(function (n) { return n + ' (' + e.instructors[n] + ')'; }).join(', ');
+          return '<tr><td><b>' + esc(e.code) + '</b></td><td>' + esc(e.title) + '</td><td><b>' + e.count + '</b></td><td>' + e.scheduled + ' of ' + e.count + '</td><td>' + esc(camps) + '</td><td>' + esc(insts) + '</td><td>' + (e.totalSeats || '—') + '</td></tr>';
+        }).join('') +
+        '<tr><td colspan="2"><b>Total</b></td><td><b>' + cc.totalSections + '</b></td><td colspan="4">' + cc.totalCourses + ' course' + (cc.totalCourses === 1 ? '' : 's') + '</td></tr></tbody></table>';
     }
     if (o.table) {
       h += '<h2>Complete schedule</h2><table class="pp-tbl"><thead><tr><th>CRN</th><th>Course</th><th>Title</th><th>Days</th><th>Start–End</th><th>Bldg / Room</th><th>Instructor</th><th>Hours</th><th>Seat time</th><th>Campus</th><th>Max</th><th>Restrictions</th></tr></thead><tbody>' +
@@ -481,7 +518,7 @@
     return h;
   }
   function doPrintPack() {
-    var o = { dept: $('prDept').value.trim() || 'Instrumentation & Automation', term: $('prTerm').value.trim(), grid: $('prGrid').checked, sum: $('prSum').checked, table: $('prTable').checked };
+    var o = { dept: $('prDept').value.trim() || 'Instrumentation & Automation', term: $('prTerm').value.trim(), grid: $('prGrid').checked, sum: $('prSum').checked, counts: $('prCounts') ? $('prCounts').checked : true, table: $('prTable').checked };
     settings.prDept = o.dept; settings.prTerm = o.term !== termText() ? o.term : ''; saveSettings();
     $('printPack').innerHTML = buildPrintPack(o);
     document.body.classList.add('printing-pack'); document.body.classList.toggle('pk-grid', o.grid);
@@ -1223,6 +1260,19 @@
       refresh();
       if (ui.hInst) { var h = hoursList().find(function (x) { return x.key === k; }); toast('Showing only ' + (h ? instLabel(h) : 'this instructor') + '’s classes. Click the name again to show all.'); }
     });
+    $('courseCounts').addEventListener('click', function (e) {
+      if (e.target.closest('[data-cc-toggle]')) {
+        ui.courseOpen = !ui.courseOpen;
+        if (!ui.wholeCal) ui._courseOpenSaved = ui.courseOpen;
+        renderCourseCounts();
+        return;
+      }
+      var b = e.target.closest('[data-cc]'); if (!b) return;
+      var k = b.dataset.cc;
+      ui.gCourse = (k && ui.gCourse !== k) ? k : '';
+      refresh();
+      if (ui.gCourse) toast('Showing only ' + ui.gCourse + '. Click the chip again or Show all to see every class.');
+    });
     $('instPills').addEventListener('dblclick', function (e) {
       var pill = e.target.closest('.pill-d.inst'); if (!pill) return;
       var key = pill.dataset.pk, p = palette.instructors.find(function (x) { return nameKey(x.first, x.last) === key; });
@@ -1287,7 +1337,7 @@
     $('gRoom').onchange = function (e) { ui.gRoom = e.target.value; refresh(); };
     $('gInstructor').onchange = function (e) { ui.gInst = e.target.value; refresh(); };
     $('gCampus').onchange = function (e) { ui.gCampus = e.target.value; refresh(); };
-    $('btnClearFilters').onclick = function () { ui.gRoom = ui.gInst = ui.gCampus = ui.hInst = ''; refresh(); };
+    $('btnClearFilters').onclick = function () { ui.gRoom = ui.gInst = ui.gCampus = ui.hInst = ui.gCourse = ''; refresh(); };
     $('colorMode').onchange = function (e) { settings.colorMode = e.target.value; saveSettings(); renderViews(); };
     $('showWeekend').onchange = function (e) { settings.showWeekend = e.target.checked; saveSettings(); renderViews(); };
     $('zoom').oninput = function (e) { settings.zoom = +e.target.value; saveSettings(); renderGrid(); };

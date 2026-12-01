@@ -869,6 +869,85 @@
     return { placed: placed, internships: internships, blank: blank, already: already };
   }
 
+  /** Group unique sections by course code (SUBJECT + COURSE_NUMBER, or title if the code is blank).
+   *  A second meeting row that shares a non-empty CRN is not counted as a second class.
+   *  Returns { courses: [{key, code, title, count, scheduled, unscheduled, totalSeats, campuses, instructors}], totalSections, totalCourses }. */
+  function courseCounts(model) {
+    var map = {}, list = [], seen = {};
+    (model && model.rows ? model.rows : []).forEach(function (row) {
+      var subj = String(get(model, row, 'SUBJECT') || '').trim().toUpperCase();
+      var num = String(get(model, row, 'COURSE_NUMBER') || '').trim();
+      var title = String(get(model, row, 'TITLE_SHORT_DESC') || '').trim();
+      var code = (subj + ' ' + num).trim();
+      var key = code || title || '(untitled)';
+      var crn = String(get(model, row, 'COURSE_REFERENCE_NUMBER') || '').trim();
+      var dedupe = crn ? (key + '#' + crn) : (key + '#row' + row.id);
+      var e = map[key];
+      if (!e) {
+        e = map[key] = { key: key, code: code || key, title: title, count: 0, scheduled: 0, unscheduled: 0, totalSeats: 0, campuses: {}, instructors: {} };
+        list.push(e);
+      }
+      if (title && title.length > (e.title || '').length) e.title = title;
+      var m = meetingOf(model, row);
+      if (seen[dedupe]) {
+        if (m.scheduled && seen[dedupe] === 'unscheduled') {
+          seen[dedupe] = 'scheduled';
+          e.scheduled++;
+          e.unscheduled = Math.max(0, e.unscheduled - 1);
+        }
+        return;
+      }
+      seen[dedupe] = m.scheduled ? 'scheduled' : 'unscheduled';
+      e.count++;
+      if (m.scheduled) e.scheduled++; else e.unscheduled++;
+      var seats = parseFloat(get(model, row, 'MAXIMUM_ENROLLMENT'));
+      if (isFinite(seats) && seats > 0) e.totalSeats += seats;
+      var camp = String(get(model, row, 'CAMPUS_DESC') || '').trim();
+      if (camp) e.campuses[camp] = (e.campuses[camp] || 0) + 1;
+      var first = String(get(model, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME') || '').trim();
+      var last = String(get(model, row, 'PRIMARY_INSTRUCTOR_LAST_NAME') || '').trim();
+      var iname = (first + ' ' + last).trim();
+      if (iname) e.instructors[iname] = (e.instructors[iname] || 0) + 1;
+    });
+    list.sort(function (a, b) { return a.code.localeCompare(b.code, undefined, { numeric: true }); });
+    var totalSections = 0;
+    list.forEach(function (e) { totalSections += e.count; });
+    return { courses: list, totalSections: totalSections, totalCourses: list.length };
+  }
+  function shortCampusName(s) {
+    return String(s || '').replace(/^OSUIT[-\s]*/i, '').trim() || String(s || '');
+  }
+  function shortInstructorLabel(full, allNames) {
+    var parts = String(full || '').trim().split(/\s+/);
+    var last = parts[parts.length - 1] || '', first = parts[0] || '';
+    var same = 0;
+    (allNames || []).forEach(function (n) {
+      var p = String(n || '').trim().split(/\s+/);
+      if ((p[p.length - 1] || '').toLowerCase() === last.toLowerCase()) same++;
+    });
+    if (same > 1 && first) return first.charAt(0).toUpperCase() + '. ' + last;
+    return last || full;
+  }
+  /** e.g. "ETDE 1363 Electronic Devices & Standards: 4 sections (3 Okmulgee, 1 Tulsa) · 40 max seats · Cullum (2), M. Williams (1), Cunningham (1)" */
+  function formatCourseCountTip(e) {
+    e = e || {};
+    var title = (e.code + (e.title && e.title !== e.code ? ' ' + e.title : '')).trim() || 'Course';
+    var campKeys = Object.keys(e.campuses || {}).sort(function (a, b) { return shortCampusName(a).localeCompare(shortCampusName(b)); });
+    var campBits = campKeys.map(function (c) { return e.campuses[c] + ' ' + shortCampusName(c); });
+    var names = Object.keys(e.instructors || {}).sort(function (a, b) {
+      var la = a.split(/\s+/).pop().toLowerCase(), lb = b.split(/\s+/).pop().toLowerCase();
+      return la === lb ? a.localeCompare(b) : la.localeCompare(lb);
+    });
+    var instBits = names.map(function (n) { return shortInstructorLabel(n, names) + ' (' + e.instructors[n] + ')'; });
+    var s = title + ': ' + (e.count || 0) + ' section' + (e.count === 1 ? '' : 's');
+    if (campBits.length) s += ' (' + campBits.join(', ') + ')';
+    if (e.totalSeats) s += ' · ' + e.totalSeats + ' max seats';
+    if (instBits.length) s += ' · ' + instBits.join(', ');
+    if (e.unscheduled) s += ' · ' + e.unscheduled + ' unscheduled';
+    return s;
+  }
+
+
   var Core = {
     HEADERS: HEADERS, DAYS: DAYS, DAY_NAMES: DAY_NAMES, DEFAULT_ANCHORS_TEXT: DEFAULT_ANCHORS_TEXT, DURATION_PRESETS: DURATION_PRESETS,
     norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
@@ -880,7 +959,7 @@
     EVENING_START: EVENING_START, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,
     appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow,
     CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare,
-    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown,
+    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown, courseCounts: courseCounts, formatCourseCountTip: formatCourseCountTip,
     daysOf: daysOf, applyDays: applyDays, isInternshipRow: isInternshipRow, placementConflicts: placementConflicts,
     slotOccupancy: slotOccupancy, pickPattern: pickPattern, placeableBlank: placeableBlank, placeableTimed: placeableTimed,
     durationFor: durationFor, autoPlace: autoPlace

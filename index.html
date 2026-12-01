@@ -6,7 +6,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=7">
+  <link rel="stylesheet" href="css/styles.css?v=8">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -81,6 +81,7 @@
   <main class="main" id="main">
     <div class="arm-bar no-print" id="armBar" hidden></div>
     <div class="hours-strip no-print" id="hoursStrip" aria-label="Instructor hours"></div>
+    <div class="course-counts no-print" id="courseCounts" hidden aria-label="Course counts"></div>
     <div class="toolbar no-print" id="toolbar">
       <div class="seg" id="viewSeg">
         <button data-view="board" class="on" title="One row per anchor time">Anchor slots</button>
@@ -245,6 +246,7 @@
     <label class="field"><span>Term label</span><input type="text" id="prTerm" placeholder="e.g. Fall 2027"></label>
     <label class="radio"><input type="checkbox" id="prGrid" checked> Include weekly visual grid</label>
     <label class="radio"><input type="checkbox" id="prSum" checked> Include instructor hours summary</label>
+    <label class="radio"><input type="checkbox" id="prCounts" checked> Include course section counts</label>
     <label class="radio"><input type="checkbox" id="prTable" checked> Include complete schedule table</label>
     <div class="dialog-actions">
       <button class="btn" value="cancel" formnovalidate>Cancel</button>
@@ -304,8 +306,8 @@
 <input type="file" id="restoreInput" accept=".json,application/json" hidden>
 
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script src="js/core.js?v=7"></script>
-<script src="js/demo.js?v=7"></script>
-<script src="js/app.js?v=7"></script>
+<script src="js/core.js?v=8"></script>
+<script src="js/demo.js?v=8"></script>
+<script src="js/app.js?v=8"></script>
 </body>
 </html>

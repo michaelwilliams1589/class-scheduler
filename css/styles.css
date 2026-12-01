@@ -472,3 +472,26 @@ body.whole-cal tr.empty-row .cell-in:empty::after { height: 18px; font-size: 12p
 body.whole-cal.hide-empty tr.empty-row { display: none; }
 body.whole-cal #btnWholeCal { font-weight: 700; }
 body.whole-cal .welcome { display: none; }
+
+/* ===== Course counts strip ===== */
+.course-counts { margin: 0 0 8px; padding: 6px 8px; background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; }
+.course-counts[hidden] { display: none !important; }
+.cc-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cc-head button.toggle { margin-left: auto; }
+.cc-title { font-weight: 700; font-size: 12.5px; }
+.cc-title small { font-weight: 400; color: var(--muted); }
+.cc-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.cc { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; padding: 3px 8px 3px 8px; border: 1px solid var(--border); background: var(--panel); border-radius: 999px; cursor: pointer; font: inherit; color: inherit; text-align: left; }
+.cc:hover { border-color: var(--accent); }
+.cc.on { outline: 2px solid var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.cc-code { font-weight: 700; font-size: 12px; white-space: nowrap; }
+.cc-title-s { color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cc-n { font-weight: 800; font-size: 13px; min-width: 1.4em; text-align: center; background: var(--accent-soft); color: var(--accent); border-radius: 99px; padding: 0 7px; }
+.cc.on .cc-n { background: var(--accent); color: #fff; }
+body.whole-cal .course-counts { padding: 2px 6px; margin-bottom: 4px; }
+body.whole-cal .course-counts.collapsed .cc-chips { display: none; }
+body.whole-cal .cc { max-width: 220px; padding: 1px 6px; }
+body.whole-cal .cc-n { font-size: 12px; }
+@media print {
+  .course-counts { display: none !important; }
+}
