@@ -7,7 +7,7 @@
     theme: 'auto', colorMode: 'course', showWeekend: false, anchors: C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT), anchorLabel: '9/9/26',
     timeFormat: 'HHMM', dateFormat: 'MM/DD/YYYY', defaultDuration: 90, defaultBuilding: '', zoom: 1.15, snap: 7,
     view: 'board', dropMode: 'single', defaultCampus: 'OSUIT-Okmulgee',
-    seat: Object.assign({}, C.SEAT_DEFAULTS), autoEnd: true, catOverrides: {}
+    seat: Object.assign({}, C.SEAT_DEFAULTS), autoEnd: true, clearCrnsOnImport: true, catOverrides: {}
   };
   var DEFAULT_INSTRUCTORS = ['Amanda Cullum', 'Carlos Ize', 'Matthew Williams', 'Michael Williams', 'Darrel Cunningham'];
   var $ = function (id) { return document.getElementById(id); };
@@ -179,8 +179,11 @@
     if (o.undo) {
       var b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = function () { undo(); el.remove(); }; el.appendChild(b);
     }
+    if (o.action && o.action.label && o.action.fn) {
+      var a = document.createElement('button'); a.textContent = o.action.label; a.onclick = function () { o.action.fn(); el.remove(); }; el.appendChild(a);
+    }
     var wrap = $('toasts'); wrap.appendChild(el); while (wrap.children.length > 3) wrap.removeChild(wrap.firstChild);
-    setTimeout(function () { el.remove(); }, o.err ? 7000 : 4500);
+    setTimeout(function () { if (el.parentNode) el.remove(); }, o.ms || (o.err ? 7000 : (o.action ? 10000 : 4500)));
   }
 
   // ---------- color ----------
@@ -364,7 +367,7 @@
       if (r.autoPlaced) pills.push('<span class="pill auto-dot" title="Auto-placed — click MW/TR or drag to confirm the days">auto</span>');
       if (r.isNew) pills.push('<span class="pill">new</span>');
       var crn = g(r, 'COURSE_REFERENCE_NUMBER');
-      return '<div class="' + cls + ' dz' + (ui.flashId === r.id ? ' flash' : '') + '" draggable="true" data-id="' + r.id + '"><div class="t1"><span><span class="grip" aria-hidden="true">⋮⋮</span>' + esc(cname(r)) + '</span><span class="muted small">' + (crn ? 'CRN ' + esc(crn) : '') + '</span><button type="button" class="icon-btn del" data-del="' + r.id + '" title="Delete this class (you can undo)" aria-label="Delete class">🗑</button></div>' +
+      return '<div class="' + cls + ' dz' + (ui.flashId === r.id ? ' flash' : '') + '" draggable="true" data-id="' + r.id + '"><div class="t1"><span><span class="grip" aria-hidden="true">⋮⋮</span>' + esc(cname(r)) + '</span><span class="muted small">' + (crn ? 'CRN ' + esc(crn) : '<span class="no-crn">No CRN</span>') + '</span><button type="button" class="icon-btn del" data-del="' + r.id + '" title="Delete this class (you can undo)" aria-label="Delete class">🗑</button></div>' +
         '<div class="t2">' + esc(g(r, 'TITLE_SHORT_DESC')) + ' · ' + esc(String(g(r, 'CAMPUS_DESC')).replace('OSUIT-', '')) + '</div><div class="t3">' + pills.join('') + '</div></div>';
     }).join('');
   }
@@ -447,7 +450,7 @@
         if (conflictIdx[r.id]) notes.push('⚠ ' + conflictIdx[r.id].map(function (c) { return c.type; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(' + ') + ' conflict');
         if (m.scheduled && isOffAnchor(m)) notes.push('Off-anchor start');
         var del = opts.editable ? '<td class="no-print"><button type="button" class="icon-btn del" data-del="' + r.id + '" title="Delete this class (you can undo)" aria-label="Delete class">🗑</button></td>' : '';
-        return '<tr class="row' + (r.id === ui.selected ? ' selected' : '') + '" data-id="' + r.id + '"><td><b>' + esc(cname(r)) + '</b></td><td>' + esc(g(r, 'TITLE_SHORT_DESC')) + '</td><td>' + esc(g(r, 'COURSE_REFERENCE_NUMBER')) + '</td><td>' + esc(String(g(r, 'CAMPUS_DESC')).replace('OSUIT-', '')) +
+        return '<tr class="row' + (r.id === ui.selected ? ' selected' : '') + '" data-id="' + r.id + '"><td><b>' + esc(cname(r)) + '</b></td><td>' + esc(g(r, 'TITLE_SHORT_DESC')) + '</td><td>' + (g(r, 'COURSE_REFERENCE_NUMBER') ? esc(g(r, 'COURSE_REFERENCE_NUMBER')) : '<span class="no-crn">No CRN</span>') + '</td><td>' + esc(String(g(r, 'CAMPUS_DESC')).replace('OSUIT-', '')) +
           '</td><td>' + esc(g(r, 'MEETING_TYPE')) + '</td><td>' + esc(dayStr(m)) + '</td><td>' + esc(timeRange(m)) + '</td><td>' + esc((m.bld + ' ' + m.room).trim()) + '</td><td>' + esc(m.instName) +
           '</td><td>' + esc(C.plainHours(infoOf(r))) + '</td><td>' + seatBadge(r, true) + '</td><td>' + esc(m.sd ? C.fmtDateShort(m.sd) + (m.ed ? '–' + C.fmtDateShort(m.ed) : '') : '') + '</td><td>' + esc(notes.join('; ')) + '</td>' + del + '</tr>';
       }).join('') + '</tbody></table>';
@@ -637,7 +640,7 @@
       '<div id="edSnap">' + (C.needsAnchorSnap(m.b, settings.anchors) ? '<div class="note warn">Start is not a 9/9/26 anchor. ' + snapButtonHTML(row, m) + '</div>' : '') + '</div>' +
       '<div id="edOff"></div></div>';
 
-    html += '<div class="ed-sec seat-sec"><h4>⏱ Seat time &amp; hours <span class="muted small" style="font-weight:400">automatic</span></h4><div id="edSeat">' + seatPanelHTML(row) + '</div>' + seatInputsHTML(row) + '</div>';
+    html += '<div class="ed-sec seat-sec"><h4>Delivery &amp; Seat Time</h4>' + deliveryButtonsHTML(row) + '<div id="edSeat">' + seatPanelHTML(row) + '</div>' + seatInputsHTML(row) + '</div>';
     html += '<div class="ed-sec"><h4>Room</h4><div class="two"><label class="f">Building<input type="text" list="dlBld" data-field="BUILDING" value="' + esc(g(row, 'BUILDING')) + '" placeholder="e.g. CEC"></label>' +
       '<label class="f">Room<input type="text" data-field="ROOM" value="' + esc(g(row, 'ROOM')) + '" placeholder="e.g. 104"></label></div>' +
       '<datalist id="dlBld">' + blds.map(function (b) { return '<option value="' + esc(b) + '">'; }).join('') + '</datalist>' +
@@ -669,6 +672,19 @@
     updateEditorLive();
   }
 
+  function deliveryButtonsHTML(row) {
+    var share = deliveryPctOf(row);
+    var opts = [
+      { v: 100, l: 'Full-Time (100%)' },
+      { v: 75, l: 'Hybrid 75%' },
+      { v: 50, l: 'Hybrid 50%' },
+      { v: 25, l: 'Hybrid 25%' },
+      { v: 0, l: 'Online (0%)' }
+    ];
+    return '<div class="chips deliv-chips">' + opts.map(function (o) {
+      return '<button type="button" class="chip' + (share === o.v ? ' on' : '') + '" data-deliv="' + o.v + '">' + o.l + '</button>';
+    }).join('') + '</div>';
+  }
   function seatPanelHTML(row) {
     var s = seatOf(row), i = s.info, q = s.req, r = settings.seat, m = mt(row), out = [];
     var src = i.source === 'catalog' ? 'OSUIT catalog' : i.source === 'override' ? 'your override' : i.source === 'course number' ? 'last digit of the course number' : 'unknown';
@@ -677,6 +693,9 @@
     out.push('<div class="seat-line">Term: <b>' + s.weeks + ' weeks</b>' + (m.sd && m.ed ? ' <span class="muted small">(' + C.fmtDateShort(m.sd) + '–' + C.fmtDateShort(m.ed) + ')</span>' : ' <span class="muted small">(standard)</span>') + ' · Delivery: <b>' + esc(del) + '</b></div>');
     if (q.exempt) out.push('<div class="note ok">' + esc(q.why) + '. Nothing to check.</div>');
     else {
+      var sess = q.perMeeting, rnd = (m.b != null && s.days) ? C.endForSeat(m.b, s.days, q.weekly) : null;
+      var rndMin = rnd != null && m.b != null ? rnd - m.b : null;
+      out.push('<div class="seat-need">Total hours needed: <b>' + (q.total / 60).toFixed(1) + ' hrs</b> for the term · <b>' + q.weekly + '</b> min/week in person · <b>' + (sess != null ? sess : '—') + '</b> min per session' + (rndMin != null ? ' <span class="muted small">(places as ' + rndMin + ' min, rounded to 5)</span>' : '') + '</div>');
       var f = r.weeks !== s.weeks ? ' × ' + r.weeks + '/' + s.weeks + ' wks' : '';
       var sh = s.share < 1 ? ' × ' + Math.round(s.share * 100) + '%' : '';
       out.push('<table class="seat-tbl"><tr><td>Lecture</td><td>' + i.lec + ' cr × ' + r.lecMin + ' min' + f + sh + '</td><td><b>' + Math.round(q.lecWk) + '</b> min/wk</td></tr>' +
@@ -684,7 +703,7 @@
         '<tr class="tot"><td>Required</td><td>' + q.total + ' min for the term</td><td><b>' + q.weekly + '</b> min/wk</td></tr>' +
         '<tr><td>Per meeting</td><td>' + (s.days ? s.days + ' day' + (s.days > 1 ? 's' : '') + '/wk' : 'pick days') + '</td><td>' + (q.perMeeting ? '<b>' + q.perMeeting + '</b> min (' + C.fmtDur(q.perMeeting) + ')' : '—') + '</td></tr>' +
         '<tr><td>Scheduled</td><td>' + (s.weekly ? (crnGroup(row).length > 1 ? 'all meetings of this CRN' : s.days + ' × ' + (m.e - m.b) + ' min') : 'not scheduled yet') + '</td><td><b>' + s.weekly + '</b> min/wk</td></tr></table>');
-      out.push('<div class="seat-res">' + seatBadge(row) + (m.b != null && s.days && s.chk.status !== 'met' ? ' <button class="btn small primary" data-act="autoend">Auto-fill end time</button>' : m.b != null && s.days && s.chk.diff > 15 ? ' <button class="btn small" data-act="autoend" title="Trim the end time to exactly the required seat time">Trim to required</button>' : '') + '</div>');
+      out.push('<div class="seat-res">' + seatBadge(row) + (m.b != null && s.days && s.chk.status !== 'met' ? ' <button class="btn small primary" data-act="autoend">Apply calculated end time</button>' : m.b != null && s.days && s.chk.diff > 15 ? ' <button class="btn small" data-act="autoend" title="Trim the end time to exactly the required seat time">Apply calculated end time</button>' : m.b != null && s.days ? ' <button class="btn small" data-act="autoend">Apply calculated end time</button>' : '') + '</div>');
     }
     var f1 = String(g(row, 'PRIMARY_INSTRUCTOR_FIRST_NAME')).trim(), l1 = String(g(row, 'PRIMARY_INSTRUCTOR_LAST_NAME')).trim();
     var lh = C.loadHours(i, g(row, 'PERCENTAGE_OF_RESPONSIBILITY'), r), pct = C.isBlank(g(row, 'PERCENTAGE_OF_RESPONSIBILITY')) ? 100 : +g(row, 'PERCENTAGE_OF_RESPONSIBILITY');
@@ -696,11 +715,15 @@
   }
   function seatInputsHTML(row) {
     var i = infoOf(row), ov = settings.catOverrides[i.key] || {}, f2f = model.ext && model.ext.f2f ? model.ext.f2f[row.id] : null;
-    return '<details class="seat-adv"><summary class="small">Adjust hours / blended % (override)</summary><div class="three" style="margin-top:6px">' +
+    var theoryPct = (i.cr ? Math.round((i.lec / i.cr) * 100) : '');
+    var labPct = (i.cr ? Math.round((i.lab / i.cr) * 100) : '');
+    return '<details class="seat-adv"><summary class="small">Adjust hours / theory–lab split / custom %</summary><div class="three" style="margin-top:6px">' +
       '<label class="f">Credit hrs<input type="number" min="0" max="12" step="1" data-cat="cr" value="' + esc(ov.cr != null ? ov.cr : '') + '" placeholder="' + esc(i.cr != null && ov.cr == null ? i.cr : '') + '"></label>' +
       '<label class="f">Lecture cr<input type="number" min="0" max="12" step="0.5" data-cat="lec" value="' + esc(ov.lec != null ? ov.lec : '') + '" placeholder="' + esc(ov.lec == null ? i.lec : '') + '"></label>' +
       '<label class="f">Lab cr<input type="number" min="0" max="12" step="0.5" data-cat="lab" value="' + esc(ov.lab != null ? ov.lab : '') + '" placeholder="' + esc(ov.lab == null ? i.lab : '') + '"></label></div>' +
-      '<div class="two" style="margin-top:6px"><label class="f">% face-to-face (this section)<input type="number" min="0" max="100" step="5" data-seat="f2f" value="' + esc(f2f != null ? f2f : '') + '" placeholder="auto from method"></label><span class="muted small" style="align-self:end">Hour overrides apply to every ' + esc(i.key) + ' section. Leave blank for catalog values.</span></div>' +
+      '<div class="two" style="margin-top:6px"><label class="f">Theory %<input type="number" min="0" max="100" step="1" data-split="theory" value="" placeholder="' + esc(theoryPct) + '"></label>' +
+      '<label class="f">Lab %<input type="number" min="0" max="100" step="1" data-split="lab" value="" placeholder="' + esc(labPct) + '"></label></div>' +
+      '<div class="two" style="margin-top:6px"><label class="f">Custom % face-to-face (this section)<input type="number" min="0" max="100" step="5" data-seat="f2f" value="' + esc(f2f != null ? f2f : '') + '" placeholder="auto from method"></label><span class="muted small" style="align-self:end">Hour overrides apply to every ' + esc(i.key) + ' section. Leave blank for catalog values. Theory/lab % fills lecture and lab credits.</span></div>' +
       (Object.keys(ov).length ? '<div class="ed-actions"><button class="btn small" data-act="catreset">Reset ' + esc(i.key) + ' to catalog</button></div>' : '') + '</details>';
   }
   /** Update the conflict / anchor notes without rebuilding inputs (keeps typing focus). */
@@ -751,6 +774,36 @@
   function applyStart(row, start) {
     var m = mt(row), dur = durationOf(m) || settings.defaultDuration;
     setTimes(row, start, Math.min(start + dur, 24 * 60 - 1)); ensureDefaults(row);
+  }
+  /** Set END_TIME from required seat time (lecture/lab, term weeks, delivery %). force=true always applies. */
+  function applyCalculatedEnd(row, opts) {
+    opts = opts || {};
+    if (!opts.force && !settings.autoEnd) return null;
+    var e = seatEnd(row);
+    if (e != null) setv(row, 'END_TIME', C.toHHMM(e));
+    return e;
+  }
+  function deliveryPctOf(row) { return Math.round(seatOf(row).share * 100); }
+  function deliveryLabelOf(row) {
+    var pct = deliveryPctOf(row);
+    if (pct >= 100) return 'Full-Time (100% in-person)';
+    if (pct <= 0) return 'Online (0%)';
+    return 'Hybrid ' + pct + '% in-person';
+  }
+  function setDelivery(row, pct) {
+    pct = Math.max(0, Math.min(100, Math.round(+pct)));
+    if (!isFinite(pct)) pct = 100;
+    setv(row, 'INSTRUCTION_METHOD_DESC', C.methodFromShare(pct));
+    if (pct >= 100) { if (ext().f2f) delete ext().f2f[row.id]; }
+    else ext().f2f[row.id] = pct;
+    applyCalculatedEnd(row, { force: true });
+  }
+  function setCardDelivery(id, pct) {
+    var row = rowById(id); if (!row) return;
+    mutate(function () { setDelivery(row, pct); }, { editor: ui.selected === id });
+    var m = mt(row), s = seatOf(row);
+    toast(cname(row) + ' is now ' + deliveryLabelOf(row) + (m.scheduled ? ' · ' + dayStr(m) + ' ' + timeRange(m) : '') + (s.req.exempt ? '' : ' · ' + s.req.weekly + ' min/wk in person'), { undo: true });
+    reportConflicts(id);
   }
 
   function targetDays(day, row, fromDay) {
@@ -862,8 +915,13 @@
   function setPattern(id, pat) {
     var row = rowById(id); if (!row) return;
     flashLater(id);
-    mutate(function () { row.autoPlaced = false; setDays(row, pat.split('')); }, { editor: ui.selected === id });
-    toast(cname(row) + ' → ' + pat, { undo: true });
+    mutate(function () {
+      row.autoPlaced = false;
+      setDays(row, pat.split(''));
+      if (pat && mt(row).b != null) { ensureDefaults(row); applyCalculatedEnd(row); }
+    }, { editor: ui.selected === id });
+    var m = mt(row);
+    toast(cname(row) + ' → ' + (pat || 'no days') + (m.e != null ? ' ' + timeRange(m) : ''), { undo: true });
     reportConflicts(id);
   }
   function reportConflicts(id, onlyType) {
@@ -929,6 +987,64 @@
     else palette.rooms = palette.rooms.filter(function (p) { return roomKeyOf(p.bld, p.room) !== key; });
     savePalette(); renderTrays();
   }
+  function catalogEntries() {
+    var list = C.catalogList().slice(), seen = {};
+    list.forEach(function (c) { seen[c.key] = 1; });
+    rowsOf().forEach(function (r) {
+      var k = C.courseKey(g(r, 'SUBJECT'), g(r, 'COURSE_NUMBER'));
+      if (!k || seen[k]) return;
+      seen[k] = 1;
+      var info = infoOf(r);
+      list.push({ key: k, subj: g(r, 'SUBJECT'), num: g(r, 'COURSE_NUMBER'), title: g(r, 'TITLE_SHORT_DESC') || info.title, cr: info.cr, lec: info.lec, lab: info.lab, kind: info.kind, split: C.splitTag(info), custom: true });
+    });
+    return list;
+  }
+  function catalogEntry(key) {
+    var list = catalogEntries();
+    for (var i = 0; i < list.length; i++) if (list[i].key === key) return list[i];
+    return null;
+  }
+  function coursePillHTML(c) {
+    var armed = ui.armed && ui.armed.kind === 'course' && ui.armed.key === c.key;
+    return '<div class="pill-d course' + (armed ? ' armed' : '') + '" draggable="true" data-kind="course" data-pk="' + esc(c.key) + '" title="Drag onto a time slot to add a new section. The course stays in the palette.">' +
+      '<span class="pname">' + esc(c.key) + (c.title ? ' · ' + esc(c.title) : '') + '</span>' +
+      (c.split ? '<span class="split">' + esc(c.split) + '</span>' : '') + '</div>';
+  }
+  function renderCatalogPalette() {
+    var box = $('catalogPills'); if (!box) return;
+    var q = (($('catalogSearch') && $('catalogSearch').value) || '').trim().toLowerCase();
+    var list = catalogEntries().filter(function (c) {
+      if (!q) return true;
+      return (c.key + ' ' + (c.title || '') + ' ' + (c.split || '')).toLowerCase().indexOf(q) >= 0;
+    });
+    var cc = $('catalogCount'); if (cc) cc.textContent = list.length ? '(' + list.length + ')' : '';
+    box.innerHTML = list.length ? list.map(coursePillHTML).join('') : '<span class="none">' + (q ? 'No matching courses.' : 'No catalog courses yet.') + '</span>';
+  }
+  function courseText(c) { return (c.key + (c.title ? ' ' + c.title : '')).trim(); }
+  function placedCourseToast(row) {
+    var m = mt(row), s = seatOf(row), split = C.splitTag(s.info), del = deliveryLabelOf(row).replace(' in-person', '').replace('Full-Time (100%)', '100% in-person');
+    return 'Added ' + cname(row) + (m.scheduled ? ' on ' + dayStr(m) + ' ' + timeRange(m) : '') + (split ? ' (' + split + ', ' + del + ')' : ' (' + del + ')');
+  }
+  function placeCatalogCourse(key, day, start, extra) {
+    var c = catalogEntry(key);
+    if (!c) return toast('That course is not in the catalog.', { err: true });
+    if (start == null) return openSlotPopover({ kind: 'course', key: key, day: day, start: null, x: extra && extra.x, y: extra && extra.y });
+    var id;
+    mutate(function () {
+      var row = addClassRow(courseText(c));
+      id = row.id;
+      setDays(row, targetDays(day, row, null));
+      applyStart(row, start);
+      applyCalculatedEnd(row, { force: !!settings.autoEnd });
+      if (extra && extra.inst) applyInstructor(row, extra.inst);
+      if (extra && extra.room) applyRoom(row, extra.room);
+    }, { editor: false });
+    flashLater(id);
+    ui.status = ui.status === 'unscheduled' ? 'all' : ui.status;
+    toast(placedCourseToast(rowById(id)), { undo: true });
+    reportConflicts(id);
+    return id;
+  }
   function pillHTML(kind, e, label) {
     var armed = ui.armed && ui.armed.kind === kind && ui.armed.key === e.key;
     return '<div class="pill-d ' + kind + (armed ? ' armed' : '') + '" draggable="true" data-kind="' + kind + '" data-pk="' + esc(e.key) + '" style="--h:' + hashHue(e.key) + '" title="Drag onto a class, or tap then tap a class"><span class="grip" aria-hidden="true">⋮⋮</span><span class="pname">' + esc(label) + '</span><span class="cnt" title="Classes assigned">' + e.n + '</span>' + (kind === 'inst' ? '<span class="hcnt" title="Teaching hours (credit hours × % responsibility)">' + fmtH(e.hours || 0) + 'h</span>' : '') +
@@ -937,7 +1053,7 @@
   var traysInited = false;
   var trayApplying = false;
   function initTrayToggles(instN, roomN) {
-    var inst = $('trayInst'), rooms = $('trayRooms');
+    var inst = $('trayInst'), rooms = $('trayRooms'), cat = $('trayCatalog');
     if (!inst || !rooms) return;
     var pref = {};
     try { pref = JSON.parse(localStorage.getItem('class_scheduler_trays_v1') || '{}'); } catch (e) {}
@@ -953,10 +1069,12 @@
       }
       inst.addEventListener('toggle', function () { save(inst, 'inst'); });
       rooms.addEventListener('toggle', function () { save(rooms, 'rooms'); });
+      if (cat) cat.addEventListener('toggle', function () { save(cat, 'catalog'); });
     }
     trayApplying = true;
     if (!inst.dataset.userSet) inst.open = pref.inst != null ? !!pref.inst : true;
     if (!rooms.dataset.userSet) rooms.open = pref.rooms != null ? !!pref.rooms : (roomN <= 4);
+    if (cat && !cat.dataset.userSet) cat.open = pref.catalog != null ? !!pref.catalog : true;
     // details "toggle" fires asynchronously after setting .open — keep the guard until then
     setTimeout(function () { trayApplying = false; }, 0);
   }
@@ -969,15 +1087,24 @@
     initTrayToggles(ins.length, rms.length);
     $('instPills').innerHTML = ins.length ? ins.map(function (e) { return pillHTML('inst', e, instLabel(e)); }).join('') : '<span class="none">No names yet. Add one below.</span>';
     $('roomPills').innerHTML = rms.length ? rms.map(function (e) { return pillHTML('room', e, roomLabel(e)); }).join('') : '<span class="none">No rooms yet. Add one below.</span>';
+    renderCatalogPalette();
     renderSidebar();
   }
   function renderArm() {
     var bar = $('armBar'), a = ui.armed;
     document.body.dataset.armed = a ? a.kind : '';
     if (!a) { bar.hidden = true; return; }
-    var e = a.kind === 'inst' ? paletteInstructors().find(function (x) { return x.key === a.key; }) : paletteRooms().find(function (x) { return x.key === a.key; });
+    var label = '', hint = 'Tap a class (or an empty slot) to assign ';
+    if (a.kind === 'course') {
+      var c = catalogEntry(a.key);
+      label = c ? (c.key + (c.title ? ' · ' + c.title : '')) : a.key;
+      hint = 'Tap an empty time slot to add a new section of ';
+    } else {
+      var e = a.kind === 'inst' ? paletteInstructors().find(function (x) { return x.key === a.key; }) : paletteRooms().find(function (x) { return x.key === a.key; });
+      label = e ? (a.kind === 'inst' ? instLabel(e) : roomLabel(e)) : a.key;
+    }
     bar.hidden = false;
-    bar.innerHTML = '<span>Tap a class (or an empty slot) to assign <b>' + esc(e ? (a.kind === 'inst' ? instLabel(e) : roomLabel(e)) : '') + '</b></span><button>Cancel (Esc)</button>';
+    bar.innerHTML = '<span>' + hint + '<b>' + esc(label) + '</b></span><button>Cancel (Esc)</button>';
   }
   function applyInstructor(row, e) {
     var id = e.id;
@@ -1008,9 +1135,12 @@
   function addClassRow(text) {
     if (!model) { model = C.modelFromAOA([C.HEADERS.slice()]); model.sheetName = 'Sheet1'; model.fileName = ''; model.nextId = 1; }
     var p = parseClassText(text);
+    var info = C.catalogInfo(p.subject, p.number, '');
+    var title = p.title || info.title || '';
+    var sched = info.kind === 'internship' ? 'Internship' : info.kind === 'lecture+lab' ? 'Combined lecture and lab' : info.kind === 'lab' ? 'Lab' : 'Lecture';
     var res = C.addRow(model, {
-      SUBJECT: p.subject, COURSE_NUMBER: p.number, TITLE_SHORT_DESC: p.title,
-      SCHEDULE_DESC: 'Lecture', INSTRUCTION_METHOD_DESC: 'Traditional'
+      SUBJECT: p.subject, COURSE_NUMBER: p.number, TITLE_SHORT_DESC: title,
+      SCHEDULE_DESC: sched, INSTRUCTION_METHOD_DESC: 'Traditional', COURSE_REFERENCE_NUMBER: ''
     });
     if (C.isBlank(g(res.row, 'CAMPUS_DESC')) && settings.defaultCampus) setv(res.row, 'CAMPUS_DESC', settings.defaultCampus);
     if (C.isBlank(g(res.row, 'COLLEGE'))) setv(res.row, 'COLLEGE', 'EC');
@@ -1040,6 +1170,7 @@
     mutate(function () {
       var row = addClassRow(text); id = row.id;
       setDays(row, targetDays(day, row, null)); applyStart(row, start);
+      applyCalculatedEnd(row);
       if (extra && extra.inst) applyInstructor(row, extra.inst); if (extra && extra.room) applyRoom(row, extra.room);
     }, { editor: false });
     flashLater(id); renderViews();
@@ -1057,8 +1188,8 @@
     if (ctx.room) chips += '<span class="pill ok">🏫 ' + esc(roomLabel(ctx.room)) + '</span>';
     var html = '<h5>' + esc(title) + '</h5>' + (chips ? '<div class="chips">' + chips + '</div>' : '');
     if (ctx.start == null) html += '<label class="f">Start time<input type="time" id="spTime" value="18:00"></label>';
-    if (ctx.kind === 'class') {
-      html += '<div class="dialog-actions" style="margin-top:8px"><button class="btn small" data-sp="cancel">Cancel</button><button class="btn small primary" data-sp="go">Place class</button></div>';
+    if (ctx.kind === 'class' || ctx.kind === 'course') {
+      html += '<div class="dialog-actions" style="margin-top:8px"><button class="btn small" data-sp="cancel">Cancel</button><button class="btn small primary" data-sp="go">' + (ctx.kind === 'course' ? 'Add section' : 'Place class') + '</button></div>';
     } else {
       var un = rowsOf().filter(function (r) { return !mt(r).scheduled; });
       html += un.length ? '<div class="muted small" style="margin-top:6px">Place an existing class here:</div><div class="splist">' + un.map(function (r) { return '<button class="chip" data-sp-pick="' + r.id + '">' + esc(cname(r)) + ' <span class="muted">' + esc(g(r, 'TITLE_SHORT_DESC')) + '</span></button>'; }).join('') + '</div>' : '';
@@ -1076,7 +1207,11 @@
     if (start == null) { start = C.parseHM(($('spTime') || {}).value); if (start == null) return toast('Pick a start time.', { err: true }); }
     var extra = { inst: c.inst, room: c.room };
     if (t.dataset.sp === 'cancel') { $('slotPop').hidden = true; return; }
-    if (t.dataset.sp === 'go') { $('slotPop').hidden = true; return place(c.classId, c.day, start, c.from || null); }
+    if (t.dataset.sp === 'go') {
+      $('slotPop').hidden = true;
+      if (c.kind === 'course') return placeCatalogCourse(c.key, c.day, start);
+      return place(c.classId, c.day, start, c.from || null);
+    }
     if (t.dataset.spPick) { $('slotPop').hidden = true; return place(+t.dataset.spPick, c.day, start, null, extra); }
     if (t.dataset.sp === 'new') {
       var txt = ($('spNew') || {}).value || ''; if (!txt.trim()) { toast('Type a class like ETDE 2113 Intro to PLCs.', { err: true }); return; }
@@ -1123,13 +1258,21 @@
       '<div class="c3">' + (m.instName ? '<span class="tag' + (ci ? ' bad' : '') + '">👤 ' + esc(m.instName) + (ci ? ' ⚠' : '') + '</span>' : '<span class="tag empty">👤 drop name</span>') +
       ((m.bld || m.room) ? '<span class="tag' + (cr ? ' bad' : '') + '">🏫 ' + esc((m.bld + ' ' + m.room).trim()) + (cr ? ' ⚠' : '') + '</span>' : '<span class="tag empty">🏫 drop room</span>') + '</div>' +
       '<div class="c4"><span class="tm" title="Start – end">' + esc(C.fmt12(m.b)) + ' → ' + esc(C.fmt12(m.e)) + ' <span class="muted">(' + C.fmtDur(dur) + ')</span></span>' +
-      '<button class="act' + (pat === 'MW' ? ' on' : '') + '" data-bact="MW" title="Meet Mon + Wed">MW</button><button class="act' + (pat === 'TR' ? ' on' : '') + '" data-bact="TR" title="Meet Tue + Thu">TR</button><button class="act" data-bact="edit" title="Open the editor">✎</button></div>' +
+      '<button class="act' + (pat === 'MW' ? ' on' : '') + '" data-bact="MW" title="Meet Mon + Wed">MW</button><button class="act' + (pat === 'TR' ? ' on' : '') + '" data-bact="TR" title="Meet Tue + Thu">TR</button>' +
+      (infoOf(r).kind === 'internship' ? '' : '<button class="act deliv' + (deliveryPctOf(r) >= 100 ? ' on' : '') + '" data-bact="full" title="Full-Time in-person (100%). Click to set; the end time recalculates.">Full-Time</button><button class="act deliv' + (deliveryPctOf(r) > 0 && deliveryPctOf(r) < 100 ? ' on' : '') + '" data-bact="hybrid" title="Hybrid (' + settings.seat.blendedPct + '% in person by default). Click to set; the end time recalculates.">Hybrid</button>') +
+      '<button class="act" data-bact="edit" title="Open the editor">✎</button></div>' +
       '<div class="c5">' + seatBadge(r, true) + (seatProblem(r) ? '<button class="act fix" data-bact="autoend" title="Set the end time so this class meets its required seat time">Auto-fill end</button>' : '') + (snapButtonHTML(r, m) || '') + '<span class="hrs" title="Catalog credit hours">' + esc(C.plainHours(infoOf(r))) + '</span></div></div>';
   }
   function boardAction(btn) {
     var card = btn.closest('.card'); if (!card) return;
     var id = +card.dataset.id, a = btn.dataset.bact;
-    if (a === 'x') unschedule(id); else if (a === 'edit') select(id); else if (a === 'autoend') autoFillEnd(id); else if (a === 'snap') snapClass(id); else setPattern(id, a);
+    if (a === 'x') unschedule(id);
+    else if (a === 'edit') select(id);
+    else if (a === 'autoend') autoFillEnd(id);
+    else if (a === 'snap') snapClass(id);
+    else if (a === 'full') setCardDelivery(id, 100);
+    else if (a === 'hybrid') setCardDelivery(id, settings.seat.blendedPct);
+    else setPattern(id, a);
   }
 
   // ---------- drag and drop (classes, instructors, rooms) ----------
@@ -1138,10 +1281,10 @@
   function resolveTarget(e) {
     var el = e.target; if (!el || !el.closest || !dragState) return null;
     var x;
-    if (dragState.kind === 'class') {
+    if (dragState.kind === 'class' || dragState.kind === 'course') {
       if ((x = el.closest('.cell'))) return { type: 'cell', el: x, day: x.dataset.day, slot: x.dataset.slot };
       if ((x = el.closest('.gcol'))) return { type: 'col', el: x, day: x.dataset.day };
-      if (dragState.from && (x = el.closest('#classTray'))) return { type: 'tray', el: x };
+      if (dragState.kind === 'class' && dragState.from && (x = el.closest('#classTray'))) return { type: 'tray', el: x };
       return null;
     }
     if ((x = el.closest('.card, .blk, .sec'))) return { type: 'item', el: x, id: +x.dataset.id };
@@ -1151,6 +1294,14 @@
   }
   function handleDrop(ds, t, e) {
     var x = e.clientX, y = e.clientY;
+    if (ds.kind === 'course') {
+      if (t.type === 'cell') {
+        if (t.slot === 'custom') return openSlotPopover({ kind: 'course', key: ds.key, day: t.day, start: null, x: x, y: y });
+        return placeCatalogCourse(ds.key, t.day, +t.slot);
+      }
+      if (t.type === 'col') return placeCatalogCourse(ds.key, t.day, yToMinute(t.el, y, e.shiftKey, 0));
+      return;
+    }
     if (ds.kind === 'class') {
       if (t.type === 'tray') return unschedule(ds.id);
       if (t.type === 'cell') {
@@ -1174,7 +1325,7 @@
   function tryApplyArmed(e) {
     if (!ui.armed) return false;
     var ds = { kind: ui.armed.kind, key: ui.armed.key }, el = e.target, x;
-    if ((x = el.closest('.card, .blk, .sec'))) { ui.armed = null; renderArm(); assignTo(+x.dataset.id, ds); return true; }
+    if (ds.kind !== 'course' && (x = el.closest('.card, .blk, .sec'))) { ui.armed = null; renderArm(); assignTo(+x.dataset.id, ds); return true; }
     var t = null;
     if ((x = el.closest('.cell'))) t = { type: 'cell', el: x, day: x.dataset.day, slot: x.dataset.slot };
     else if ((x = el.closest('.gcol'))) t = { type: 'col', el: x, day: x.dataset.day };
@@ -1340,6 +1491,14 @@
       var ap = e.target.closest('[data-act="autoplace"]');
       if (ap) { e.preventDefault(); e.stopPropagation(); autoPlaceNow({ blank: true, snap: false }); }
     });
+    if ($('catalogSearch')) $('catalogSearch').oninput = function () { renderCatalogPalette(); };
+    if ($('catalogPills')) $('catalogPills').addEventListener('click', function (e) {
+      var pill = e.target.closest('.pill-d.course'); if (!pill) return;
+      var same = ui.armed && ui.armed.kind === 'course' && ui.armed.key === pill.dataset.pk;
+      ui.armed = same ? null : { kind: 'course', key: pill.dataset.pk };
+      renderTrays(); renderArm();
+      if (ui.armed && window.innerWidth <= 820) $('sidebar').classList.remove('open');
+    });
     $('formInst').onsubmit = function (e) { e.preventDefault(); addInstructor($('addInst').value); $('addInst').value = ''; };
     $('formRoom').onsubmit = function (e) { e.preventDefault(); addRoom($('addRoom').value); $('addRoom').value = ''; };
     $('formClass').onsubmit = function (e) { e.preventDefault(); var v = $('addClass').value.trim(); if (!v) return; addClassFlow(v); $('addClass').value = ''; $('addClass').focus(); };
@@ -1466,9 +1625,10 @@
       var i = list.findIndex(function (r) { return r.id === row.id; }), n = list[(i + (ds.act === 'next' ? 1 : -1) + list.length) % list.length];
       return select(n.id);
     }
-    if (ds.pattern !== undefined) return mutate(function () { row.autoPlaced = false; setDays(row, ds.pattern.split('')); if (ds.pattern && mt(row).b != null) ensureDefaults(row); }, { editor: true });
+    if (ds.pattern !== undefined) return mutate(function () { row.autoPlaced = false; setDays(row, ds.pattern.split('')); if (ds.pattern && mt(row).b != null) { ensureDefaults(row); applyCalculatedEnd(row); } }, { editor: true });
+    if (ds.deliv !== undefined) return mutate(function () { setDelivery(row, +ds.deliv); }, { editor: true });
     if (ds.day) return mutate(function () { row.autoPlaced = false; var days = mt(row).days.slice(), i = days.indexOf(ds.day); if (i >= 0) days.splice(i, 1); else days.push(ds.day); setDays(row, days); }, { editor: true });
-    if (ds.start) return mutate(function () { row.autoPlaced = false; applyStart(row, +ds.start); }, { editor: true });
+    if (ds.start) return mutate(function () { row.autoPlaced = false; applyStart(row, +ds.start); applyCalculatedEnd(row); }, { editor: true });
     if (ds.dur) return mutate(function () {
       var m = mt(row), b = m.b != null ? m.b : (settings.anchors[0] || 450);
       setTimes(row, b, b + +ds.dur); ensureDefaults(row);
@@ -1516,15 +1676,42 @@
   function pointerPending() { return Date.now() - lastDown.t < 600 && lastDown.target && lastDown.target.closest && lastDown.target.closest('#editor button, #editor a'); }
   function onEditorChange(e) {
     var row = currentRow(), t = e.target; if (!row) return;
+    if (t.dataset.split) {
+      var info = infoOf(row), key = info.key, cr = (settings.catOverrides[key] && settings.catOverrides[key].cr != null) ? settings.catOverrides[key].cr : info.cr;
+      if (cr == null) return toast('Set credit hours first, then use the theory / lab percentages.', { err: true });
+      var pct = t.value === '' ? null : Math.max(0, Math.min(100, +t.value));
+      var ov = Object.assign({}, settings.catOverrides[key] || {});
+      if (pct == null) { delete ov.lec; delete ov.lab; }
+      else {
+        var theory = t.dataset.split === 'theory' ? pct : 100 - pct;
+        ov.lec = Math.round(cr * theory / 100 * 2) / 2;
+        ov.lab = Math.round((cr - ov.lec) * 2) / 2;
+      }
+      if (Object.keys(ov).length) settings.catOverrides[key] = ov; else delete settings.catOverrides[key];
+      saveSettings();
+      if (settings.autoEnd && mt(row).b != null && mt(row).days.length) mutate(function () { applyCalculatedEnd(row); }, { editor: !pointerPending() });
+      else refresh({ editor: !pointerPending() });
+      return;
+    }
     if (t.dataset.cat) {
       var key = infoOf(row).key, ov = Object.assign({}, settings.catOverrides[key] || {});
       if (t.value === '') delete ov[t.dataset.cat]; else ov[t.dataset.cat] = Math.max(0, +t.value);
       if (Object.keys(ov).length) settings.catOverrides[key] = ov; else delete settings.catOverrides[key];
-      saveSettings(); refresh({ editor: !pointerPending() }); return;
+      saveSettings();
+      if (settings.autoEnd && mt(row).b != null && mt(row).days.length) mutate(function () { applyCalculatedEnd(row); }, { editor: !pointerPending() });
+      else refresh({ editor: !pointerPending() });
+      return;
     }
     if (t.dataset.seat === 'f2f') {
       var val = t.value === '' ? null : Math.max(0, Math.min(100, +t.value));
-      return mutate(function () { if (val == null) delete ext().f2f[row.id]; else ext().f2f[row.id] = val; }, { editor: !pointerPending() });
+      return mutate(function () {
+        if (val == null) { if (ext().f2f) delete ext().f2f[row.id]; }
+        else {
+          ext().f2f[row.id] = val;
+          setv(row, 'INSTRUCTION_METHOD_DESC', C.methodFromShare(val));
+        }
+        applyCalculatedEnd(row);
+      }, { editor: !pointerPending() });
     }
     if (t.dataset.field) {
       if (t.tagName === 'SELECT') mutate(function () { setv(row, t.dataset.field, t.value); }, { coalesce: 'f:' + row.id + t.dataset.field });
@@ -1596,10 +1783,36 @@
         m.sheetName = best.n; m.fileName = file.name;
         if (model && model.rows.length && !confirm('Replace the schedule you are working on with "' + file.name + '"? (You can undo this.)')) return;
         var prev = model ? snapshot() : null;
+        var cleared = 0, kept = null;
+        if (settings.clearCrnsOnImport !== false) {
+          kept = m.rows.map(function (r) { return C.get(m, r, 'COURSE_REFERENCE_NUMBER'); });
+          cleared = C.clearCrns(m);
+        }
         setModel(m);
         if (prev) undoStack.push(prev);
         refresh();
-        toast('Imported ' + m.rows.length + ' sections from ' + file.name + '.' + (m.warnings.length ? ' ' + m.warnings.length + ' column(s) added.' : ''));
+        var note = 'Imported ' + m.rows.length + ' sections from ' + file.name + '.' + (m.warnings.length ? ' ' + m.warnings.length + ' column(s) added.' : '');
+        if (cleared) {
+          note += ' CRN numbers were cleared for a new schedule.';
+          toast(note, {
+            undo: true,
+            ms: 12000,
+            action: {
+              label: 'Keep CRNs',
+              fn: function () {
+                if (!model || !kept) return;
+                mutate(function () {
+                  model.rows.forEach(function (r, i) { if (kept[i] != null) C.set(model, r, 'COURSE_REFERENCE_NUMBER', kept[i]); });
+                }, { editor: true });
+                toast('CRN numbers restored.');
+              }
+            }
+          });
+        } else if (settings.clearCrnsOnImport === false) {
+          toast(note + ' CRNs were kept. Turn on “Clear CRNs when importing a past schedule” in Settings if this is a new term.', { undo: true });
+        } else {
+          toast(note, { undo: true });
+        }
         if (best.score < 3) toast('This does not look like a Banner schedule template. Check the columns.', { err: true });
       } catch (err) { console.error(err); toast('Import failed: ' + err.message, { err: true }); }
     };
@@ -1681,6 +1894,9 @@
       var ar = C.autoPlace(p.model, { anchors: settings.anchors, snap: false, blank: false, defaultDuration: settings.defaultDuration, rules: settings.seat });
       placed = ar.placed; intern = ar.internships;
     }
+    var doClearCrns = $('pasteClearCrns') && $('pasteClearCrns').checked, cleared = 0;
+    if (doClearCrns) cleared = C.clearCrns(p.model);
+    var crnNote = cleared ? ' · cleared ' + cleared + ' CRN' + (cleared === 1 ? '' : 's') + ' for a new schedule' : '';
     p.model.sheetName = (model && model.sheetName) || 'Sheet1';
     var from = p.source === 'banner-search' ? 'Banner Class Search' : 'the paste';
     var snapNote = snapped ? ' · snapped ' + snapped + ' daytime start' + (snapped === 1 ? '' : 's') + ' to the nearest anchor' : '';
@@ -1696,7 +1912,7 @@
         if (doAuto) C.autoPlace(model, { anchors: settings.anchors, snap: false, blank: false, defaultDuration: settings.defaultDuration, rules: settings.seat });
       }, { editor: true });
       ui.status = placed ? 'all' : ui.status;
-      toast(placeNote || ('Added ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + '. Total is now ' + model.rows.length + '.'), { undo: true });
+      toast(placeNote || ('Added ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + crnNote + '. Total is now ' + model.rows.length + '.'), { undo: true });
     } else {
       var prev = model ? snapshot() : JSON.stringify(null);
       p.model.fileName = p.source === 'banner-search' ? 'pasted from Banner Class Search' : 'pasted from Excel';
@@ -1704,7 +1920,7 @@
       undoStack.push(prev);
       if (placed) ui.status = 'all';
       refresh();
-      toast(placeNote || ('Imported ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + '.' + (p.smtwtfs ? ' Pick MW/TR on each card to place it.' : '')), { undo: true });
+      toast((placeNote || ('Imported ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + '.' + (p.smtwtfs ? ' Pick MW/TR on each card to place it.' : ''))) + crnNote, { undo: true });
     }
   }
   function copyForExcel() {
@@ -1753,7 +1969,7 @@
   function fmtAnchorsText(list) { return list.map(C.fmt12).join(', '); }
   function openSettings() {
     $('anchorText').value = fmtAnchorsText(settings.anchors); $('anchorLabel').value = settings.anchorLabel;
-    var sr = settings.seat; $('setWeeks').value = sr.weeks; $('setLecMin').value = sr.lecMin; $('setLabMin').value = sr.labMin; $('setBlended').value = sr.blendedPct; $('setLabLoad').value = sr.labLoad; $('setInternLoad').value = sr.internshipLoadHours != null ? sr.internshipLoadHours : 0; $('setTarget').value = sr.target; $('setOverload').value = sr.overload; $('setAutoEnd').checked = !!settings.autoEnd;
+    var sr = settings.seat; $('setWeeks').value = sr.weeks; $('setLecMin').value = sr.lecMin; $('setLabMin').value = sr.labMin; $('setBlended').value = sr.blendedPct; $('setLabLoad').value = sr.labLoad; $('setInternLoad').value = sr.internshipLoadHours != null ? sr.internshipLoadHours : 0; $('setTarget').value = sr.target; $('setOverload').value = sr.overload; $('setAutoEnd').checked = !!settings.autoEnd; if ($('setClearCrns')) $('setClearCrns').checked = settings.clearCrnsOnImport !== false;
     previewAnchors(); $('setDuration').value = settings.defaultDuration; $('setBuilding').value = settings.defaultBuilding; $('setCampus').value = settings.defaultCampus || ''; $('setSnap').value = settings.snap;
     document.querySelectorAll('input[name=setTimeFmt]').forEach(function (r) { r.checked = r.value === settings.timeFormat; });
     $('setDateFmt').value = settings.dateFormat; $('setTheme').value = settings.theme;
@@ -1762,6 +1978,12 @@
   function previewAnchors() {
     var l = C.parseAnchorList($('anchorText').value);
     $('anchorPreview').innerHTML = l.length ? l.map(function (a) { return '<span class="chip">' + C.fmt12(a) + '</span>'; }).join('') : '<span class="muted small">No valid times yet.</span>';
+  }
+  function clearAllCrns() {
+    if (!model) return toast('No schedule loaded.');
+    var n = 0;
+    mutate(function () { n = C.clearCrns(model); }, { editor: true });
+    toast(n ? ('Cleared ' + n + ' CRN' + (n === 1 ? '' : 's') + '. You can Undo, or fill them in later in Banner.') : 'No CRN numbers to clear.', { undo: !!n });
   }
   function bindSettings() {
     $('backdrop').onclick = closeDrawers;
@@ -1780,6 +2002,8 @@
       $(p[0]).onchange = function (e) { var v = parseFloat(e.target.value); if (isNaN(v) || v < 0) { e.target.value = settings.seat[p[1]]; return; } settings.seat[p[1]] = v; saveSettings(); refresh({ editor: true }); };
     });
     $('setAutoEnd').onchange = function (e) { settings.autoEnd = e.target.checked; saveSettings(); };
+    if ($('setClearCrns')) $('setClearCrns').onchange = function (e) { settings.clearCrnsOnImport = e.target.checked; saveSettings(); };
+    if ($('btnClearCrns')) $('btnClearCrns').onclick = clearAllCrns;
     $('btnSeatReset').onclick = function () { settings.seat = Object.assign({}, C.SEAT_DEFAULTS); saveSettings(); openSettings(); refresh({ editor: true }); toast('Seat-time rules reset.'); };
     $('setDuration').onchange = function (e) { settings.defaultDuration = Math.max(10, +e.target.value || 90); saveSettings(); };
     $('setBuilding').onchange = function (e) { settings.defaultBuilding = e.target.value.trim(); saveSettings(); };

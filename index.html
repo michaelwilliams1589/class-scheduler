@@ -6,7 +6,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=9">
+  <link rel="stylesheet" href="css/styles.css?v=10">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -57,6 +57,13 @@
       <summary class="tray-h"><span><b>🏫 Rooms</b> <span class="muted small" id="roomCount"></span></span><span class="muted small">drag onto a class</span></summary>
       <div class="pills" id="roomPills"></div>
       <form class="add-form" id="formRoom" autocomplete="off"><input id="addRoom" type="text" placeholder="+ Add room (e.g. SET 11B)" aria-label="Add room"></form>
+    </details>
+
+    <details class="tray tray-acc" id="trayCatalog" data-tray="catalog" open>
+      <summary class="tray-h"><span><b>📦 Course palette</b> <span class="muted small" id="catalogCount"></span></span><span class="muted small">drag onto a time slot</span></summary>
+      <input class="search" id="catalogSearch" type="search" placeholder="Search catalog…" autocomplete="off" aria-label="Search course catalog">
+      <div class="pills catalog-pills" id="catalogPills"></div>
+      <div class="sidebar-foot">Like PLC components: drop a course to add a new section. The chip stays here so you can drop another.</div>
     </details>
 
     <section class="tray tray-classes" id="classTray">
@@ -183,7 +190,8 @@
         <label class="field"><span>Full load target (hrs)</span><input type="number" id="setTarget" min="0" max="40" step="0.5"></label>
         <label class="field"><span>Overload above (hrs)</span><input type="number" id="setOverload" min="0" max="40" step="0.5"></label>
       </div>
-      <label class="radio"><input type="checkbox" id="setAutoEnd"> Auto-set the end time from seat time when I drop a class</label>
+      <label class="radio"><input type="checkbox" id="setAutoEnd"> Auto-calculate end time when dropping or changing days/hybrid</label>
+      <label class="radio"><input type="checkbox" id="setClearCrns" checked> Clear CRNs when importing a past schedule <span class="muted">(new schedules do not have CRN numbers yet)</span></label>
       <div class="row-gap"><button class="btn small" id="btnSeatReset">Reset seat-time rules</button></div>
     </section>
     <section>
@@ -205,6 +213,7 @@
       <div class="row-gap">
         <button class="btn small" id="btnBackup">⬇ Download backup (.json)</button>
         <button class="btn small" id="btnRestore">⬆ Restore backup…</button>
+        <button class="btn small" id="btnClearCrns" title="Strip CRN numbers from every section (useful when building a new term from a past schedule)">Clear all CRNs</button>
       </div>
       <div class="row-gap">
         <button class="btn small danger" id="btnClearSchedule">Clear all times, rooms &amp; days</button>
@@ -291,6 +300,7 @@
       <label class="radio"><input type="radio" name="pasteMode" value="append"> Append to the current schedule</label>
       <label class="radio" id="pasteAutoBox"><input type="checkbox" id="pasteAuto" checked> Auto-place classes on the calendar (avoids conflicts)</label>
       <label class="radio" id="pasteSnapBox"><input type="checkbox" id="pasteSnap"> Snap daytime start times to nearest 9/9/26 anchor <span class="muted">(leaves 5:00 PM and later alone)</span></label>
+      <label class="radio" id="pasteClearCrnsBox"><input type="checkbox" id="pasteClearCrns" checked> Clear CRN numbers (new schedule)</label>
     </div>
     <div class="dialog-actions">
       <button class="btn" value="cancel" formnovalidate>Cancel</button>
@@ -328,7 +338,7 @@
       <h3>1. Quick tour of the screen</h3>
       <p>Everything stays in <b>your browser</b>. Nothing is uploaded to a server, and you can undo almost any change.</p>
       <ul>
-        <li><b>Left trays.</b> <b>👤 Instructors</b> and <b>🏫 Rooms</b> are collapsible lists of name and room pills. Drag a pill onto a class to assign it. <b>📚 Classes</b> is your list of sections — drag a class onto the calendar to place it.</li>
+        <li><b>Left trays.</b> <b>👤 Instructors</b> and <b>🏫 Rooms</b> are collapsible lists of name and room pills. Drag a pill onto a class to assign it. <b>📦 Course palette</b> holds reusable catalog blocks (ETDE number + name) — drag one onto a time slot to spawn a new section; the chip stays in the palette. <b>📚 Classes</b> is your list of sections already on the schedule.</li>
         <li><b>Instructor hours</b> (above the board) shows each person’s teaching load against the target (default 15 hours). Hover a card to see which classes add up to the total. Internships do <i>not</i> count as 9 or 12 teaching hours unless you change that in Settings.</li>
         <li><b>Course counts</b> shows how many sections of each course you have (for example <b>ETDE 1293 · AC/DC Circuits II · 2</b>). Click a chip to see only that course. A second meeting with the same CRN is not counted twice.</li>
         <li><b>Anchor Slots</b> is the default calendar: one row per department start time (the 9/9/26 anchors) plus an <b>Evening / Custom</b> row, across Monday–Friday.</li>
@@ -344,8 +354,9 @@
         <li>Pick your Banner <b>.xlsx</b>, <b>.xls</b>, or <b>.csv</b>. All 34 Banner columns are kept.</li>
         <li>If the sheet already has days and times, those classes appear on the calendar right away.</li>
         <li>If the days and times are blank, the classes land in <b>To place</b> on the left. Click <b>✨ Auto-place classes</b> to spread them across open 9/9/26 anchor slots on MW / TR, avoiding room and instructor clashes. Then drag anything that isn’t quite right.</li>
+        <li>Because a <i>new</i> term does not have CRN numbers yet, <b>Clear CRNs when importing a past schedule</b> is on by default in Settings. After an import you’ll see a toast: use <b>Keep CRNs</b> if this is the same term and you still need those numbers, or <b>Undo</b> to go back. You can also click <b>Clear all CRNs</b> any time in <b>⚙ Settings → Backup &amp; data</b>.</li>
       </ol>
-      <div class="help-tip"><b>Tip:</b> Import never leaves your computer. You can keep importing a new file; use <b>Undo</b> if you didn’t mean to replace the current schedule.</div>
+      <div class="help-tip"><b>Tip:</b> Import never leaves your computer. You can keep importing a new file; use <b>Undo</b> if you didn’t mean to replace the current schedule. Blank CRNs are fine — each section still has its own internal ID, so hours and course counts will not smash two blank-CRN classes together.</div>
     </section>
 
     <section id="help-paste">
@@ -357,6 +368,7 @@
         <li>Choose <b>Replace</b> the current schedule or <b>Append</b> to add these classes to what you already have.</li>
         <li>Leave <b>Auto-place classes on the calendar</b> checked (recommended) so timed classes land on MW or TR without room or instructor clashes. Evening classes (5:00 PM or later) go on a single night.</li>
         <li>For an older semester whose start times don’t match today’s anchors, also check <b>Snap daytime start times to nearest 9/9/26 anchor</b>. Classes at 5:00 PM or later are left alone.</li>
+        <li>Leave <b>Clear CRN numbers (new schedule)</b> checked (it is on by default) so past CRNs are stripped. Uncheck it only if you are pasting the current term and still need those numbers.</li>
         <li>Click <b>Import</b>. Internships with no meeting time stay in <b>To place</b>.</li>
       </ol>
       <div class="help-tip"><b>About blended classes:</b> Banner often lists a classroom meeting and a second <b>Web/Online</b> line. The app keeps the classroom time, building, and room, and marks the section <b>Blended</b> — it does not overwrite the room with “Online.”</div>
@@ -366,7 +378,8 @@
     <section id="help-drag">
       <h3>4. Drag-and-drop basics</h3>
       <ul>
-        <li><b>Drop mode</b> (above the board) controls what happens when you drop a class on one day: <b>Single day</b>, <b>MW</b> (Monday and Wednesday), <b>TR</b> (Tuesday and Thursday), or <b>MWF</b>.</li>
+        <li><b>Drop mode</b> (above the board) controls what happens when you drop a class on one day: <b>Single day</b>, <b>MW</b> (Monday and Wednesday), <b>TR</b> (Tuesday and Thursday), or <b>MWF</b>. The end time is calculated automatically (MWF sessions are shorter than TR or a single-day block) from lecture/lab hours, term length, and whether the class is Full-Time or Hybrid.</li>
+        <li>From the <b>📦 Course palette</b>, drag a catalog chip (for example <b>ETDE 2113 · Intro to PLCs</b>) onto an Anchor Slot. A brand-new section is created with a blank CRN and the current Drop Mode; the chip stays in the palette so you can drop a second or third section the same way. A toast shows the calculated start–end (rounded to 5 minutes).</li>
         <li>Drag a class from the left list onto a time slot. Hold <kbd>Shift</kbd> while dropping if you do <i>not</i> want it to snap to an anchor.</li>
         <li>Drag a card from one slot to another to move it. Drag it back to the <b>Classes</b> tray (or click <b>×</b> on the card) to clear its days and times — the class itself stays in the list.</li>
         <li>Drag an instructor name or a room pill onto a class card to assign it. On a touchscreen, tap the pill, then tap the class.</li>
@@ -377,9 +390,9 @@
     <section id="help-add">
       <h3>5. Add or delete a class</h3>
       <ol>
-        <li>In the <b>Classes</b> tray, type a class in <b>+ Add class</b> and press Enter. Example: <kbd>ETDE 2183 Fiber Optic Fundamentals</kbd>.</li>
-        <li>A new section is created and inherits the current term’s campus and dates, so it’s ready for Banner export. Credit hours come from the built-in OSUIT catalog when the course is known (Fiber Optics is 3 credits: 2 lecture + 1 lab).</li>
-        <li>Click the new card to open the <b>Quick Editor</b>. There you can set CRN, days, start/end, room, instructor, % responsibility, and more. Use <b>Duplicate section</b> or <b>Add 2nd meeting (same CRN)</b> when one class meets in two patterns.</li>
+        <li>The fastest way to add a known course is to drag it from the <b>📦 Course palette</b> onto a time slot (see chapter 4). You can also type a class in <b>+ Add class</b> and press Enter. Example: <kbd>ETDE 2183 Fiber Optic Fundamentals</kbd>.</li>
+        <li>A new section is created and inherits the current term’s campus and dates, with a blank CRN, so it’s ready for Banner export. Credit hours come from the built-in OSUIT catalog when the course is known (Fiber Optics is 3 credits: 2 lecture + 1 lab).</li>
+        <li>Click the new card to open the <b>Quick Editor</b>. There you can set CRN, days, start/end, room, instructor, % responsibility, and more. The <b>Delivery &amp; Seat Time</b> box lets you switch <b>Full-Time (100%)</b>, <b>Hybrid 75/50/25%</b>, or <b>Online (0%)</b>, edit lecture/lab credits, and see total hours needed, minutes/week in person, and minutes per session. Use <b>Apply calculated end time</b> (or leave auto-calculate on in Settings). Use <b>Duplicate section</b> or <b>Add 2nd meeting (same CRN)</b> when one class meets in two patterns.</li>
         <li>To remove a section completely, click the trash can <b>🗑 Delete class</b> on the tray card, in the table, or in the editor. A toast offers <b>Undo</b>.</li>
       </ol>
       <div class="help-warn"><b>Don’t mix these up:</b> <b>×</b> on a calendar card only clears the time (unschedule). <b>🗑</b> deletes the section from the schedule entirely.</div>
@@ -391,7 +404,8 @@
         <li><b>Instructor hours.</b> Each name shows a live total. Internships such as <b>ETDE 4112</b> and <b>ETDE 2809</b> count as 0 teaching hours by default (change <b>Internship load hours</b> in Settings if they should count for a little). Hover for the breakdown; a muted <b>+2 intern</b> tag means internships were left out of the total.</li>
         <li><b>Course counts.</b> Click a chip to filter the board to that course; click again or <b>Show all</b> to return.</li>
         <li><b>Conflicts.</b> If two classes share a room or an instructor at the same time, the cards turn red and the header badge lists them. Click the badge to jump to a conflict. Back-to-back classes and rooms named Online / TBA / Web are not treated as conflicts.</li>
-        <li><b>Seat time.</b> Each placed class shows whether weekly minutes meet the rule (50 min/week per lecture credit, 150 per lab credit, adjusted for term length and blended/online). Click <b>Auto-fill end</b> on a card, or leave <b>Auto-set the end time</b> on in Settings so a drop fills the end time for you. The header <b>⏱ Seat time</b> button is a standalone calculator.</li>
+        <li><b>Full-Time ↔ Hybrid.</b> Every scheduled card has a one-click <b>Full-Time</b> / <b>Hybrid</b> toggle. Hybrid uses the default in-person % from Settings (usually 50%) and immediately shortens (or lengthens) the end time, then rechecks conflicts and seat time.</li>
+        <li><b>Seat time.</b> Each placed class shows whether weekly minutes meet the rule (50 min/week per lecture credit, 150 per lab credit, adjusted for term length and Full-Time / Hybrid / Online). Click <b>Auto-fill end</b> on a card, or leave <b>Auto-calculate end time when dropping or changing days/hybrid</b> on in Settings. You can edit those rules (and the default hybrid %) under <b>⚙ Settings → Seat time &amp; teaching load</b>. The header <b>⏱ Seat time</b> button is a standalone calculator.</li>
       </ul>
     </section>
 
@@ -414,7 +428,10 @@
           <tr><td>Paste from Banner Class Search or Excel</td><td><b>📋 Paste from Excel / Banner</b></td></tr>
           <tr><td>See all classes on the calendar at once</td><td><b>✨ Auto-place classes</b> (or leave Auto-place checked when pasting)</td></tr>
           <tr><td>Fix old start times to today’s anchors</td><td><b>Snap daytime to anchors</b> (or the checkbox in Paste)</td></tr>
-          <tr><td>Add a class (e.g. Fiber Optics)</td><td>Type in <b>+ Add class</b>, example <kbd>ETDE 2183 Fiber Optic Fundamentals</kbd></td></tr>
+          <tr><td>Strip CRNs from a past schedule</td><td>Leave <b>Clear CRNs</b> on when importing / pasting, or <b>⚙ Settings → Clear all CRNs</b></td></tr>
+          <tr><td>Add a class from the catalog (like a PLC component)</td><td>Drag from the <b>📦 Course palette</b> onto a time slot (Drop Mode sets MW / TR / MWF)</td></tr>
+          <tr><td>Add a class by typing (e.g. Fiber Optics)</td><td>Type in <b>+ Add class</b>, example <kbd>ETDE 2183 Fiber Optic Fundamentals</kbd></td></tr>
+          <tr><td>Change Full-Time to Hybrid (or back)</td><td><b>Full-Time</b> / <b>Hybrid</b> on the card, or the Delivery box in the editor</td></tr>
           <tr><td>Remove a class completely</td><td><b>🗑 Delete class</b> — then <b>Undo</b> if you change your mind</td></tr>
           <tr><td>Clear a time but keep the class</td><td><b>×</b> on the calendar card, or drag it back to the tray</td></tr>
           <tr><td>See the whole week without the sidebar</td><td><b>⛶ Whole calendar</b> (Esc to exit)</td></tr>
@@ -438,8 +455,8 @@
 <input type="file" id="restoreInput" accept=".json,application/json" hidden>
 
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script src="js/core.js?v=9"></script>
-<script src="js/demo.js?v=9"></script>
-<script src="js/app.js?v=9"></script>
+<script src="js/core.js?v=10"></script>
+<script src="js/demo.js?v=10"></script>
+<script src="js/app.js?v=10"></script>
 </body>
 </html>

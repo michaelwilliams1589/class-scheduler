@@ -496,4 +496,66 @@ t('courseCounts groups unique sections, dedupes same-CRN meetings, and formats t
 });
 
 
+t('blank CRNs stay unique: instructor load and course counts do not collapse separate sections', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (num, first, last, crn) => C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: num, TITLE_SHORT_DESC: 'Demo', COURSE_REFERENCE_NUMBER: crn, PRIMARY_INSTRUCTOR_FIRST_NAME: first, PRIMARY_INSTRUCTOR_LAST_NAME: last, PERCENTAGE_OF_RESPONSIBILITY: 100 });
+  add('2113', 'Pat', 'Example', '');
+  add('2183', 'Pat', 'Example', '');
+  add('2113', 'Pat', 'Example', ''); // third blank-CRN section of a different or same course
+  const tot = C.instructorTotals(m);
+  assert.strictEqual(tot['example|pat'].hours, 9); // 3 + 3 + 3, not collapsed into one
+  assert.strictEqual(tot['example|pat'].sections, 3);
+  const cc = C.courseCounts(m);
+  const a = cc.courses.find(c => c.code === 'ETDE 2113');
+  const b = cc.courses.find(c => c.code === 'ETDE 2183');
+  assert.strictEqual(a.count, 2);
+  assert.strictEqual(b.count, 1);
+  assert.strictEqual(cc.totalSections, 3);
+});
+
+t('clearCrns blanks every CRN and export leaves the column empty', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '2113', COURSE_REFERENCE_NUMBER: '12345' });
+  C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '2183', COURSE_REFERENCE_NUMBER: '99999' });
+  C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '1293', COURSE_REFERENCE_NUMBER: '' });
+  assert.strictEqual(C.clearCrns(m), 2);
+  assert.strictEqual(C.clearCrns(m), 0);
+  m.rows.forEach(r => assert.strictEqual(C.get(m, r, 'COURSE_REFERENCE_NUMBER'), ''));
+  const aoa = C.modelToAOA(m, { timeFormat: 'HHMM', dateFormat: 'MM/DD/YYYY' });
+  const ix = aoa[0].indexOf('COURSE_REFERENCE_NUMBER');
+  assert.ok(ix >= 0);
+  aoa.slice(1).forEach(row => assert.ok(row[ix] == null || row[ix] === '', 'CRN export should be a blank cell, got ' + JSON.stringify(row[ix])));
+});
+
+t('calcSeatEnd: MWF is shorter per session than TR; hybrid 50% cuts in-person minutes in half', () => {
+  const info = C.catalogInfo('ETDE', '2113', 'Combined lecture and lab');
+  assert.strictEqual(info.lec, 2); assert.strictEqual(info.lab, 1); assert.strictEqual(info.cr, 3);
+  const start = 9 * 60 + 15; // 9:15
+  const fullTR = C.calcSeatEnd(start, 2, info, { weeks: 16, share: 1 });
+  assert.strictEqual(fullTR.weekly, 250); // 2*50 + 1*150
+  assert.strictEqual(fullTR.perMeeting, 125);
+  assert.strictEqual(fullTR.end, start + 125); // 11:20
+  const fullMWF = C.calcSeatEnd(start, 3, info, { weeks: 16, share: 1 });
+  assert.strictEqual(fullMWF.weekly, 250);
+  assert.strictEqual(fullMWF.perMeeting, 84); // ceil(250/3)
+  assert.strictEqual(fullMWF.duration, 85); // rounded up to nearest 5 min
+  assert.strictEqual(fullMWF.end, start + 85);
+  const full1 = C.calcSeatEnd(start, 1, info, { weeks: 16, share: 1 });
+  assert.strictEqual(full1.perMeeting, 250);
+  assert.strictEqual(full1.end, start + 250);
+  const hybTR = C.calcSeatEnd(start, 2, info, { weeks: 16, share: 0.5 });
+  assert.strictEqual(hybTR.weekly, 125);
+  assert.strictEqual(hybTR.perMeeting, 63); // ceil(125/2)
+  assert.strictEqual(hybTR.duration, 65); // rounded up to nearest 5 min
+  assert.strictEqual(hybTR.end, start + 65);
+  // flipping full-time TR 11:20 down to hybrid 50% shortens the meeting
+  assert.ok(hybTR.end < fullTR.end);
+  const list = C.catalogList();
+  assert.ok(list.some(c => c.key === 'ETDE 2183' && c.title === 'Fiber Optic Fundamentals' && c.cr === 3 && /2L\/1Lab/.test(c.split)));
+  assert.strictEqual(C.methodFromShare(100), 'Traditional');
+  assert.strictEqual(C.methodFromShare(50), 'Blended');
+  assert.strictEqual(C.methodFromShare(0), 'Online');
+});
+
+
 console.log(n + ' tests passed');

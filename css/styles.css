@@ -530,3 +530,24 @@ body.whole-cal .cc-n { font-size: 12px; }
   body.printing-guide .help-print .help-tip, body.printing-guide .help-print .help-warn { border: 1px solid #999; padding: 6px 8px; }
   body.printing-guide .help-print .help-cheat th, body.printing-guide .help-print .help-cheat td { border: 1px solid #999; }
 }
+
+
+/* Course palette (PLC-style reusable catalog chips) */
+#trayCatalog .pills { max-height: 9.2em; }
+#trayCatalog .search { margin: 4px 0 6px; width: 100%; }
+#trayCatalog .sidebar-foot { padding: 4px 0 2px; font-size: 11px; color: var(--muted); }
+.pill-d.course { flex-direction: column; align-items: flex-start; gap: 1px; border-radius: 8px; border-left: 4px solid #0d9488; padding: 5px 8px; max-width: 100%; }
+.pill-d.course .pname { white-space: normal; line-height: 1.25; font-weight: 700; }
+.pill-d.course .split { font-size: 10.5px; color: var(--muted); font-weight: 600; }
+.pill-d.course.armed { background: var(--accent); color: #fff; }
+.pill-d.course.armed .split { color: rgba(255,255,255,.85); }
+body[data-drag="course"] td.cell .cell-in { border: 2px dashed var(--anchor); background: color-mix(in srgb, var(--accent) 6%, transparent); }
+body[data-drag="course"] .gcol { background: color-mix(in srgb, var(--accent) 5%, transparent); }
+body[data-drag="course"] td.cell.hot .cell-in::after, body[data-drag="course"] .gcol.hot::after { content: 'Drop to add a new section'; position: absolute; left: 3px; right: 3px; bottom: 2px; text-align: center; font-size: 10.5px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: 5px; padding: 0 3px; pointer-events: none; z-index: 30; }
+
+/* Full-Time / Hybrid pills on cards and in the editor */
+.card .act.deliv { font-size: 10.5px; letter-spacing: 0; }
+.card .act.deliv.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.deliv-chips { margin: 6px 0 8px; flex-wrap: wrap; }
+.seat-need { margin: 6px 0; font-size: 13px; line-height: 1.4; }
+.crn.muted, .no-crn { color: var(--muted); font-weight: 500; font-size: 11px; }

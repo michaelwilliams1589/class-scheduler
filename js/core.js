@@ -965,6 +965,54 @@
   }
 
 
+  /** Built-in catalog as a sortable array of {key,subj,num,title,cr,lec,lab,kind,split}. */
+  function splitTag(info) {
+    if (!info || info.cr == null) return '';
+    if (info.kind === 'internship' || info.isInternship) return info.cr + ' cr · intern';
+    var s = info.cr + ' cr';
+    if (info.lec || info.lab) s += ' · ' + (info.lec ? info.lec + 'L' : '') + (info.lec && info.lab ? '/' : '') + (info.lab ? info.lab + 'Lab' : '');
+    return s;
+  }
+  function catalogList() {
+    return Object.keys(CATALOG).sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); }).map(function (k) {
+      var i = k.indexOf(' '), subj = i < 0 ? k : k.slice(0, i), num = i < 0 ? '' : k.slice(i + 1);
+      var info = catalogInfo(subj, num);
+      return { key: k, subj: subj, num: num, title: info.title, cr: info.cr, lec: info.lec, lab: info.lab, kind: info.kind, split: splitTag(info) };
+    });
+  }
+  /** INSTRUCTION_METHOD_DESC from a 0–100 face-to-face percent. */
+  function methodFromShare(pct) {
+    pct = +pct;
+    if (!isFinite(pct) || pct <= 0) return 'Online';
+    if (pct >= 100) return 'Traditional';
+    return 'Blended';
+  }
+  /** Compute the required end time for a start + days/week + catalog hours + delivery share. */
+  function calcSeatEnd(start, ndays, info, opts) {
+    opts = opts || {};
+    var rules = Object.assign({}, SEAT_DEFAULTS, opts.rules || {});
+    var weeks = opts.weeks || (opts.sd || opts.ed ? termWeeks(opts.sd, opts.ed, rules.weeks) : rules.weeks);
+    var share = opts.share != null ? opts.share : 1;
+    var req = seatTime(info, { rules: rules, weeks: weeks, share: share, days: ndays });
+    if (req.exempt || start == null || !ndays) {
+      return { end: null, weekly: req.weekly, perMeeting: req.perMeeting, duration: null, exempt: !!req.exempt, why: req.why || '', share: share, weeks: weeks };
+    }
+    var end = endForSeat(start, ndays, req.weekly);
+    return { end: end, weekly: req.weekly, perMeeting: req.perMeeting, duration: end != null ? end - start : null, exempt: false, why: '', share: share, weeks: weeks };
+  }
+  /** Blank every COURSE_REFERENCE_NUMBER. Returns how many were cleared. Second meetings stay as separate rows (they now have a blank CRN and are distinguished by internal id). */
+  function clearCrns(model) {
+    var n = 0;
+    (model && model.rows ? model.rows : []).forEach(function (row) {
+      if (String(get(model, row, 'COURSE_REFERENCE_NUMBER') || '').trim()) {
+        set(model, row, 'COURSE_REFERENCE_NUMBER', '');
+        n++;
+      }
+    });
+    return n;
+  }
+
+
   var Core = {
     HEADERS: HEADERS, DAYS: DAYS, DAY_NAMES: DAY_NAMES, DEFAULT_ANCHORS_TEXT: DEFAULT_ANCHORS_TEXT, DURATION_PRESETS: DURATION_PRESETS,
     norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
@@ -975,7 +1023,7 @@
     looksLikeBannerSearch: looksLikeBannerSearch, parseBannerSearch: parseBannerSearch, shortBuilding: shortBuilding, decodeHtml: decodeHtml,
     EVENING_START: EVENING_START, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,
     appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow,
-    CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare,
+    CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare, catalogList: catalogList, splitTag: splitTag, methodFromShare: methodFromShare, calcSeatEnd: calcSeatEnd, clearCrns: clearCrns,
     seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown, courseCounts: courseCounts, formatCourseCountTip: formatCourseCountTip,
     daysOf: daysOf, applyDays: applyDays, isInternshipRow: isInternshipRow, placementConflicts: placementConflicts,
     slotOccupancy: slotOccupancy, pickPattern: pickPattern, placeableBlank: placeableBlank, placeableTimed: placeableTimed,

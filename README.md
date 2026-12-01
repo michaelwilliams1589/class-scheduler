@@ -14,7 +14,7 @@ Everything runs **in your browser**. Your own names, rooms and classes live only
 
 ## The magnetic board
 
-The left side is a three-part **drag palette**; the main area is a board of anchor-time slots.
+The left side is a four-part **drag palette** (Instructors, Rooms, **Course palette**, Classes); the main area is a board of anchor-time slots.
 
 | Tray | What it holds | Add one | Drag it to |
 |---|---|---|---|
@@ -24,7 +24,7 @@ The left side is a three-part **drag palette**; the main area is a board of anch
 
 **Anchor Slots Board (default view).** Each row is an anchor time (7:30 AM … 4:15 PM) plus an **Evening / Custom** row for any other start time; columns are Mon–Fri (Sat/Sun optional). Every cell is a drop zone.
 - **Drop mode** (`Single day` | `MW` | `TR` | `MWF`): with `MW` selected, dropping a class on 9:25 AM puts it on Monday **and** Wednesday at 9:25 AM in one drop.
-- Each card shows course, title, CRN, instructor, room, start → end time, and quick `MW` / `TR` / `✎` / `×` buttons.
+- Each card shows course, title, CRN (or a muted “No CRN” in the tray/table when blank), instructor, room, start → end time, and quick `MW` / `TR` / **Full-Time** / **Hybrid** / `✎` / `×` buttons. Blank CRNs are safe: unique IDs, instructor hours, and course counts never collapse two different sections that both lack a CRN.
 - Dropping an instructor or room onto a card assigns it. A clash turns the card red, tags the offending name or room with ⚠, and shows a toast naming the other class.
 - Dropping a class on Evening / Custom asks for the start time.
 - Click a card to open the Quick Editor drawer (end time, duration, CRN, dates, restrictions).
@@ -56,7 +56,10 @@ The left side is a three-part **drag palette**; the main area is a board of anch
 - **Paste from Excel / Banner:** The paste box auto-detects text copied from Banner Class Search (as well as a Banner Excel/TSV table). It fills in course, CRN, credit hours, instructor, building/room, start/end times, dates, campus and max enrollment. Banner Class Search copies every row as `SMTWTFS` with no highlight, so **Import auto-places** every timed class on the calendar (MW or TR for daytime, a single night for evening, skipping internships) and, by default, snaps daytime starts to the nearest 9/9/26 anchor. Drag any card or click **MW** / **TR** to adjust. A blank Excel sheet (no days or times) stays in **To place** until you click **✨ Auto-place classes**.
 - **ETDE 4112** is 12 credit hours (internship); **ETDE 2809** is 9. **ETDE 2183 Fiber Optic Fundamentals** is in the catalog as 3 credits (2 lecture + 1 lab). The Banner building **Health & Environmental Tech** maps to `HET` (e.g. Capstone in HET 140).
 - **Blended Banner rows:** If Class Search lists a classroom meeting and a second `Type: Web/Online` line, paste keeps the classroom time, building and room and sets `INSTRUCTION_METHOD_DESC` to `Blended` (it will not overwrite the room with Online). A `Term: Spring 2027` line at the top of the paste is saved as the schedule’s term name.
-- **❓ How-To Guide** in the header (and on the welcome screen) opens an in-app, plain-English handbook covering import, Banner paste, drag-and-drop, add/delete, checking hours and conflicts, and print/export, plus a one-page cheat sheet. It works offline and can be printed from the guide window.
+- **Clear CRNs for a new schedule:** Pasting has a **Clear CRN numbers (new schedule)** checkbox (on by default). File import uses the Settings option **Clear CRNs when importing a past schedule** (default on) and the import toast offers **Undo** plus **Keep CRNs**. **⚙ Settings → Backup & data → Clear all CRNs** strips them anytime. Banner `.xlsx` export leaves the CRN column blank.
+- **📦 Course palette:** Drag a catalog chip (ETDE number + name, e.g. `ETDE 2113 · Intro to PLCs`) onto an Anchor Slot to spawn a new section with a blank CRN and the current Drop Mode (`MW` / `TR` / `MWF` / Single day). The chip stays in the palette so you can drop several sections of the same course. End time is calculated from days/week, lecture/lab split, term length, and Full-Time vs Hybrid %, then rounded to 5 minutes.
+- **Full-Time ↔ Hybrid:** One-click toggle on every scheduled card (and Full-Time 100% / Hybrid 75–25% / Online 0% plus a custom % in the editor’s **Delivery & Seat Time** box). Toggling updates the instruction method, in-person %, required weekly minutes, and end time, then rechecks conflicts and seat time. Settings: **Auto-calculate end time when dropping or changing days/hybrid** (default on) and editable seat-time rules (minutes per lecture/lab credit, standard weeks, default hybrid %).
+- **❓ How-To Guide** in the header (and on the welcome screen) opens an in-app, plain-English handbook covering import, Banner paste, the Course palette, drag-and-drop, add/delete, Full-Time/Hybrid and seat time, and print/export, plus a one-page cheat sheet. It works offline and can be printed from the guide window.
 - **Snap to 9/9/26 anchors:** Pasted summer times often don't match the current anchors. Daytime classes (before 5:00 PM) that start off an anchor get a one-click **→ 7:30 AM** (nearest anchor) button on the tray, the card and the editor. It moves the start and shifts the end by the same amount so the length stays the same. Evening classes (5:00 PM or later) are never auto-snapped. Use **Snap daytime to anchors** in the toolbar (with Undo), or check *Snap daytime start times to nearest 9/9/26 anchor* in the paste dialog.
 
 ## Features
