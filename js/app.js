@@ -240,7 +240,7 @@
       if (off) pills.push('<span class="pill warn" title="Starts off an anchor time">off-anchor</span>');
       if (r.isNew) pills.push('<span class="pill">new</span>');
       var crn = g(r, 'COURSE_REFERENCE_NUMBER');
-      return '<div class="' + cls + ' dz' + (ui.flashId === r.id ? ' flash' : '') + '" draggable="true" data-id="' + r.id + '"><div class="t1"><span><span class="grip" aria-hidden="true">⋮⋮</span>' + esc(cname(r)) + '</span><span class="muted small">' + (crn ? 'CRN ' + esc(crn) : '') + '</span></div>' +
+      return '<div class="' + cls + ' dz' + (ui.flashId === r.id ? ' flash' : '') + '" draggable="true" data-id="' + r.id + '"><div class="t1"><span><span class="grip" aria-hidden="true">⋮⋮</span>' + esc(cname(r)) + '</span><span class="muted small">' + (crn ? 'CRN ' + esc(crn) : '') + '</span><button type="button" class="icon-btn del" data-del="' + r.id + '" title="Delete this class (you can undo)" aria-label="Delete class">🗑</button></div>' +
         '<div class="t2">' + esc(g(r, 'TITLE_SHORT_DESC')) + ' · ' + esc(String(g(r, 'CAMPUS_DESC')).replace('OSUIT-', '')) + '</div><div class="t3">' + pills.join('') + '</div></div>';
     }).join('');
   }
@@ -313,21 +313,24 @@
   }
 
   // ---------- table ----------
-  function tableHTML(rows) {
-    return '<table class="sched"><thead><tr><th>Course</th><th>Title</th><th>CRN</th><th>Campus</th><th>Type</th><th>Days</th><th>Time</th><th>Room</th><th>Instructor</th><th>Dates</th><th>Notes</th></tr></thead><tbody>' +
+  function tableHTML(rows, opts) {
+    opts = opts || {};
+    var delHead = opts.editable ? '<th class="no-print"></th>' : '';
+    return '<table class="sched"><thead><tr><th>Course</th><th>Title</th><th>CRN</th><th>Campus</th><th>Type</th><th>Days</th><th>Time</th><th>Room</th><th>Instructor</th><th>Dates</th><th>Notes</th>' + delHead + '</tr></thead><tbody>' +
       rows.map(function (r) {
         var m = mt(r), notes = [];
         if (!m.scheduled) notes.push('Not scheduled');
         if (conflictIdx[r.id]) notes.push('⚠ ' + conflictIdx[r.id].map(function (c) { return c.type; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join(' + ') + ' conflict');
         if (m.scheduled && isOffAnchor(m)) notes.push('Off-anchor start');
+        var del = opts.editable ? '<td class="no-print"><button type="button" class="icon-btn del" data-del="' + r.id + '" title="Delete this class (you can undo)" aria-label="Delete class">🗑</button></td>' : '';
         return '<tr class="row' + (r.id === ui.selected ? ' selected' : '') + '" data-id="' + r.id + '"><td><b>' + esc(cname(r)) + '</b></td><td>' + esc(g(r, 'TITLE_SHORT_DESC')) + '</td><td>' + esc(g(r, 'COURSE_REFERENCE_NUMBER')) + '</td><td>' + esc(String(g(r, 'CAMPUS_DESC')).replace('OSUIT-', '')) +
           '</td><td>' + esc(g(r, 'MEETING_TYPE')) + '</td><td>' + esc(dayStr(m)) + '</td><td>' + esc(timeRange(m)) + '</td><td>' + esc((m.bld + ' ' + m.room).trim()) + '</td><td>' + esc(m.instName) +
-          '</td><td>' + esc(m.sd ? C.fmtDateShort(m.sd) + (m.ed ? '–' + C.fmtDateShort(m.ed) : '') : '') + '</td><td>' + esc(notes.join('; ')) + '</td></tr>';
+          '</td><td>' + esc(m.sd ? C.fmtDateShort(m.sd) + (m.ed ? '–' + C.fmtDateShort(m.ed) : '') : '') + '</td><td>' + esc(notes.join('; ')) + '</td>' + del + '</tr>';
       }).join('') + '</tbody></table>';
   }
   function renderTable() {
     var rows = model.rows.slice().sort(function (a, b) { return cname(a).localeCompare(cname(b), undefined, { numeric: true }) || String(g(a, 'COURSE_REFERENCE_NUMBER')).localeCompare(String(g(b, 'COURSE_REFERENCE_NUMBER'))); });
-    $('tableWrap').innerHTML = tableHTML(rows);
+    $('tableWrap').innerHTML = tableHTML(rows, { editable: true });
   }
   function renderPrintBits() {
     var f = [];
@@ -435,7 +438,7 @@
 
     html += '<div class="ed-sec"><h4>Actions</h4><div class="ed-actions"><button class="btn small" data-act="clear">Clear time &amp; room</button>' +
       '<button class="btn small" data-act="dup">Duplicate to new section</button><button class="btn small" data-act="dupmeet" title="Same CRN, e.g. a lab meeting">Add 2nd meeting (same CRN)</button>' +
-      (row.isNew ? '<button class="btn small danger" data-act="delete">Delete this row</button>' : '') + '</div>' +
+      '<button class="btn small danger" data-act="delete" title="Remove this section from the schedule (you can undo)">🗑 Delete class</button></div>' +
       '<div class="muted small" style="margin-top:6px">Section ' + (idx + 1) + ' of ' + model.rows.length + '</div></div>';
     html += '</div>';
     ed.innerHTML = html;
@@ -633,19 +636,27 @@
     var m = /^\s*([A-Za-z]{2,6})[\s\-]*(\d{3,4}[A-Za-z]?)\b\s*(.*)$/.exec(t);
     return m ? { subject: m[1].toUpperCase(), number: m[2], title: m[3].trim() } : { subject: '', number: '', title: String(t).trim() };
   }
-  /** Adds a blank class row (creating an empty Banner-shaped model if nothing is loaded yet). Call inside mutate(). */
+  /** Adds a blank class row (creating an empty Banner-shaped model if nothing is loaded yet). Inherits term/campus/dates from the loaded schedule. Call inside mutate(). */
   function addClassRow(text) {
     if (!model) { model = C.modelFromAOA([C.HEADERS.slice()]); model.sheetName = 'Sheet1'; model.fileName = ''; model.nextId = 1; }
-    var p = parseClassText(text), first = model.rows[0], v = {};
-    model.headers.forEach(function (h) { v[h] = ''; });
-    var row = { id: model.nextId++, isNew: true, v: v };
-    function seed(k, fb) { var val = first ? C.get(model, first, k) : ''; setv(row, k, C.isBlank(val) ? fb : val); }
-    seed('COLLEGE', 'EC'); seed('ACADEMIC_PERIOD', ''); seed('STATUS_DESC', 'Active'); seed('SUB_ACADEMIC_PERIOD', '1'); seed('SUB_ACADEMIC_PERIOD_DESC', 'Full Term');
-    setv(row, 'CAMPUS_DESC', settings.defaultCampus || ''); setv(row, 'SCHEDULE_DESC', 'Lecture'); setv(row, 'INSTRUCTION_METHOD_DESC', 'Traditional');
-    setv(row, 'SUBJECT', p.subject); setv(row, 'COURSE_NUMBER', p.number); setv(row, 'TITLE_SHORT_DESC', p.title);
-    setv(row, 'MAJOR_RESTRICTION', ' '); setv(row, 'MAJOR', ' '); setv(row, 'SPECIAL_PERMISSION', ' ');
-    model.rows.push(row);
-    return row;
+    var p = parseClassText(text);
+    var res = C.addRow(model, {
+      SUBJECT: p.subject, COURSE_NUMBER: p.number, TITLE_SHORT_DESC: p.title,
+      SCHEDULE_DESC: 'Lecture', INSTRUCTION_METHOD_DESC: 'Traditional'
+    });
+    if (C.isBlank(g(res.row, 'CAMPUS_DESC')) && settings.defaultCampus) setv(res.row, 'CAMPUS_DESC', settings.defaultCampus);
+    if (C.isBlank(g(res.row, 'COLLEGE'))) setv(res.row, 'COLLEGE', 'EC');
+    if (C.isBlank(g(res.row, 'STATUS_DESC'))) setv(res.row, 'STATUS_DESC', 'Active');
+    if (C.isBlank(g(res.row, 'SUB_ACADEMIC_PERIOD'))) setv(res.row, 'SUB_ACADEMIC_PERIOD', '1');
+    if (C.isBlank(g(res.row, 'SUB_ACADEMIC_PERIOD_DESC'))) setv(res.row, 'SUB_ACADEMIC_PERIOD_DESC', 'Full Term');
+    return res.row;
+  }
+  function deleteClass(id) {
+    var row = rowById(id); if (!row || !model) return;
+    var name = cname(row);
+    if (ui.selected === id) ui.selected = null;
+    mutate(function () { C.removeRow(model, id); }, { editor: true });
+    toast('Deleted ' + name + '.', { undo: true });
   }
   function addClassFlow(text) {
     var id;
@@ -874,6 +885,7 @@
   function bind() {
     $('btnImport').onclick = $('welcomeImport').onclick = function () { $('fileInput').click(); };
     $('fileInput').onchange = function (e) { var f = e.target.files[0]; if (f) importFile(f); e.target.value = ''; };
+    $('btnPaste').onclick = $('welcomePaste').onclick = openPaste;
     $('btnDemo').onclick = $('welcomeDemo').onclick = loadDemo;
     $('btnExport').onclick = openExport;
     $('btnPrint').onclick = function () { ui.view === 'table' && false; renderPrintBits(); window.print(); };
@@ -893,9 +905,12 @@
     $('fSubject').onchange = function (e) { ui.subject = e.target.value; renderSidebar(); };
     $('statusSeg').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; ui.status = b.dataset.status; refresh(); };
     $('sectionList').onclick = function (e) {
+      var del = e.target.closest('[data-del]');
+      if (del) { e.preventDefault(); e.stopPropagation(); deleteClass(+del.dataset.del); return; }
       if (tryApplyArmed(e)) return;
       var s = e.target.closest('.sec'); if (s) select(+s.dataset.id, { scroll: false });
     };
+    $('sectionList').addEventListener('mousedown', function (e) { if (e.target.closest('[data-del]')) e.stopPropagation(); });
     $('formInst').onsubmit = function (e) { e.preventDefault(); addInstructor($('addInst').value); $('addInst').value = ''; };
     $('formRoom').onsubmit = function (e) { e.preventDefault(); addRoom($('addRoom').value); $('addRoom').value = ''; };
     $('formClass').onsubmit = function (e) { e.preventDefault(); var v = $('addClass').value.trim(); if (!v) return; addClassFlow(v); $('addClass').value = ''; $('addClass').focus(); };
@@ -962,7 +977,11 @@
     $('slotPop').addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'spNew') { e.preventDefault(); onSlotPopClick({ target: document.querySelector('#slotPop [data-sp="new"]') }); } });
     document.addEventListener('mousedown', function (e) { var p = $('slotPop'); if (!p.hidden && !p.contains(e.target)) p.hidden = true; }, true);
 
-    $('tableWrap').onclick = function (e) { var r = e.target.closest('tr.row'); if (r) select(+r.dataset.id); };
+    $('tableWrap').onclick = function (e) {
+      var del = e.target.closest('[data-del]');
+      if (del) { e.preventDefault(); e.stopPropagation(); deleteClass(+del.dataset.del); return; }
+      var r = e.target.closest('tr.row'); if (r) select(+r.dataset.id);
+    };
 
     // editor (delegated)
     var ed = $('editor');
@@ -1048,7 +1067,7 @@
       ui.status = ui.status === 'scheduled' ? 'all' : ui.status;
       select(nid); return toast(ds.act === 'dup' ? 'Duplicated. Set its times, then fill in the CRN in Banner.' : 'Added a second meeting row for the same CRN.', { undo: true });
     }
-    if (ds.act === 'delete') { if (!confirm('Delete this added row?')) return; mutate(function () { model.rows.splice(model.rows.indexOf(row), 1); }); ui.selected = null; return refresh({ editor: true }); }
+    if (ds.act === 'delete') return deleteClass(row.id);
   }
   function onEditorInput(e) {
     var row = currentRow(), t = e.target; if (!row) return;
@@ -1149,6 +1168,64 @@
     toast('Demo loaded: all fake courses. Drag sections onto the grid to try it.');
   }
 
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text);
+    return new Promise(function (res, rej) {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.left = '-9999px';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy') ? res() : rej(new Error('copy failed')); } catch (err) { rej(err); }
+      document.body.removeChild(ta);
+    });
+  }
+  function pastePreview() {
+    var box = $('pastePreview'), go = $('pasteGo'), text = $('pasteText').value, p = C.parsePaste(text);
+    if (!text.trim()) { box.innerHTML = '<div class="note muted">Waiting for a paste…</div>'; go.disabled = true; return; }
+    if (p.error) { box.innerHTML = '<div class="note bad">' + esc(p.error) + '</div>'; go.disabled = true; return; }
+    var bits = ['<div class="note ok">Detected <b>' + p.rows + '</b> section' + (p.rows === 1 ? '' : 's') + ', <b>' + p.cols + '</b> column' + (p.cols === 1 ? '' : 's') +
+      (p.hasHeader ? ' (header row found)' : ' (no header row — using the 34-column Banner order)') +
+      (p.delim === '	' ? '' : ' · read as CSV') + '</div>'];
+    var names = p.model.rows.slice(0, 4).map(function (r) { return C.courseName(p.model, r); }).filter(Boolean);
+    if (names.length) bits.push('<div class="muted small">Including ' + esc(names.join(', ')) + (p.rows > 4 ? '…' : '') + '</div>');
+    var mode = (document.querySelector('input[name=pasteMode]:checked') || {}).value || 'replace';
+    var cur = model && model.rows.length;
+    if (mode === 'append' && cur) bits.push('<div class="note">Will add them to your current ' + cur + ' section' + (cur === 1 ? '' : 's') + ' (total ' + (cur + p.rows) + ').</div>');
+    else if (cur) bits.push('<div class="note warn">This will replace your current ' + cur + ' section' + (cur === 1 ? '' : 's') + '. Switch to Append if you want to keep them.</div>');
+    p.warnings.forEach(function (w) { bits.push('<div class="note warn">' + esc(w) + '</div>'); });
+    box.innerHTML = bits.join('');
+    go.disabled = false;
+  }
+  function openPaste() {
+    $('pasteText').value = '';
+    document.querySelector('input[name=pasteMode][value="' + (model && model.rows.length ? 'replace' : 'replace') + '"]').checked = true;
+    pastePreview();
+    $('pasteDialog').showModal();
+    setTimeout(function () { $('pasteText').focus(); }, 0);
+  }
+  function applyPaste() {
+    var p = C.parsePaste($('pasteText').value);
+    if (p.error || !p.model) return toast(p.error || 'Nothing to import.', { err: true });
+    var mode = (document.querySelector('input[name=pasteMode]:checked') || {}).value || 'replace';
+    p.model.sheetName = (model && model.sheetName) || 'Sheet1';
+    if (mode === 'append' && model && model.rows.length) {
+      mutate(function () { C.appendModel(model, p.model); }, { editor: true });
+      toast('Added ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from the paste. Total is now ' + model.rows.length + '.', { undo: true });
+    } else {
+      var prev = model ? snapshot() : null;
+      p.model.fileName = 'pasted from Excel';
+      setModel(p.model);
+      if (prev) { undoStack.push(prev); refresh(); }
+      toast('Imported ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from the paste.');
+    }
+  }
+  function copyForExcel() {
+    if (!model) return toast('Nothing to copy yet.', { err: true });
+    var tf = (document.querySelector('input[name=exTimeFmt]:checked') || {}).value || settings.timeFormat || 'HHMM';
+    var df = ($('exDateFmt') && $('exDateFmt').value) || settings.dateFormat || 'MM/DD/YYYY';
+    copyText(C.modelToTSV(model, { timeFormat: tf, dateFormat: df })).then(function () {
+      toast('Copied ' + model.rows.length + ' sections as a tab-separated table. Paste it into Excel with Ctrl+V.');
+    }).catch(function () { toast('Could not copy to the clipboard. Try the .xlsx download instead.', { err: true }); });
+  }
   function openExport() {
     var st = C.stats(model), un = st.total - st.scheduled, parts = [];
     parts.push('<div class="note ok">' + st.total + ' sections · ' + st.scheduled + ' scheduled</div>');
@@ -1250,6 +1327,10 @@
       localStorage.removeItem(STORE_KEY); localStorage.removeItem(SET_KEY); localStorage.removeItem(PAL_KEY); location.reload();
     };
     $('exportForm').addEventListener('submit', function (e) { if (e.submitter && e.submitter.value === 'go') doExport(); });
+    $('exCopy').onclick = function (e) { e.preventDefault(); copyForExcel(); };
+    $('pasteText').addEventListener('input', pastePreview);
+    document.querySelectorAll('input[name=pasteMode]').forEach(function (r) { r.addEventListener('change', pastePreview); });
+    $('pasteForm').addEventListener('submit', function (e) { if (e.submitter && e.submitter.value === 'go') applyPaste(); });
   }
 
   // ---------- init ----------

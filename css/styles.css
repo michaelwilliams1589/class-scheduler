@@ -338,3 +338,12 @@ body[data-drag="class"] #classTray.can-drop { outline: 2px dashed var(--muted); 
 .slotpop .two { margin-top: 8px; grid-template-columns: 1fr auto; align-items: center; }
 .slotpop label.f { display: block; font-size: 12px; color: var(--muted); margin: 6px 0; }
 @media (max-width: 820px) { .sidebar { padding-bottom: 40px; } .board-wrap { max-height: none; } }
+
+/* paste + delete */
+#pasteText { width: 100%; min-height: 180px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.35; resize: vertical; border: 1px solid var(--border); background: var(--panel2); border-radius: 8px; padding: 8px; color: var(--text); }
+#pastePreview { margin-top: 8px; }
+.icon-btn.del, button.del { color: var(--muted); flex-shrink: 0; }
+.icon-btn.del:hover, button.del:hover { color: var(--danger); background: var(--danger-soft); border-color: var(--danger); }
+.sec .t1 { align-items: center; }
+table.sched .del { padding: 2px 6px; }
+dialog .dialog-actions { flex-wrap: wrap; }

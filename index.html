@@ -21,6 +21,7 @@
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
+    <button class="btn" id="btnPaste" title="Paste rows copied from Excel">📋 Paste from Excel</button>
     <button class="btn" id="btnDemo" title="Load fake demo courses">Load demo</button>
     <button class="btn primary" id="btnExport" title="Download the Banner .xlsx">⬇ Export Banner .xlsx</button>
     <button class="btn" id="btnPrint" title="Print or save as PDF">🖨 Print / PDF</button>
@@ -115,6 +116,7 @@
           <div class="muted">or</div>
           <div class="welcome-actions">
             <button class="btn primary" id="welcomeImport">Choose a file…</button>
+            <button class="btn" id="welcomePaste">Paste from Excel</button>
             <button class="btn" id="welcomeDemo">Try the demo</button>
           </div>
         </div>
@@ -202,8 +204,29 @@
       <select id="exDateFmt"><option>MM/DD/YYYY</option><option>YYYY-MM-DD</option><option>DD-MON-YYYY</option></select></label>
     <label class="field"><span>File name</span><input type="text" id="exFileName"></label>
     <div class="dialog-actions">
+      <button class="btn" type="button" id="exCopy" title="Copy a tab-separated table you can paste into Excel">Copy for Excel (TSV)</button>
       <button class="btn" value="cancel" formnovalidate>Cancel</button>
       <button class="btn primary" id="exGo" value="go">Download</button>
+    </div>
+  </form>
+</dialog>
+
+
+<!-- Paste from Excel -->
+<dialog id="pasteDialog" class="no-print">
+  <form method="dialog" id="pasteForm">
+    <h2>Paste from Excel</h2>
+    <p class="muted small">In Excel, select the rows (with or without the header row), press <kbd>Ctrl</kbd>+<kbd>C</kbd>, click in the box, and press <kbd>Ctrl</kbd>+<kbd>V</kbd>.</p>
+    <textarea id="pasteText" rows="10" placeholder="Paste your Banner schedule here…" spellcheck="false"></textarea>
+    <div id="pastePreview" class="export-summary"><div class="note muted">Waiting for a paste…</div></div>
+    <div class="field" id="pasteModeBox">
+      <span>What should happen</span>
+      <label class="radio"><input type="radio" name="pasteMode" value="replace" checked> Replace the current schedule</label>
+      <label class="radio"><input type="radio" name="pasteMode" value="append"> Append to the current schedule</label>
+    </div>
+    <div class="dialog-actions">
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn primary" id="pasteGo" value="go" disabled>Import</button>
     </div>
   </form>
 </dialog>

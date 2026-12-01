@@ -277,12 +277,141 @@
     return { total: total, scheduled: sched, conflicts: conflicts };
   }
 
+  // ---------- paste / TSV ----------
+  function countDelim(line, delim) {
+    var n = 0, q = false, i, c;
+    for (i = 0; i < line.length; i++) {
+      c = line[i];
+      if (c === '"') { if (q && line[i + 1] === '"') { i++; continue; } q = !q; }
+      else if (!q && c === delim) n++;
+    }
+    return n;
+  }
+  function detectDelim(text) {
+    var lines = String(text || '').split(/\r\n|\n|\r/), first = '', i;
+    for (i = 0; i < lines.length; i++) { if (lines[i].trim()) { first = lines[i]; break; } }
+    if (!first) return '\t';
+    var tabs = countDelim(first, '\t'), commas = countDelim(first, ',');
+    return tabs > 0 && tabs >= commas ? '\t' : ',';
+  }
+  /** Parse TSV (Excel paste) or CSV, including quoted fields and quoted newlines. */
+  function parseDelimited(text) {
+    text = String(text || '').replace(/^\uFEFF/, '');
+    var delim = detectDelim(text), rows = [], row = [], cur = '', q = false, i = 0, c;
+    function commitRow() {
+      if (row.some(function (x) { return String(x).trim() !== ''; })) rows.push(row);
+      row = [];
+    }
+    while (i < text.length) {
+      c = text[i];
+      if (q) {
+        if (c === '"') {
+          if (text[i + 1] === '"') { cur += '"'; i += 2; continue; }
+          q = false; i++; continue;
+        }
+        cur += c; i++; continue;
+      }
+      if (c === '"') { q = true; i++; continue; }
+      if (c === delim) { row.push(cur); cur = ''; i++; continue; }
+      if (c === '\r' || c === '\n') {
+        if (c === '\r' && text[i + 1] === '\n') i++;
+        row.push(cur); cur = ''; commitRow(); i++; continue;
+      }
+      cur += c; i++;
+    }
+    row.push(cur); commitRow();
+    return { rows: rows, delim: delim };
+  }
+  function looksLikeHeader(row) {
+    var ns = (row || []).map(norm);
+    return ns.indexOf('COURSE_REFERENCE_NUMBER') >= 0 || (ns.indexOf('SUBJECT') >= 0 && ns.indexOf('COURSE_NUMBER') >= 0);
+  }
+  /** Parse pasted Excel/CSV text into a Banner model. Does not mutate anything. */
+  function parsePaste(text) {
+    var parsed = parseDelimited(text), aoa = parsed.rows;
+    if (!aoa.length) return { error: 'Nothing to import. Paste rows from Excel first.', rows: 0, cols: 0, hasHeader: false, delim: parsed.delim, warnings: [], aoa: [], model: null };
+    var hasHeader = looksLikeHeader(aoa[0]);
+    if (!hasHeader) aoa = [HEADERS.slice()].concat(aoa);
+    var model = modelFromAOA(aoa);
+    return {
+      error: model.rows.length ? null : 'No data rows were found.',
+      rows: model.rows.length, cols: model.headers.length, hasHeader: hasHeader, delim: parsed.delim,
+      warnings: model.warnings.slice(), aoa: aoa, model: model
+    };
+  }
+  function modelToTSV(model, opts) {
+    return modelToAOA(model, opts).map(function (row) {
+      return row.map(function (cell) {
+        var s = cell == null ? '' : String(cell);
+        return /[\t\n\r"]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+      }).join('\t');
+    }).join('\r\n');
+  }
+  /** Append incoming rows onto base, mapping columns by normalized header name. Mutates base and returns it. */
+  function appendModel(base, incoming) {
+    if (!base) return incoming;
+    incoming.headers.forEach(function (h) {
+      if (!base.headers.some(function (bh) { return norm(bh) === norm(h); })) base.headers.push(h);
+    });
+    base.map = buildMap(base.headers);
+    incoming.rows.forEach(function (row) {
+      var v = {};
+      base.headers.forEach(function (h) { v[h] = ''; });
+      incoming.headers.forEach(function (h) {
+        var target = null;
+        base.headers.forEach(function (bh) { if (norm(bh) === norm(h)) target = bh; });
+        v[target || h] = row.v[h] == null ? '' : row.v[h];
+      });
+      var nr = { id: base.nextId++, v: v };
+      normalizeRow(base, nr);
+      base.rows.push(nr);
+    });
+    return base;
+  }
+  /** First non-blank term/campus/date values from an existing schedule, used when adding a class by hand. */
+  function termDefaults(model) {
+    var keys = ['COLLEGE', 'ACADEMIC_PERIOD', 'CAMPUS_DESC', 'SUB_ACADEMIC_PERIOD', 'SUB_ACADEMIC_PERIOD_DESC', 'START_DATE', 'END_DATE', 'STATUS_DESC'], out = {};
+    keys.forEach(function (k) {
+      out[k] = '';
+      if (!model || !model.map || !model.map[k]) return;
+      (model.rows || []).some(function (r) {
+        var v = get(model, r, k);
+        if (!isBlank(v) && String(v).trim() !== '') { out[k] = v; return true; }
+        return false;
+      });
+    });
+    return out;
+  }
+  /** Create a new row on the model, inheriting termDefaults, then applying `fields` (internal keys). */
+  function addRow(model, fields) {
+    if (!model) { model = modelFromAOA([HEADERS.slice()]); model.sheetName = 'Sheet1'; model.nextId = 1; }
+    var defs = termDefaults(model), v = {}, row;
+    model.headers.forEach(function (h) { v[h] = ''; });
+    row = { id: model.nextId++, isNew: true, v: v };
+    Object.keys(defs).forEach(function (k) { if (defs[k] !== '' && model.map[k]) set(model, row, k, defs[k]); });
+    if (fields) Object.keys(fields).forEach(function (k) { if (model.map[k]) set(model, row, k, fields[k]); });
+    if (isBlank(get(model, row, 'MAJOR_RESTRICTION')) && model.map.MAJOR_RESTRICTION) set(model, row, 'MAJOR_RESTRICTION', ' ');
+    if (isBlank(get(model, row, 'MAJOR')) && model.map.MAJOR) set(model, row, 'MAJOR', ' ');
+    if (isBlank(get(model, row, 'SPECIAL_PERMISSION')) && model.map.SPECIAL_PERMISSION) set(model, row, 'SPECIAL_PERMISSION', ' ');
+    model.rows.push(row);
+    return { model: model, row: row };
+  }
+  function removeRow(model, id) {
+    if (!model) return false;
+    var i = model.rows.findIndex(function (r) { return r.id === id; });
+    if (i < 0) return false;
+    model.rows.splice(i, 1);
+    return true;
+  }
+
   var Core = {
     HEADERS: HEADERS, DAYS: DAYS, DAY_NAMES: DAY_NAMES, DEFAULT_ANCHORS_TEXT: DEFAULT_ANCHORS_TEXT, DURATION_PRESETS: DURATION_PRESETS,
     norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
     parseAnchorList: parseAnchorList, parseDate: parseDate, formatDateOut: formatDateOut, fmtDateShort: fmtDateShort,
     modelFromAOA: modelFromAOA, normalizeRow: normalizeRow, get: get, set: set, meetingOf: meetingOf, courseName: courseName,
-    findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank
+    findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,
+    parseDelimited: parseDelimited, looksLikeHeader: looksLikeHeader, parsePaste: parsePaste, modelToTSV: modelToTSV,
+    appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -71,4 +71,107 @@ t('export keeps 34 columns in order, Banner formats', () => {
   assert.strictEqual(r[h.indexOf('M')], 'M'); assert.strictEqual(r[h.indexOf('R')], null); assert.strictEqual(r[h.indexOf('START_DATE')], '01/11/2027');
   assert.strictEqual(C.modelToAOA(m, { timeFormat: 'HH:MM' })[1][h.indexOf('BEGIN_TIME')], '07:30');
 });
+function row34(overrides) {
+  const l = C.HEADERS.map(() => '');
+  l[0] = 'EC'; l[1] = '202640'; l[2] = '90001'; l[3] = 'DEMO'; l[4] = '1013'; l[5] = 'Intro to Widgets';
+  l[6] = 'Active'; l[7] = 'OSUIT-Okmulgee'; l[8] = 'Lecture'; l[9] = 'Traditional'; l[10] = '1'; l[11] = 'Full Term'; l[12] = 10;
+  Object.keys(overrides || {}).forEach(k => { const i = C.HEADERS.indexOf(k); if (i >= 0) l[i] = overrides[k]; });
+  return l;
+}
+function tsvOf(aoa) {
+  return aoa.map(r => r.map(c => {
+    const s = c == null ? '' : String(c);
+    return /[\t\n\r"]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }).join('\t')).join('\n');
+}
+
+t('TSV paste with header maps by name and preserves order', () => {
+  const aoa = [C.HEADERS.slice(), row34({ BEGIN_TIME: '0845', END_TIME: '0955', M: 'M', W: 'W', START_DATE: '05/26/2026', TITLE_SHORT_DESC: 'Intro, "quoted"' }), row34({ COURSE_REFERENCE_NUMBER: '90002', COURSE_NUMBER: '1023' })];
+  const p = C.parsePaste(tsvOf(aoa));
+  assert.strictEqual(p.error, null); assert.strictEqual(p.hasHeader, true); assert.strictEqual(p.rows, 2); assert.strictEqual(p.cols, 34);
+  assert.deepStrictEqual(p.model.headers, C.HEADERS);
+  assert.strictEqual(C.get(p.model, p.model.rows[0], 'BEGIN_TIME'), '0845');
+  assert.strictEqual(C.get(p.model, p.model.rows[0], 'START_DATE'), '2026-05-26');
+  assert.strictEqual(C.courseName(p.model, p.model.rows[0]), 'DEMO 1013');
+  assert.strictEqual(C.get(p.model, p.model.rows[0], 'TITLE_SHORT_DESC'), 'Intro, "quoted"');
+  // header-only extra column should still work if we shuffle two data columns in the header
+  const shuffled = C.HEADERS.slice();
+  const iSub = shuffled.indexOf('SUBJECT'), iTitle = shuffled.indexOf('TITLE_SHORT_DESC');
+  const tmp = shuffled[iSub]; shuffled[iSub] = shuffled[iTitle]; shuffled[iTitle] = tmp;
+  const line = row34(); const sline = line.slice(); sline[iSub] = line[iTitle]; sline[iTitle] = line[iSub];
+  const p2 = C.parsePaste(tsvOf([shuffled, sline]));
+  assert.strictEqual(C.get(p2.model, p2.model.rows[0], 'SUBJECT'), 'DEMO');
+  assert.strictEqual(C.get(p2.model, p2.model.rows[0], 'TITLE_SHORT_DESC'), 'Intro to Widgets');
+});
+
+t('TSV paste without header uses the 34-column Banner order', () => {
+  const p = C.parsePaste(tsvOf([row34({ BEGIN_TIME: '0730', END_TIME: '0845', F: 'F' })]));
+  assert.strictEqual(p.error, null); assert.strictEqual(p.hasHeader, false); assert.strictEqual(p.rows, 1); assert.strictEqual(p.cols, 34);
+  assert.strictEqual(C.get(p.model, p.model.rows[0], 'ACADEMIC_PERIOD'), '202640');
+  assert.strictEqual(C.get(p.model, p.model.rows[0], 'BEGIN_TIME'), '0730');
+  assert.strictEqual(C.get(p.model, p.model.rows[0], 'F'), 'F');
+});
+
+t('CSV paste handles quoted commas', () => {
+  const header = C.HEADERS.join(',');
+  const line = C.HEADERS.map((h, i) => i === 5 ? '"Widgets, Advanced"' : (row34()[i] == null ? '' : String(row34()[i]))).join(',');
+  const p = C.parsePaste(header + '\n' + line);
+  assert.strictEqual(p.error, null); assert.strictEqual(p.hasHeader, true);
+  assert.strictEqual(C.get(p.model, p.model.rows[0], 'TITLE_SHORT_DESC'), 'Widgets, Advanced');
+});
+
+t('Copy-to-TSV export round-trips through parsePaste', () => {
+  const m = mk();
+  sched(m, m.rows[0], 'MW', '0730', '1510', 'DEMO', '101', 'Ann');
+  C.set(m, m.rows[0], 'START_DATE', '2026-05-26');
+  const tsv = C.modelToTSV(m, {});
+  assert.ok(tsv.indexOf('COURSE_REFERENCE_NUMBER') === 0 || tsv.split('\t')[0] === 'COLLEGE');
+  assert.ok(tsv.indexOf('\t') > 0);
+  const p = C.parsePaste(tsv);
+  assert.strictEqual(p.rows, 3); assert.strictEqual(p.cols, 34); assert.ok(p.hasHeader);
+  assert.strictEqual(C.get(p.model, p.model.rows[0], 'BEGIN_TIME'), '0730');
+  assert.strictEqual(C.get(p.model, p.model.rows[0], 'END_TIME'), '1510');
+  assert.strictEqual(C.get(p.model, p.model.rows[0], 'M'), 'M');
+  assert.strictEqual(C.get(p.model, p.model.rows[0], 'START_DATE'), '2026-05-26');
+  assert.strictEqual(C.formatDateOut(C.get(p.model, p.model.rows[0], 'START_DATE'), 'MM/DD/YYYY'), '05/26/2026');
+});
+
+t('append pasted rows and delete + undo (snapshot restore)', () => {
+  const a = mk(), b = C.parsePaste(tsvOf([C.HEADERS.slice(), row34({ COURSE_REFERENCE_NUMBER: '90099', COURSE_NUMBER: '9993', TITLE_SHORT_DESC: 'Extra' })]));
+  C.appendModel(a, b.model);
+  assert.strictEqual(a.rows.length, 4);
+  assert.strictEqual(C.get(a, a.rows[3], 'COURSE_REFERENCE_NUMBER'), '90099');
+  const snap = JSON.stringify(a);
+  const gone = a.rows[1].id;
+  assert.ok(C.removeRow(a, gone));
+  assert.strictEqual(a.rows.length, 3);
+  assert.ok(!a.rows.some(r => r.id === gone));
+  const restored = JSON.parse(snap);
+  assert.strictEqual(restored.rows.length, 4);
+  assert.ok(restored.rows.some(r => r.id === gone));
+  assert.ok(!C.removeRow(a, 99999));
+});
+
+t('new class inherits term defaults from the loaded schedule', () => {
+  const m = mk();
+  C.set(m, m.rows[0], 'COLLEGE', 'EC');
+  C.set(m, m.rows[0], 'ACADEMIC_PERIOD', '202640');
+  C.set(m, m.rows[0], 'CAMPUS_DESC', 'OSUIT-Okmulgee');
+  C.set(m, m.rows[0], 'SUB_ACADEMIC_PERIOD', '1');
+  C.set(m, m.rows[0], 'SUB_ACADEMIC_PERIOD_DESC', 'Full Term');
+  C.set(m, m.rows[0], 'START_DATE', '2026-05-26');
+  C.set(m, m.rows[0], 'END_DATE', '2026-07-31');
+  const d = C.termDefaults(m);
+  assert.strictEqual(d.ACADEMIC_PERIOD, '202640');
+  assert.strictEqual(d.CAMPUS_DESC, 'OSUIT-Okmulgee');
+  assert.strictEqual(d.START_DATE, '2026-05-26');
+  assert.strictEqual(d.END_DATE, '2026-07-31');
+  const res = C.addRow(m, { SUBJECT: 'DEMO', COURSE_NUMBER: '2113', TITLE_SHORT_DESC: 'Intro to PLCs' });
+  assert.strictEqual(m.rows.length, 4);
+  ['COLLEGE', 'ACADEMIC_PERIOD', 'CAMPUS_DESC', 'SUB_ACADEMIC_PERIOD', 'SUB_ACADEMIC_PERIOD_DESC', 'START_DATE', 'END_DATE'].forEach(k => {
+    assert.strictEqual(C.get(m, res.row, k), d[k], k);
+  });
+  assert.strictEqual(C.courseName(m, res.row), 'DEMO 2113');
+});
+
 console.log(n + ' tests passed');

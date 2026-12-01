@@ -38,11 +38,14 @@ The left side is a three-part **drag palette**; the main area is a board of anch
 ## Features
 
 - **Import** `.xlsx`, `.xls` or `.csv` (drag and drop anywhere, or the Import button). All 34 columns are kept in their original order; only the scheduling columns are edited.
+- **Paste from Excel**: the **Paste from Excel** button (also on the welcome screen) opens a box where you can Ctrl+V rows copied from Excel, with or without the header row. A live preview shows “Detected 22 sections, 34 columns.” Choose **Replace** the current schedule or **Append** extra classes to it. Tab-separated (Excel) and comma-separated (CSV, including quoted fields) both work.
+- **Copy for Excel (TSV)** in the Export dialog copies the 34-column tab-separated table to the clipboard so you can paste it straight back into Excel. The usual **Export Banner .xlsx** download is still there.
 - **Timeline grid** (Mon–Fri, Sat/Sun optional) with dashed lines on every anchor time, zoom, and blocks colored by course, room, instructor or campus.
   - Filter the grid by **Room**, **Instructor** or **Campus** to inspect one room's or one person's whole week.
   - **Drag** a section from the list onto a day, **drag a block** to move it (dropping on another day swaps that day), or select a section and **click a time slot**.
   - Drops snap to the nearest anchor (within a configurable tolerance) or to 5-minute steps. Hold **Shift** to skip anchor snapping.
-- **Classes tray extras**: progress counter ("8 / 22 scheduled"), To place / All / Placed / Issues tabs, search, and Campus + Subject filters.
+- **Classes tray extras**: progress counter ("8 / 22 scheduled"), To place / All / Placed / Issues tabs, search, and Campus + Subject filters. A **🗑 Delete class** button on each card in the tray, in the table view, and in the Quick Editor removes the section completely (different from **×** on a board card, which only unschedules the time). A toast offers **Undo**.
+- **Add class inherits term defaults**: a class you add by hand (or with “+ Add class”) copies `COLLEGE`, `ACADEMIC_PERIOD`, `CAMPUS_DESC`, `SUB_ACADEMIC_PERIOD`, `SUB_ACADEMIC_PERIOD_DESC`, `START_DATE` and `END_DATE` from the loaded schedule, so a new Summer 2026 section is ready for Banner export.
 - **Quick editor** for each section:
   - Day presets `MW`, `TR`, `MWF`, `MTWR`, `M`, `T`, `W`, `R`, `F`, plus individual M/T/W/R/F/S/U toggles.
   - One-click **anchor start chips**, a custom start time (for evening classes such as 6:00 PM), **duration presets** (50, 75, 90, 110, 145 = 2h 25m, 180 = 3h), a custom end time or minutes, and **snap end to an anchor**.
