@@ -43,26 +43,51 @@
       <div class="progress-text"><strong id="progressText">0 / 0</strong> scheduled</div>
       <div class="bar"><div class="bar-fill" id="progressFill"></div></div>
     </div>
-    <div class="seg" id="statusSeg" role="tablist">
-      <button data-status="unscheduled" class="on">Unscheduled</button>
-      <button data-status="all">All</button>
-      <button data-status="scheduled">Scheduled</button>
-      <button data-status="problem">Issues</button>
-    </div>
-    <input class="search" id="search" type="search" placeholder="Search course, title, CRN, room, instructor…" autocomplete="off">
-    <div class="filter-row">
-      <select id="fCampus" title="Campus"><option value="">All campuses</option></select>
-      <select id="fSubject" title="Subject"><option value="">All subjects</option></select>
-    </div>
-    <div class="list" id="sectionList"></div>
-    <div class="sidebar-foot">Drag a section onto the grid, or click it to edit.</div>
+
+    <section class="tray" id="trayInst">
+      <div class="tray-h"><b>👤 Instructors</b><span class="muted small">drag onto a class</span></div>
+      <div class="pills" id="instPills"></div>
+      <form class="add-form" id="formInst" autocomplete="off"><input id="addInst" type="text" placeholder="+ Add name (e.g. Pat Example)" aria-label="Add instructor name"></form>
+    </section>
+
+    <section class="tray" id="trayRooms">
+      <div class="tray-h"><b>🏫 Rooms</b><span class="muted small">drag onto a class</span></div>
+      <div class="pills" id="roomPills"></div>
+      <form class="add-form" id="formRoom" autocomplete="off"><input id="addRoom" type="text" placeholder="+ Add room (e.g. SET 11B)" aria-label="Add room"></form>
+    </section>
+
+    <section class="tray tray-classes" id="classTray">
+      <div class="tray-h"><b>📚 Classes</b><span class="muted small">drag into a time slot</span></div>
+      <form class="add-form" id="formClass" autocomplete="off"><input id="addClass" type="text" placeholder="+ Add class (e.g. ETDE 2113 Intro to PLCs)" aria-label="Add class"></form>
+      <div class="seg" id="statusSeg" role="tablist">
+        <button data-status="unscheduled" class="on">To place</button>
+        <button data-status="all">All</button>
+        <button data-status="scheduled">Placed</button>
+        <button data-status="problem">Issues</button>
+      </div>
+      <input class="search" id="search" type="search" placeholder="Search classes…" autocomplete="off">
+      <div class="filter-row">
+        <select id="fCampus" title="Campus"><option value="">All campuses</option></select>
+        <select id="fSubject" title="Subject"><option value="">All subjects</option></select>
+      </div>
+      <div class="list" id="sectionList"></div>
+      <div class="sidebar-foot">Drag a card onto a slot (or drag it back here to unschedule). Click to edit.</div>
+    </section>
   </aside>
 
   <main class="main" id="main">
+    <div class="arm-bar no-print" id="armBar" hidden></div>
     <div class="toolbar no-print" id="toolbar">
       <div class="seg" id="viewSeg">
-        <button data-view="week" class="on">Weekly grid</button>
+        <button data-view="board" class="on" title="One row per anchor time">Anchor slots</button>
+        <button data-view="week" title="Proportional time grid">Timeline</button>
         <button data-view="table">Table</button>
+      </div>
+      <div class="only-drop mode-box" title="Where a dropped class lands">
+        <span class="muted small">Drop mode</span>
+        <div class="seg" id="modeSeg">
+          <button data-mode="single" class="on">Single day</button><button data-mode="MW">MW</button><button data-mode="TR">TR</button><button data-mode="MWF">MWF</button>
+        </div>
       </div>
       <label>Room <select id="gRoom"><option value="">All</option></select></label>
       <label>Instructor <select id="gInstructor"><option value="">All</option></select></label>
@@ -74,7 +99,7 @@
         </select>
       </label>
       <label class="check"><input type="checkbox" id="showWeekend"> Sat / Sun</label>
-      <label class="zoom">Zoom <input type="range" id="zoom" min="0.7" max="2" step="0.05" value="1.15"></label>
+      <label class="zoom only-week">Zoom <input type="range" id="zoom" min="0.7" max="2" step="0.05" value="1.15"></label>
       <button class="btn small" id="btnClearFilters" hidden>Clear filters</button>
     </div>
 
@@ -82,8 +107,8 @@
 
     <section class="welcome" id="welcome" hidden>
       <div class="welcome-card">
-        <h1>Schedule your sections in minutes</h1>
-        <p>Import your Banner schedule template, drop each section onto the weekly grid, and export the finished file in the exact same Banner format.</p>
+        <h1>Build your schedule by dragging</h1>
+        <p>Type a class in the <b>Classes</b> tray to start from scratch, or import your Banner template. Then drag classes into time slots and drop instructor names and rooms right onto them.</p>
         <div class="drop-zone" id="dropZone">
           <div class="dz-icon">📄</div>
           <div><strong>Drop your Banner .xlsx here</strong></div>
@@ -97,7 +122,8 @@
       </div>
     </section>
 
-    <section class="view" id="viewWeek"><div class="grid-wrap" id="gridWrap"></div></section>
+    <section class="view" id="viewBoard"><div class="board-wrap" id="boardWrap"></div></section>
+    <section class="view" id="viewWeek" hidden><div class="grid-wrap" id="gridWrap"></div></section>
     <section class="view" id="viewTable" hidden><div class="table-wrap" id="tableWrap"></div></section>
     <section class="print-only-table" id="printTable"></section>
   </main>
@@ -127,6 +153,7 @@
       <h3>Scheduling defaults</h3>
       <label class="field"><span>Default class length (minutes)</span><input type="number" id="setDuration" min="10" max="600" step="5"></label>
       <label class="field"><span>Default building (optional)</span><input type="text" id="setBuilding" placeholder="e.g. CEC"></label>
+      <label class="field"><span>Campus for classes you add by hand</span><input type="text" id="setCampus" placeholder="e.g. OSUIT-Okmulgee"></label>
       <label class="field"><span>Snap tolerance when dragging (minutes)</span><input type="number" id="setSnap" min="0" max="30"></label>
       <p class="muted small">Tip: hold <kbd>Shift</kbd> while dropping to skip anchor snapping (5-minute steps).</p>
     </section>
@@ -183,6 +210,7 @@
 
 <!-- Conflict popover -->
 <div class="popover no-print" id="conflictPop" hidden></div>
+<div class="popover slotpop no-print" id="slotPop" hidden></div>
 <div class="toast-wrap no-print" id="toasts" aria-live="polite"></div>
 <div class="file-overlay no-print" id="fileOverlay" hidden><div>Drop your Banner schedule here</div></div>
 <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden>

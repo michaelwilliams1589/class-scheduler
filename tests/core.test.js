@@ -12,6 +12,15 @@ t('parseTime formats', () => {
   assert.strictEqual(C.parseTime(''), null); assert.strictEqual(C.parseTime('abc'), null); assert.strictEqual(C.parseTime('25:00'), null);
   assert.strictEqual(C.parseTime(0.5), 720);
 });
+t('parseHM is exact 24h', () => {
+  assert.strictEqual(C.parseHM('06:00'), 360); assert.strictEqual(C.parseHM('18:00'), 1080); assert.strictEqual(C.parseHM('01:30'), 90);
+  assert.strictEqual(C.parseHM(''), null); assert.strictEqual(C.parseHM('25:00'), null);
+});
+t('course name falls back to title', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]); const row = { id: 1, v: {} }; C.HEADERS.forEach(h => row.v[h] = '');
+  C.set(m, row, 'TITLE_SHORT_DESC', 'Intro to PLCs'); assert.strictEqual(C.courseName(m, row), 'Intro to PLCs');
+  C.set(m, row, 'SUBJECT', 'ETDE'); C.set(m, row, 'COURSE_NUMBER', '2113'); assert.strictEqual(C.courseName(m, row), 'ETDE 2113');
+});
 t('time formatting', () => {
   assert.strictEqual(C.toHHMM(450), '0730'); assert.strictEqual(C.toColon(450), '07:30'); assert.strictEqual(C.toHHMM(15 * 60 + 10), '1510');
   assert.strictEqual(C.fmt12(13 * 60 + 45), '1:45 PM'); assert.strictEqual(C.fmt12(0), '12:00 AM');

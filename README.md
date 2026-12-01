@@ -4,27 +4,51 @@ A fast, private, zero-build web app for scheduling class sections with OSUIT's *
 
 **Live:** https://michaelwilliams1589.github.io/class-scheduler/
 
-Drop in your Banner `.xlsx`, place every section on a weekly grid (drag it, or click a time slot), watch room and instructor conflicts light up in real time, then export the finished file in the exact same 34-column Banner format.
+A magnetic scheduling board: **drag classes into anchor time slots, then drag instructor names and rooms right onto the classes**. Start from scratch by typing a class, or import your Banner `.xlsx`. Room and instructor conflicts light up in real time, and the finished file exports in the exact same 34-column Banner format.
 
 ## Privacy
 
-Everything runs **in your browser**. Your spreadsheet is never uploaded, and this repository contains **no real school data** (only fake `DEMO` courses for the demo button). Work auto-saves to this browser's `localStorage` only.
+Everything runs **in your browser**. Your own names, rooms and classes live only in `localStorage` (and in files you export). Your spreadsheet is never uploaded, and this repository contains **no real school data** (only fake `DEMO` courses for the demo button). Work auto-saves to this browser's `localStorage` only.
 
 > Never commit a real schedule spreadsheet, student data, or instructor IDs to this public repo.
+
+## The magnetic board
+
+The left side is a three-part **drag palette**; the main area is a board of anchor-time slots.
+
+| Tray | What it holds | Add one | Drag it to |
+|---|---|---|---|
+| 👤 **Instructors** | Name pills with a count of assigned classes. Filled from any imported or demo sheet, plus names you add (saved in `localStorage`). | Type `Pat Example` (or `Example, Pat`, optionally followed by an ID) and press Enter. | Any class card or block (assigns immediately), a class in the tray, or an empty slot (opens a quick card pre-filled with that instructor). |
+| 🏫 **Rooms** | Room pills (`CEC 104`, `SET 11B`) with a usage count. Filled from the sheet, plus rooms you add. | Type `SET 11B` and press Enter (last word = room, the rest = building). | Any class card or block (assigns the building and room), or an empty slot. |
+| 📚 **Classes** | Every section as a draggable card. | Type `ETDE 2113 Intro to PLCs` and press Enter. Works with no file imported. | Any `(day, anchor time)` cell. Drag a placed card back to the tray (or click `×`) to unschedule it. |
+
+**Anchor Slots Board (default view).** Each row is an anchor time (7:30 AM … 4:15 PM) plus an **Evening / Custom** row for any other start time; columns are Mon–Fri (Sat/Sun optional). Every cell is a drop zone.
+- **Drop mode** (`Single day` | `MW` | `TR` | `MWF`): with `MW` selected, dropping a class on 9:25 AM puts it on Monday **and** Wednesday at 9:25 AM in one drop.
+- Each card shows course, title, CRN, instructor, room, start → end time, and quick `MW` / `TR` / `✎` / `×` buttons.
+- Dropping an instructor or room onto a card assigns it. A clash turns the card red, tags the offending name or room with ⚠, and shows a toast naming the other class.
+- Dropping a class on Evening / Custom asks for the start time.
+- Click a card to open the Quick Editor drawer (end time, duration, CRN, dates, restrictions).
+
+**Timeline view.** The proportional time grid. Instructor and room pills can be dropped on blocks, and you can **drag a block's bottom edge to resize it** (snaps to anchors; hold Shift for free 5-minute steps).
+
+**Feedback.** While you drag, valid targets highlight (class → slots; instructor/room → class cards with a "Drop to assign" label). Every draggable has a `⋮⋮` grip.
+
+**Touch and keyboard-friendly alternative.** Tap a name or room pill to "arm" it, then tap a class card (or an empty slot). `Esc` cancels. Dragging with a mouse works everywhere; touch screens can use tap-to-assign.
 
 ## Features
 
 - **Import** `.xlsx`, `.xls` or `.csv` (drag and drop anywhere, or the Import button). All 34 columns are kept in their original order; only the scheduling columns are edited.
-- **Weekly grid** (Mon–Fri, Sat/Sun optional) with dashed lines on every anchor time, zoom, and blocks colored by course, room, instructor or campus.
+- **Timeline grid** (Mon–Fri, Sat/Sun optional) with dashed lines on every anchor time, zoom, and blocks colored by course, room, instructor or campus.
   - Filter the grid by **Room**, **Instructor** or **Campus** to inspect one room's or one person's whole week.
   - **Drag** a section from the list onto a day, **drag a block** to move it (dropping on another day swaps that day), or select a section and **click a time slot**.
   - Drops snap to the nearest anchor (within a configurable tolerance) or to 5-minute steps. Hold **Shift** to skip anchor snapping.
-- **Sidebar**: progress counter ("8 / 22 scheduled"), Unscheduled / All / Scheduled / Issues tabs, search, and Campus + Subject filters.
+- **Classes tray extras**: progress counter ("8 / 22 scheduled"), To place / All / Placed / Issues tabs, search, and Campus + Subject filters.
 - **Quick editor** for each section:
   - Day presets `MW`, `TR`, `MWF`, `MTWR`, `M`, `T`, `W`, `R`, `F`, plus individual M/T/W/R/F/S/U toggles.
   - One-click **anchor start chips**, a custom start time (for evening classes such as 6:00 PM), **duration presets** (50, 75, 90, 110, 145 = 2h 25m, 180 = 3h), a custom end time or minutes, and **snap end to an anchor**.
   - Building and Room with autocomplete and one-click chips for rooms already in the schedule. Red, struck-through chips are busy at that time.
   - Instructor chips (from instructors already in the schedule, with busy markers) or type First / Last / ID / % responsibility (defaults to 100).
+  - Class details (subject, number, title, CRN, max enrollment, campus, term, schedule type) so a from-scratch class is complete.
   - Meeting type, start and end dates, **Copy these dates to all sections**, Major Restriction, Special Permission.
   - **Clear time & room**, **Duplicate to new section**, **Add 2nd meeting (same CRN)**, and previous / next section buttons for fast passes.
 - **Conflict detection**: room conflicts (same building + room), instructor conflicts, shown on blocks, in the sidebar, in the editor, and in a header badge that lists them and jumps to the sections. Back-to-back classes are not conflicts; sections whose term dates do not overlap are not conflicts. Rooms named Online / TBA / Web are ignored.
@@ -59,7 +83,7 @@ index.html        App shell (header, sidebar, grid, editor, dialogs)
 css/styles.css    Themes, layout, grid, print styles
 js/core.js        Pure logic: time/date parsing, Banner model, conflicts, export rows
 js/demo.js        Fake demo data (DEMO courses, made-up people)
-js/app.js         UI: import/export, grid, drag and drop, editor, settings, storage
+js/app.js         UI: palette trays, anchor board, timeline, drag and drop, editor, import/export, settings, storage
 assets/           Favicon
 tests/core.test.js  Dependency-free tests for js/core.js (node tests/core.test.js)
 .nojekyll         Tells GitHub Pages to serve files as-is
@@ -82,4 +106,4 @@ Push to GitHub and enable **Pages** on the `main` branch (root). The site update
 
 ## Storage keys
 
-`class_scheduler_state_v1` (schedule), `class_scheduler_settings_v1` (settings). **Settings → Backup & data** can download, restore or erase them.
+`class_scheduler_state_v1` (schedule), `class_scheduler_settings_v1` (settings), `class_scheduler_palette_v1` (instructor names and rooms you added). **Settings → Backup & data** can download, restore or erase them.

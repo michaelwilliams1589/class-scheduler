@@ -65,6 +65,13 @@
     if (h > 23) return null;
     return h * 60 + mi;
   }
+  /** Exact 24-hour "HH:MM" (what <input type=time> gives). */
+  function parseHM(v) {
+    var m = /^(\d{1,2}):(\d{2})/.exec(String(v == null ? '' : v).trim());
+    if (!m) return null;
+    var h = +m[1], mi = +m[2];
+    return h > 23 || mi > 59 ? null : h * 60 + mi;
+  }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function toHHMM(min) { return pad2(Math.floor(min / 60)) + pad2(min % 60); }
   function toColon(min) { return pad2(Math.floor(min / 60)) + ':' + pad2(min % 60); }
@@ -201,7 +208,7 @@
     };
   }
   function courseName(model, row) {
-    return (String(get(model, row, 'SUBJECT')) + ' ' + String(get(model, row, 'COURSE_NUMBER'))).trim() || '(untitled)';
+    return (String(get(model, row, 'SUBJECT')) + ' ' + String(get(model, row, 'COURSE_NUMBER'))).trim() || String(get(model, row, 'TITLE_SHORT_DESC')).trim() || '(untitled)';
   }
 
   function datesOverlap(a, b) {
@@ -272,7 +279,7 @@
 
   var Core = {
     HEADERS: HEADERS, DAYS: DAYS, DAY_NAMES: DAY_NAMES, DEFAULT_ANCHORS_TEXT: DEFAULT_ANCHORS_TEXT, DURATION_PRESETS: DURATION_PRESETS,
-    norm: norm, buildMap: buildMap, parseTime: parseTime, toHHMM: toHHMM, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
+    norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
     parseAnchorList: parseAnchorList, parseDate: parseDate, formatDateOut: formatDateOut, fmtDateShort: fmtDateShort,
     modelFromAOA: modelFromAOA, normalizeRow: normalizeRow, get: get, set: set, meetingOf: meetingOf, courseName: courseName,
     findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank

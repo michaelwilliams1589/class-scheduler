@@ -2,10 +2,11 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var STORE_KEY = 'class_scheduler_state_v1', SET_KEY = 'class_scheduler_settings_v1';
+  var STORE_KEY = 'class_scheduler_state_v1', SET_KEY = 'class_scheduler_settings_v1', PAL_KEY = 'class_scheduler_palette_v1';
   var DEFAULT_SETTINGS = {
     theme: 'auto', colorMode: 'course', showWeekend: false, anchors: C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT), anchorLabel: '9/9/26',
-    timeFormat: 'HHMM', dateFormat: 'MM/DD/YYYY', defaultDuration: 90, defaultBuilding: '', zoom: 1.15, snap: 7
+    timeFormat: 'HHMM', dateFormat: 'MM/DD/YYYY', defaultDuration: 90, defaultBuilding: '', zoom: 1.15, snap: 7,
+    view: 'board', dropMode: 'single', defaultCampus: 'OSUIT-Okmulgee'
   };
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -13,7 +14,8 @@
   // ---------- state ----------
   var model = null;     // {headers,map,rows,nextId,sheetName,fileName}
   var settings = loadSettings();
-  var ui = { selected: null, view: 'week', status: 'unscheduled', q: '', campus: '', subject: '', gRoom: '', gInst: '', gCampus: '' };
+  var palette = loadPalette();   // hand-added instructor names and rooms (saved in localStorage)
+  var ui = { selected: null, view: 'board', armed: null, flashId: null, status: 'unscheduled', q: '', campus: '', subject: '', gRoom: '', gInst: '', gCampus: '' };
   var undoStack = [], redoStack = [], lastCoalesce = { key: null, t: 0 };
   var conflicts = [], conflictIdx = {};
   var dragState = null, lastDown = { t: 0, target: null };
@@ -25,6 +27,11 @@
     if (!Array.isArray(out.anchors) || !out.anchors.length) out.anchors = DEFAULT_SETTINGS.anchors.slice();
     return out;
   }
+  function loadPalette() {
+    try { var p = JSON.parse(localStorage.getItem(PAL_KEY) || 'null'); if (p && Array.isArray(p.instructors) && Array.isArray(p.rooms)) return p; } catch (e) {}
+    return { instructors: [], rooms: [] };
+  }
+  function savePalette() { try { localStorage.setItem(PAL_KEY, JSON.stringify(palette)); } catch (e) {} }
   function saveSettings() { try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch (e) {} }
   function saveModel() {
     try {
@@ -40,6 +47,7 @@
   }
 
   // ---------- helpers ----------
+  function rowsOf() { return model ? model.rows : []; }
   function rowById(id) { return model && model.rows.find(function (r) { return r.id === id; }); }
   function g(row, k) { return C.get(model, row, k); }
   function setv(row, k, v) { C.set(model, row, k, v); }
@@ -75,7 +83,7 @@
     saveModel(); refresh({ editor: true });
   }
   function setModel(m) {
-    undoStack = []; redoStack = []; model = m; ui.selected = null;
+    undoStack = []; redoStack = []; model = m; ui.selected = null; ui.armed = null;
     ui.gRoom = ui.gInst = ui.gCampus = ui.q = ui.campus = ui.subject = '';
     $('search').value = '';
     saveModel(); refresh({ editor: true });
@@ -88,7 +96,7 @@
     if (o.undo) {
       var b = document.createElement('button'); b.textContent = 'Undo'; b.onclick = function () { undo(); el.remove(); }; el.appendChild(b);
     }
-    $('toasts').appendChild(el);
+    var wrap = $('toasts'); wrap.appendChild(el); while (wrap.children.length > 3) wrap.removeChild(wrap.firstChild);
     setTimeout(function () { el.remove(); }, o.err ? 7000 : 4500);
   }
 
@@ -115,7 +123,7 @@
   }
   function sidebarRows() {
     var q = ui.q.trim().toLowerCase();
-    return model.rows.filter(function (r) {
+    return rowsOf().filter(function (r) {
       var m = mt(r);
       if (ui.status === 'unscheduled' && m.scheduled) return false;
       if (ui.status === 'scheduled' && !m.scheduled) return false;
@@ -127,7 +135,7 @@
     });
   }
   function gridRows() {
-    return model.rows.filter(function (r) {
+    return rowsOf().filter(function (r) {
       var m = mt(r); if (!m.scheduled) return false;
       if (ui.gRoom && m.roomKey !== ui.gRoom) return false;
       if (ui.gInst && m.instKey !== ui.gInst) return false;
@@ -140,29 +148,31 @@
   // ---------- refresh ----------
   function refresh(o) {
     o = o || {};
-    conflicts = C.findConflicts(model || { rows: [] });
+    conflicts = model ? C.findConflicts(model) : [];
     conflictIdx = {};
     conflicts.forEach(function (c) { (conflictIdx[c.a] = conflictIdx[c.a] || []).push(c); (conflictIdx[c.b] = conflictIdx[c.b] || []).push(c); });
     var has = !!(model && model.rows.length);
     $('welcome').hidden = has;
-    $('toolbar').hidden = !has;
+    $('toolbar').hidden = !has; $('toolbar').dataset.view = ui.view;
+    $('viewBoard').hidden = !has || ui.view !== 'board';
     $('viewWeek').hidden = !has || ui.view !== 'week';
     $('viewTable').hidden = !has || ui.view !== 'table';
     $('btnExport').disabled = !has; $('btnPrint').disabled = !has;
     $('btnUndo').disabled = !undoStack.length; $('btnRedo').disabled = !redoStack.length;
-    $('app').classList.toggle('no-data', !has);
     renderHeader(has);
+    renderFilters(); renderTrays();
     if (has) {
-      renderFilters(); renderSidebar(); renderGrid(); renderTable(); renderPrintBits();
+      renderViews(); renderPrintBits();
       if (o.editor) renderEditor(); else updateEditorLive();
     } else {
       $('editor').hidden = true;
     }
   }
+  function renderViews() { renderBoard(); renderGrid(); renderTable(); }
 
   function renderHeader(has) {
     var b = $('conflictBadge');
-    if (!has) { b.hidden = true; $('termLabel').textContent = 'Banner template'; return; }
+    if (!has) { b.hidden = true; $('termLabel').textContent = 'Banner template'; $('progressText').textContent = '0 / 0'; $('progressFill').style.width = '0'; return; }
     b.hidden = false;
     var n = conflicts.length;
     b.className = 'badge-btn ' + (n ? 'bad' : 'ok');
@@ -183,35 +193,39 @@
   }
   function knownRooms() {
     var map = {};
-    model.rows.forEach(function (r) { var m = mt(r); if (m.roomKey) map[m.roomKey] = { v: m.roomKey, l: (m.bld ? m.bld + ' ' : '') + m.room, bld: m.bld, room: m.room, n: (map[m.roomKey] ? map[m.roomKey].n : 0) + 1 }; });
+    rowsOf().forEach(function (r) { var m = mt(r); if (m.roomKey) map[m.roomKey] = { v: m.roomKey, l: (m.bld ? m.bld + ' ' : '') + m.room, bld: m.bld, room: m.room, n: (map[m.roomKey] ? map[m.roomKey].n : 0) + 1 }; });
     return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return a.l.localeCompare(b.l, undefined, { numeric: true }); });
   }
+
   function knownInstructors() {
     var map = {};
-    model.rows.forEach(function (r) {
+    rowsOf().forEach(function (r) {
       var m = mt(r); if (!m.instKey) return;
       var e = map[m.instKey] || { v: m.instKey, l: m.instName, id: String(g(r, 'PRIMARY_INSTRUCTOR_ID')).trim(), first: String(g(r, 'PRIMARY_INSTRUCTOR_FIRST_NAME')).trim(), last: String(g(r, 'PRIMARY_INSTRUCTOR_LAST_NAME')).trim(), n: 0 };
       e.n++; map[m.instKey] = e;
     });
     return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return a.l.localeCompare(b.l); });
   }
+
   function renderFilters() {
-    fillSelect($('fCampus'), uniq(model.rows.map(function (r) { return g(r, 'CAMPUS_DESC'); })), ui.campus, 'All campuses');
-    fillSelect($('fSubject'), uniq(model.rows.map(function (r) { return g(r, 'SUBJECT'); })), ui.subject, 'All subjects');
+    var rows = rowsOf();
+    fillSelect($('fCampus'), uniq(rows.map(function (r) { return g(r, 'CAMPUS_DESC'); })), ui.campus, 'All campuses');
+    fillSelect($('fSubject'), uniq(rows.map(function (r) { return g(r, 'SUBJECT'); })), ui.subject, 'All subjects');
     fillSelect($('gRoom'), knownRooms(), ui.gRoom, 'All');
     fillSelect($('gInstructor'), knownInstructors(), ui.gInst, 'All');
-    fillSelect($('gCampus'), uniq(model.rows.map(function (r) { return g(r, 'CAMPUS_DESC'); })), ui.gCampus, 'All');
+    fillSelect($('gCampus'), uniq(rows.map(function (r) { return g(r, 'CAMPUS_DESC'); })), ui.gCampus, 'All');
     $('btnClearFilters').hidden = !(ui.gRoom || ui.gInst || ui.gCampus);
     $('colorMode').value = settings.colorMode; $('showWeekend').checked = settings.showWeekend; $('zoom').value = settings.zoom;
     document.querySelectorAll('#statusSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.status === ui.status); });
     document.querySelectorAll('#viewSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.view === ui.view); });
+    document.querySelectorAll('#modeSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.mode === settings.dropMode); });
   }
 
   // ---------- sidebar ----------
   function renderSidebar() {
     var rows = sidebarRows(), el = $('sectionList');
     if (!rows.length) {
-      el.innerHTML = '<div class="empty">' + (ui.status === 'unscheduled' && !ui.q && !ui.campus && !ui.subject ? '🎉 Every section is scheduled.' : 'No sections match.') + '</div>';
+      el.innerHTML = '<div class="empty">' + (!rowsOf().length ? 'No classes yet. Type one above (like <b>ETDE 2113 Intro to PLCs</b>) or import your Banner file.' : ui.status === 'unscheduled' && !ui.q && !ui.campus && !ui.subject ? '🎉 Every class is placed.' : 'No classes match.') + '</div>';
       return;
     }
     el.innerHTML = rows.map(function (r) {
@@ -226,7 +240,7 @@
       if (off) pills.push('<span class="pill warn" title="Starts off an anchor time">off-anchor</span>');
       if (r.isNew) pills.push('<span class="pill">new</span>');
       var crn = g(r, 'COURSE_REFERENCE_NUMBER');
-      return '<div class="' + cls + '" draggable="true" data-id="' + r.id + '"><div class="t1"><span>' + esc(cname(r)) + '</span><span class="muted small">' + (crn ? 'CRN ' + esc(crn) : '') + '</span></div>' +
+      return '<div class="' + cls + ' dz' + (ui.flashId === r.id ? ' flash' : '') + '" draggable="true" data-id="' + r.id + '"><div class="t1"><span><span class="grip" aria-hidden="true">⋮⋮</span>' + esc(cname(r)) + '</span><span class="muted small">' + (crn ? 'CRN ' + esc(crn) : '') + '</span></div>' +
         '<div class="t2">' + esc(g(r, 'TITLE_SHORT_DESC')) + ' · ' + esc(String(g(r, 'CAMPUS_DESC')).replace('OSUIT-', '')) + '</div><div class="t3">' + pills.join('') + '</div></div>';
     }).join('');
   }
@@ -284,12 +298,12 @@
         var m = it.m, r = it.r, top = (m.b - rg.lo) * px, hgt = Math.max(18, (m.e - m.b) * px - 1);
         var w = 100 / it.lanes, left = it.lane * w;
         var cf = conflictIdx[r.id], dim = ui.selected && ui.selected !== r.id && false;
-        var cls = 'blk' + (r.id === ui.selected ? ' selected' : '') + (cf ? ' conflict' : '') + (isOffAnchor(m) ? ' offanchor' : '') + (dim ? ' dim' : '');
+        var cls = 'blk dz' + (r.id === ui.selected ? ' selected' : '') + (cf ? ' conflict' : '') + (isOffAnchor(m) ? ' offanchor' : '') + (dim ? ' dim' : '') + (ui.flashId === r.id ? ' flash' : '');
         var big = hgt >= 44;
         return '<div class="' + cls + '" draggable="true" data-id="' + r.id + '" data-day="' + d + '" style="--h:' + hueOf(r, m) + ';top:' + top + 'px;height:' + hgt + 'px;left:calc(' + left + '% + 1px);width:calc(' + w + '% - 2px)" title="' + esc(cname(r) + ' · ' + g(r, 'TITLE_SHORT_DESC') + '\n' + dayStr(m) + ' ' + timeRange(m) + '\n' + (m.bld + ' ' + m.room).trim() + '\n' + m.instName + (isOffAnchor(m) ? '\n(starts off an anchor time)' : '')) + '">' +
-          (cf ? '<span class="warn-ico">⚠</span>' : '') + '<b>' + esc(cname(r)) + '</b> ' + (big ? '<span class="bt">' + esc(g(r, 'TITLE_SHORT_DESC')) + '</span>' : '') +
+          '<span class="grip" aria-hidden="true">⋮⋮</span>' + (cf ? '<span class="warn-ico">⚠</span>' : '') + '<b>' + esc(cname(r)) + '</b> ' + (big ? '<span class="bt">' + esc(g(r, 'TITLE_SHORT_DESC')) + '</span>' : '') +
           '<div class="bt">' + esc(timeRange(m)) + (hgt >= 32 ? ' · ' + esc((m.bld + ' ' + m.room).trim()) : '') + '</div>' +
-          (big && m.instName ? '<div class="bt">' + esc(m.instName) + '</div>' : '') + '</div>';
+          (big && m.instName ? '<div class="bt">' + esc(m.instName) + '</div>' : '') + '<span class="rt"></span><span class="rz" title="Drag to change the end time"></span></div>';
       }).join('') + '</div>';
     });
     html += '</div>';
@@ -377,6 +391,12 @@
       '<div class="ed-sub">CRN ' + esc(g(row, 'COURSE_REFERENCE_NUMBER') || '—') + ' · ' + esc(g(row, 'CAMPUS_DESC')) + ' · ' + esc(g(row, 'SCHEDULE_DESC')) + (g(row, 'INSTRUCTION_METHOD_DESC') ? ' · ' + esc(g(row, 'INSTRUCTION_METHOD_DESC')) : '') + (row.isNew ? ' · new row' : '') + '</div></div>' +
       '<div class="ed-nav"><button class="icon-btn" data-act="prev" title="Previous section" aria-label="Previous">↑</button><button class="icon-btn" data-act="next" title="Next section" aria-label="Next">↓</button><button class="icon-btn" data-act="close" title="Close (Esc)" aria-label="Close">✕</button></div></div>' +
       '<div id="edConf"></div></div><div class="ed-body">';
+    html += '<details class="ed-sec"' + (row.isNew || !g(row, 'COURSE_REFERENCE_NUMBER') ? ' open' : '') + '><summary><b>Class details</b> <span class="muted small">title, CRN, campus, size</span></summary><div class="two" style="margin-top:8px">' +
+      '<label class="f">Subject<input type="text" data-field="SUBJECT" value="' + esc(g(row, 'SUBJECT')) + '"></label><label class="f">Course number<input type="text" data-field="COURSE_NUMBER" value="' + esc(g(row, 'COURSE_NUMBER')) + '"></label></div>' +
+      '<label class="f" style="margin-top:8px">Title<input type="text" data-field="TITLE_SHORT_DESC" value="' + esc(g(row, 'TITLE_SHORT_DESC')) + '"></label>' +
+      '<div class="two" style="margin-top:8px"><label class="f">CRN<input type="text" data-field="COURSE_REFERENCE_NUMBER" value="' + esc(g(row, 'COURSE_REFERENCE_NUMBER')) + '"></label><label class="f">Max enrollment<input type="number" min="0" data-field="MAXIMUM_ENROLLMENT" value="' + esc(g(row, 'MAXIMUM_ENROLLMENT')) + '"></label></div>' +
+      '<div class="two" style="margin-top:8px"><label class="f">Campus<input type="text" data-field="CAMPUS_DESC" value="' + esc(g(row, 'CAMPUS_DESC')) + '"></label><label class="f">Term code<input type="text" data-field="ACADEMIC_PERIOD" value="' + esc(g(row, 'ACADEMIC_PERIOD')) + '" placeholder="e.g. 202710"></label></div>' +
+      '<label class="f" style="margin-top:8px">Schedule type<input type="text" data-field="SCHEDULE_DESC" value="' + esc(g(row, 'SCHEDULE_DESC')) + '" placeholder="Lecture"></label></details>';
 
     html += '<div class="ed-sec"><h4>Days</h4><div class="chips">' + PATTERNS.map(function (p) { return '<button class="chip' + (p === dayStr(m) ? ' on' : '') + '" data-pattern="' + p + '">' + p + '</button>'; }).join('') + '<button class="chip off" data-pattern="">None</button></div>' +
       '<div class="daybtns">' + C.DAYS.map(function (d) { return '<button class="daybtn' + (daySet.indexOf(d) >= 0 ? ' on' : '') + (d === 'S' || d === 'U' ? ' wk' : '') + '" data-day="' + d + '" title="' + C.DAY_NAMES[d] + '">' + d + '</button>'; }).join('') + '</div></div>';
@@ -443,13 +463,13 @@
 
   function select(id, o) {
     o = o || {};
-    ui.selected = id; renderSidebar(); renderGrid(); renderTable(); renderEditor();
+    ui.selected = id; renderSidebar(); renderViews(); renderEditor();
     var el = document.querySelector('#sectionList .sec[data-id="' + id + '"]'); if (el && o.scroll !== false) el.scrollIntoView({ block: 'nearest' });
     if (window.innerWidth <= 820) $('sidebar').classList.remove('open');
   }
-  function closeEditor() { ui.selected = null; $('editor').hidden = true; renderSidebar(); renderGrid(); renderTable(); }
 
-  // Edit helpers --------------------------------------------------------
+  function closeEditor() { ui.selected = null; $('editor').hidden = true; renderSidebar(); renderViews(); }
+
   function setDays(row, days) { C.DAYS.forEach(function (d) { setv(row, d, days.indexOf(d) >= 0 ? d : ''); }); }
   function setTimes(row, b, e) {
     setv(row, 'BEGIN_TIME', b == null ? '' : C.toHHMM(b));
@@ -469,20 +489,378 @@
     setTimes(row, start, Math.min(start + dur, 24 * 60 - 1)); ensureDefaults(row);
   }
 
-  function place(id, day, start, fromDay) {
+  function targetDays(day, row, fromDay) {
+    if (settings.dropMode && settings.dropMode !== 'single') return settings.dropMode.split('');
+    var days = mt(row).days.slice();
+    if (!days.length) days = [day];
+    else if (fromDay && fromDay !== day && days.indexOf(fromDay) >= 0) days = days.map(function (d) { return d === fromDay ? day : d; });
+    else if (days.indexOf(day) < 0) days.push(day);
+    return C.DAYS.filter(function (d) { return days.indexOf(d) >= 0; });
+  }
+  function flashLater(id) { ui.flashId = id; setTimeout(function () { if (ui.flashId === id) ui.flashId = null; }, 2500); }
+
+  /** Put a class on a day/start (honours the Drop mode). `extra` may carry {inst, room} palette entries to assign at the same time. */
+  function place(id, day, start, fromDay, extra) {
     var row = rowById(id); if (!row) return;
     var label = '';
+    flashLater(id);
     mutate(function () {
-      var m = mt(row), days = m.days.slice();
-      if (!days.length) days = [day];
-      else if (fromDay && fromDay !== day && days.indexOf(fromDay) >= 0) days = days.map(function (d) { return d === fromDay ? day : d; }).filter(function (d, i, a) { return a.indexOf(d) === i; });
-      else if (days.indexOf(day) < 0) days.push(day);
-      setDays(row, C.DAYS.filter(function (d) { return days.indexOf(d) >= 0; }));
+      setDays(row, targetDays(day, row, fromDay));
       applyStart(row, start);
+      if (extra && extra.inst) applyInstructor(row, extra.inst);
+      if (extra && extra.room) applyRoom(row, extra.room);
       var nm = mt(row); label = cname(row) + ' → ' + dayStr(nm) + ' ' + timeRange(nm);
     }, { editor: ui.selected === id });
     toast(label, { undo: true });
-    var after = conflictIdx[id]; if (after && after.length) toast('⚠ That placement creates a ' + after[0].type + ' conflict.', { err: true });
+    reportConflicts(id);
+  }
+  function unschedule(id) {
+    var row = rowById(id); if (!row) return;
+    mutate(function () { setDays(row, []); setTimes(row, null, null); }, { editor: ui.selected === id });
+    toast(cname(row) + ' is back in the Classes tray.', { undo: true });
+  }
+  function setPattern(id, pat) {
+    var row = rowById(id); if (!row) return;
+    flashLater(id);
+    mutate(function () { setDays(row, pat.split('')); }, { editor: ui.selected === id });
+    toast(cname(row) + ' → ' + pat, { undo: true });
+    reportConflicts(id);
+  }
+  function reportConflicts(id, onlyType) {
+    var cs = (conflictIdx[id] || []).filter(function (c) { return !onlyType || c.type === onlyType; });
+    if (!cs.length) return;
+    var c = cs[0], other = rowById(c.a === id ? c.b : c.a);
+    toast('⚠ ' + (c.type === 'room' ? 'Room' : 'Instructor') + ' conflict: ' + c.label + ' is also in ' + (other ? cname(other) + ' (' + dayStr(mt(other)) + ' ' + timeRange(mt(other)) + ')' : 'another class'), { err: true });
+  }
+
+  // ---------- palette: instructors, rooms, classes ----------
+  function nameKey(first, last) { return (String(last || '').trim() + '|' + String(first || '').trim()).toLowerCase(); }
+  function roomKeyOf(bld, room) { return (String(bld || '').trim() + '|' + String(room || '').trim()).toUpperCase(); }
+  function instLabel(e) { return (e.first + ' ' + e.last).trim(); }
+  function roomLabel(e) { return (e.bld + ' ' + e.room).trim(); }
+  function paletteInstructors() {
+    var map = {};
+    palette.instructors.forEach(function (p) { var k = nameKey(p.first, p.last); map[k] = { key: k, first: p.first || '', last: p.last || '', id: p.id || '', n: 0, manual: true }; });
+    rowsOf().forEach(function (r) {
+      var f = String(g(r, 'PRIMARY_INSTRUCTOR_FIRST_NAME')).trim(), l = String(g(r, 'PRIMARY_INSTRUCTOR_LAST_NAME')).trim(), id = String(g(r, 'PRIMARY_INSTRUCTOR_ID')).trim();
+      if (!f && !l) return;
+      var k = nameKey(f, l), e = map[k] || (map[k] = { key: k, first: f, last: l, id: '', n: 0, manual: false });
+      if (!e.id && id) e.id = id; e.n++;
+    });
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return (a.last + a.first).localeCompare(b.last + b.first); });
+  }
+  function paletteRooms() {
+    var map = {};
+    palette.rooms.forEach(function (p) { var k = roomKeyOf(p.bld, p.room); map[k] = { key: k, bld: p.bld || '', room: p.room || '', n: 0, manual: true }; });
+    rowsOf().forEach(function (r) {
+      var b = String(g(r, 'BUILDING')).trim(), rm = String(g(r, 'ROOM')).trim(); if (!rm) return;
+      var k = roomKeyOf(b, rm), e = map[k] || (map[k] = { key: k, bld: b, room: rm, n: 0, manual: false }); e.n++;
+    });
+    return Object.keys(map).map(function (k) { return map[k]; }).sort(function (a, b) { return roomLabel(a).localeCompare(roomLabel(b), undefined, { numeric: true }); });
+  }
+  function parseInstructorText(t) {
+    var s = String(t).trim(), id = '', m = /\s+([A-Za-z]?\d{6,})$/.exec(s);
+    if (m) { id = m[1]; s = s.slice(0, m.index).trim(); }
+    var first = '', last = '';
+    if (s.indexOf(',') >= 0) { last = s.split(',')[0].trim(); first = s.split(',').slice(1).join(' ').trim(); }
+    else { var w = s.split(/\s+/).filter(Boolean); last = w.length > 1 ? w.pop() : (w[0] || ''); first = w.join(' '); if (w.length === 1 && last === w[0]) first = ''; }
+    return { first: first, last: last, id: id };
+  }
+  function parseRoomText(t) {
+    var w = String(t).trim().split(/\s+/).filter(Boolean);
+    if (!w.length) return null;
+    return w.length === 1 ? { bld: settings.defaultBuilding || '', room: w[0] } : { room: w[w.length - 1], bld: w.slice(0, -1).join(' ') };
+  }
+  function addInstructor(text) {
+    if (!String(text).trim()) return;
+    var p = parseInstructorText(text); if (!p.first && !p.last) return;
+    var k = nameKey(p.first, p.last);
+    if (paletteInstructors().some(function (e) { return e.key === k; })) return toast(instLabel(p) + ' is already in the tray.');
+    palette.instructors.push(p); savePalette(); renderTrays(); toast('Added ' + instLabel(p) + '. Drag the name onto a class.');
+  }
+  function addRoom(text) {
+    var p = parseRoomText(text); if (!p || !p.room) return;
+    var k = roomKeyOf(p.bld, p.room);
+    if (paletteRooms().some(function (e) { return e.key === k; })) return toast(roomLabel(p) + ' is already in the tray.');
+    palette.rooms.push(p); savePalette(); renderTrays(); toast('Added ' + roomLabel(p) + '. Drag it onto a class.');
+  }
+  function removePalette(kind, key) {
+    if (kind === 'inst') palette.instructors = palette.instructors.filter(function (p) { return nameKey(p.first, p.last) !== key; });
+    else palette.rooms = palette.rooms.filter(function (p) { return roomKeyOf(p.bld, p.room) !== key; });
+    savePalette(); renderTrays();
+  }
+  function pillHTML(kind, e, label) {
+    var armed = ui.armed && ui.armed.kind === kind && ui.armed.key === e.key;
+    return '<div class="pill-d ' + kind + (armed ? ' armed' : '') + '" draggable="true" data-kind="' + kind + '" data-pk="' + esc(e.key) + '" style="--h:' + hashHue(e.key) + '" title="Drag onto a class, or tap then tap a class"><span class="grip" aria-hidden="true">⋮⋮</span><span class="pname">' + esc(label) + '</span><span class="cnt" title="Classes assigned">' + e.n + '</span>' +
+      (e.manual && !e.n ? '<button class="rm" data-kind="' + kind + '" data-rm="' + esc(e.key) + '" title="Remove" aria-label="Remove">×</button>' : '') + '</div>';
+  }
+  function renderTrays() {
+    var ins = paletteInstructors(), rms = paletteRooms();
+    $('instPills').innerHTML = ins.length ? ins.map(function (e) { return pillHTML('inst', e, instLabel(e)); }).join('') : '<span class="none">No names yet. Add one below.</span>';
+    $('roomPills').innerHTML = rms.length ? rms.map(function (e) { return pillHTML('room', e, roomLabel(e)); }).join('') : '<span class="none">No rooms yet. Add one below.</span>';
+    renderSidebar();
+  }
+  function renderArm() {
+    var bar = $('armBar'), a = ui.armed;
+    document.body.dataset.armed = a ? a.kind : '';
+    if (!a) { bar.hidden = true; return; }
+    var e = a.kind === 'inst' ? paletteInstructors().find(function (x) { return x.key === a.key; }) : paletteRooms().find(function (x) { return x.key === a.key; });
+    bar.hidden = false;
+    bar.innerHTML = '<span>Tap a class (or an empty slot) to assign <b>' + esc(e ? (a.kind === 'inst' ? instLabel(e) : roomLabel(e)) : '') + '</b></span><button>Cancel (Esc)</button>';
+  }
+  function applyInstructor(row, e) {
+    var id = e.id;
+    if (!id) {
+      var o = rowsOf().find(function (r) { return nameKey(g(r, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), g(r, 'PRIMARY_INSTRUCTOR_LAST_NAME')) === e.key && String(g(r, 'PRIMARY_INSTRUCTOR_ID')).trim(); });
+      if (o) id = String(g(o, 'PRIMARY_INSTRUCTOR_ID')).trim();
+    }
+    setv(row, 'PRIMARY_INSTRUCTOR_FIRST_NAME', e.first); setv(row, 'PRIMARY_INSTRUCTOR_LAST_NAME', e.last); setv(row, 'PRIMARY_INSTRUCTOR_ID', id || '');
+    if (C.isBlank(g(row, 'PERCENTAGE_OF_RESPONSIBILITY'))) setv(row, 'PERCENTAGE_OF_RESPONSIBILITY', 100);
+  }
+  function applyRoom(row, e) { setv(row, 'BUILDING', e.bld); setv(row, 'ROOM', e.room); }
+  function paletteEntry(ds) {
+    return ds.kind === 'inst' ? paletteInstructors().find(function (x) { return x.key === ds.key; }) : paletteRooms().find(function (x) { return x.key === ds.key; });
+  }
+  function assignTo(id, ds) {
+    var row = rowById(id), e = paletteEntry(ds); if (!row || !e) return;
+    flashLater(id);
+    mutate(function () { ds.kind === 'inst' ? applyInstructor(row, e) : applyRoom(row, e); }, { editor: ui.selected === id });
+    toast((ds.kind === 'inst' ? '👤 ' + instLabel(e) : '🏫 ' + roomLabel(e)) + ' → ' + cname(row), { undo: true });
+    reportConflicts(id, ds.kind === 'inst' ? 'instructor' : 'room');
+  }
+
+  function parseClassText(t) {
+    var m = /^\s*([A-Za-z]{2,6})[\s\-]*(\d{3,4}[A-Za-z]?)\b\s*(.*)$/.exec(t);
+    return m ? { subject: m[1].toUpperCase(), number: m[2], title: m[3].trim() } : { subject: '', number: '', title: String(t).trim() };
+  }
+  /** Adds a blank class row (creating an empty Banner-shaped model if nothing is loaded yet). Call inside mutate(). */
+  function addClassRow(text) {
+    if (!model) { model = C.modelFromAOA([C.HEADERS.slice()]); model.sheetName = 'Sheet1'; model.fileName = ''; model.nextId = 1; }
+    var p = parseClassText(text), first = model.rows[0], v = {};
+    model.headers.forEach(function (h) { v[h] = ''; });
+    var row = { id: model.nextId++, isNew: true, v: v };
+    function seed(k, fb) { var val = first ? C.get(model, first, k) : ''; setv(row, k, C.isBlank(val) ? fb : val); }
+    seed('COLLEGE', 'EC'); seed('ACADEMIC_PERIOD', ''); seed('STATUS_DESC', 'Active'); seed('SUB_ACADEMIC_PERIOD', '1'); seed('SUB_ACADEMIC_PERIOD_DESC', 'Full Term');
+    setv(row, 'CAMPUS_DESC', settings.defaultCampus || ''); setv(row, 'SCHEDULE_DESC', 'Lecture'); setv(row, 'INSTRUCTION_METHOD_DESC', 'Traditional');
+    setv(row, 'SUBJECT', p.subject); setv(row, 'COURSE_NUMBER', p.number); setv(row, 'TITLE_SHORT_DESC', p.title);
+    setv(row, 'MAJOR_RESTRICTION', ' '); setv(row, 'MAJOR', ' '); setv(row, 'SPECIAL_PERMISSION', ' ');
+    model.rows.push(row);
+    return row;
+  }
+  function addClassFlow(text) {
+    var id;
+    mutate(function () { id = addClassRow(text).id; }, { editor: false });
+    if (ui.status === 'scheduled') { ui.status = 'unscheduled'; refresh(); }
+    flashLater(id); renderSidebar();
+    var el = document.querySelector('#sectionList .sec[data-id="' + id + '"]'); if (el) el.scrollIntoView({ block: 'nearest' });
+    toast('Added ' + cname(rowById(id)) + '. Drag it into a time slot.', { undo: true });
+    return id;
+  }
+  function placeNew(text, day, start, extra) {
+    var id;
+    mutate(function () {
+      var row = addClassRow(text); id = row.id;
+      setDays(row, targetDays(day, row, null)); applyStart(row, start);
+      if (extra && extra.inst) applyInstructor(row, extra.inst); if (extra && extra.room) applyRoom(row, extra.room);
+    }, { editor: false });
+    flashLater(id); renderViews();
+    var nm = mt(rowById(id)); toast('Added ' + cname(rowById(id)) + ' → ' + dayStr(nm) + ' ' + timeRange(nm), { undo: true });
+    reportConflicts(id);
+  }
+
+  // ---------- slot popover (drop an instructor/room on an empty slot, or a class on Evening/Custom) ----------
+  var slotCtx = null;
+  function openSlotPopover(ctx) {
+    slotCtx = ctx;
+    var p = $('slotPop'), title = C.DAY_NAMES[ctx.day] + ' · ' + (ctx.start != null ? C.fmt12(ctx.start) : 'Evening / custom time');
+    var chips = '';
+    if (ctx.inst) chips += '<span class="pill ok">👤 ' + esc(instLabel(ctx.inst)) + '</span> ';
+    if (ctx.room) chips += '<span class="pill ok">🏫 ' + esc(roomLabel(ctx.room)) + '</span>';
+    var html = '<h5>' + esc(title) + '</h5>' + (chips ? '<div class="chips">' + chips + '</div>' : '');
+    if (ctx.start == null) html += '<label class="f">Start time<input type="time" id="spTime" value="18:00"></label>';
+    if (ctx.kind === 'class') {
+      html += '<div class="dialog-actions" style="margin-top:8px"><button class="btn small" data-sp="cancel">Cancel</button><button class="btn small primary" data-sp="go">Place class</button></div>';
+    } else {
+      var un = rowsOf().filter(function (r) { return !mt(r).scheduled; });
+      html += un.length ? '<div class="muted small" style="margin-top:6px">Place an existing class here:</div><div class="splist">' + un.map(function (r) { return '<button class="chip" data-sp-pick="' + r.id + '">' + esc(cname(r)) + ' <span class="muted">' + esc(g(r, 'TITLE_SHORT_DESC')) + '</span></button>'; }).join('') + '</div>' : '';
+      html += '<div class="muted small" style="margin-top:6px">Or make a new class:</div><div class="two"><input type="text" id="spNew" placeholder="ETDE 2113 Intro to PLCs" autocomplete="off"><button class="btn small primary" data-sp="new">Add &amp; place</button></div>';
+    }
+    p.innerHTML = html; p.hidden = false;
+    var w = p.offsetWidth, h = p.offsetHeight;
+    p.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, (ctx.x || 100) - w / 2)) + 'px';
+    p.style.top = Math.max(8, Math.min(window.innerHeight - h - 8, (ctx.y || 100) - 20)) + 'px';
+    var inp = $('spNew') || $('spTime'); if (inp) setTimeout(function () { inp.focus(); }, 0);
+  }
+  function onSlotPopClick(e) {
+    var t = e.target && e.target.closest ? e.target.closest('button') : e.target; if (!t || !slotCtx) return;
+    var c = slotCtx, start = c.start;
+    if (start == null) { start = C.parseHM(($('spTime') || {}).value); if (start == null) return toast('Pick a start time.', { err: true }); }
+    var extra = { inst: c.inst, room: c.room };
+    if (t.dataset.sp === 'cancel') { $('slotPop').hidden = true; return; }
+    if (t.dataset.sp === 'go') { $('slotPop').hidden = true; return place(c.classId, c.day, start, c.from || null); }
+    if (t.dataset.spPick) { $('slotPop').hidden = true; return place(+t.dataset.spPick, c.day, start, null, extra); }
+    if (t.dataset.sp === 'new') {
+      var txt = ($('spNew') || {}).value || ''; if (!txt.trim()) { toast('Type a class like ETDE 2113 Intro to PLCs.', { err: true }); return; }
+      $('slotPop').hidden = true; return placeNew(txt.trim(), c.day, start, extra);
+    }
+  }
+
+  // ---------- anchor slots board ----------
+  function renderBoard() {
+    var rows = gridRows(), days = gridDays(), anchors = settings.anchors, by = {}, hidden = 0;
+    rows.forEach(function (r) {
+      var m = mt(r), slot = C.isAnchor(m.b, anchors) ? String(m.b) : 'custom', shown = false;
+      m.days.forEach(function (d) { if (days.indexOf(d) < 0) return; shown = true; (by[d + '|' + slot] = by[d + '|' + slot] || []).push({ r: r, m: m }); });
+      if (!shown) hidden++;
+    });
+    function cell(d, slot) {
+      var items = (by[d + '|' + slot] || []).sort(function (a, b) { return cname(a.r).localeCompare(cname(b.r), undefined, { numeric: true }); });
+      return '<td class="cell" data-day="' + d + '" data-slot="' + slot + '"><div class="cell-in">' + items.map(function (it) { return cardHTML(it.r, it.m, d); }).join('') + '</div></td>';
+    }
+    var html = '<table class="board"><thead><tr><th class="rowh">Start</th>' + days.map(function (d) { return '<th>' + C.DAY_NAMES[d] + '</th>'; }).join('') + '</tr></thead><tbody>';
+    anchors.forEach(function (a) {
+      html += '<tr class="anchor-row"><th class="rowh">' + C.fmt12(a) + '</th>' + days.map(function (d) { return cell(d, a); }).join('') + '</tr>';
+    });
+    html += '<tr class="custom-row"><th class="rowh">Evening / Custom<small>any other start time</small></th>' + days.map(function (d) { return cell(d, 'custom'); }).join('') + '</tr></tbody></table>';
+    if (!rows.length) html += '<div class="board-hint">Nothing placed yet. Drag a class from the left tray into any slot.</div>';
+    if (hidden) html += '<div class="board-hint">' + hidden + ' class' + (hidden > 1 ? 'es are' : ' is') + ' only on Sat/Sun. Turn on Sat / Sun to see ' + (hidden > 1 ? 'them' : 'it') + '.</div>';
+    $('boardWrap').innerHTML = html;
+  }
+  function cardHTML(r, m, day) {
+    var cf = conflictIdx[r.id] || [], ci = cf.some(function (c) { return c.type === 'instructor'; }), cr = cf.some(function (c) { return c.type === 'room'; });
+    var cls = 'card dz' + (cf.length ? ' conflict' : '') + (r.id === ui.selected ? ' selected' : '') + (isOffAnchor(m) ? ' offanchor' : '') + (ui.flashId === r.id ? ' flash' : '');
+    var crn = g(r, 'COURSE_REFERENCE_NUMBER'), title = g(r, 'TITLE_SHORT_DESC');
+    var dur = m.e - m.b, pat = dayStr(m);
+    return '<div class="' + cls + '" draggable="true" data-id="' + r.id + '" data-day="' + day + '" style="--h:' + hueOf(r, m) + '">' +
+      '<div class="c1"><span class="grip" aria-hidden="true">⋮⋮</span><b>' + esc(cname(r)) + '</b>' + (crn ? '<span class="crn">' + esc(crn) + '</span>' : '') + '<button class="x" data-bact="x" title="Unschedule (back to tray)" aria-label="Unschedule">×</button></div>' +
+      (title && cname(r) !== title ? '<div class="c2">' + esc(title) + '</div>' : '') +
+      '<div class="c3">' + (m.instName ? '<span class="tag' + (ci ? ' bad' : '') + '">👤 ' + esc(m.instName) + (ci ? ' ⚠' : '') + '</span>' : '<span class="tag empty">👤 drop name</span>') +
+      ((m.bld || m.room) ? '<span class="tag' + (cr ? ' bad' : '') + '">🏫 ' + esc((m.bld + ' ' + m.room).trim()) + (cr ? ' ⚠' : '') + '</span>' : '<span class="tag empty">🏫 drop room</span>') + '</div>' +
+      '<div class="c4"><span class="tm" title="Start – end">' + esc(C.fmt12(m.b)) + ' → ' + esc(C.fmt12(m.e)) + ' <span class="muted">(' + C.fmtDur(dur) + ')</span></span>' +
+      '<button class="act' + (pat === 'MW' ? ' on' : '') + '" data-bact="MW" title="Meet Mon + Wed">MW</button><button class="act' + (pat === 'TR' ? ' on' : '') + '" data-bact="TR" title="Meet Tue + Thu">TR</button><button class="act" data-bact="edit" title="Open the editor">✎</button></div></div>';
+  }
+  function boardAction(btn) {
+    var card = btn.closest('.card'); if (!card) return;
+    var id = +card.dataset.id, a = btn.dataset.bact;
+    if (a === 'x') unschedule(id); else if (a === 'edit') select(id); else setPattern(id, a);
+  }
+
+  // ---------- drag and drop (classes, instructors, rooms) ----------
+  function clearHot() { document.querySelectorAll('.hot, .hint-line, .can-drop').forEach(function (n) { n.classList.remove('hot'); n.classList.remove('can-drop'); if (n.classList.contains('hint-line')) n.remove(); }); }
+  function endDrag() { dragState = null; delete document.body.dataset.drag; clearHot(); }
+  function resolveTarget(e) {
+    var el = e.target; if (!el || !el.closest || !dragState) return null;
+    var x;
+    if (dragState.kind === 'class') {
+      if ((x = el.closest('.cell'))) return { type: 'cell', el: x, day: x.dataset.day, slot: x.dataset.slot };
+      if ((x = el.closest('.gcol'))) return { type: 'col', el: x, day: x.dataset.day };
+      if (dragState.from && (x = el.closest('#classTray'))) return { type: 'tray', el: x };
+      return null;
+    }
+    if ((x = el.closest('.card, .blk, .sec'))) return { type: 'item', el: x, id: +x.dataset.id };
+    if ((x = el.closest('.cell'))) return { type: 'cell', el: x, day: x.dataset.day, slot: x.dataset.slot };
+    if ((x = el.closest('.gcol'))) return { type: 'col', el: x, day: x.dataset.day };
+    return null;
+  }
+  function handleDrop(ds, t, e) {
+    var x = e.clientX, y = e.clientY;
+    if (ds.kind === 'class') {
+      if (t.type === 'tray') return unschedule(ds.id);
+      if (t.type === 'cell') {
+        if (t.slot === 'custom') return openSlotPopover({ kind: 'class', classId: ds.id, from: ds.from, day: t.day, start: null, x: x, y: y });
+        return place(ds.id, t.day, +t.slot, ds.from);
+      }
+      if (t.type === 'col') return place(ds.id, t.day, yToMinute(t.el, y, e.shiftKey, ds.off || 0), ds.from);
+      return;
+    }
+    var entry = paletteEntry(ds); if (!entry) return;
+    var extra = ds.kind === 'inst' ? { inst: entry } : { room: entry };
+    if (t.type === 'item') return assignTo(t.id, ds);
+    if (t.type === 'cell') {
+      var cards = t.el.querySelectorAll('.card');
+      if (cards.length === 1) return assignTo(+cards[0].dataset.id, ds);
+      if (cards.length > 1) return toast('Drop it right on the class card you want.');
+      return openSlotPopover(Object.assign({ kind: ds.kind, day: t.day, start: t.slot === 'custom' ? null : +t.slot, x: x, y: y }, extra));
+    }
+    if (t.type === 'col') return openSlotPopover(Object.assign({ kind: ds.kind, day: t.day, start: yToMinute(t.el, y, e.shiftKey, 0), x: x, y: y }, extra));
+  }
+  function tryApplyArmed(e) {
+    if (!ui.armed) return false;
+    var ds = { kind: ui.armed.kind, key: ui.armed.key }, el = e.target, x;
+    if ((x = el.closest('.card, .blk, .sec'))) { ui.armed = null; renderArm(); assignTo(+x.dataset.id, ds); return true; }
+    var t = null;
+    if ((x = el.closest('.cell'))) t = { type: 'cell', el: x, day: x.dataset.day, slot: x.dataset.slot };
+    else if ((x = el.closest('.gcol'))) t = { type: 'col', el: x, day: x.dataset.day };
+    if (!t) return false;
+    ui.armed = null; renderTrays(); renderArm(); handleDrop(ds, t, e); return true;
+  }
+  function bindDnD() {
+    document.addEventListener('dragstart', function (e) {
+      var t = e.target; if (!t || !t.closest) return;
+      var pill = t.closest('.pill-d'), card = t.closest('.card'), blk = t.closest('.blk'), sec = t.closest('.sec');
+      if (pill) dragState = { kind: pill.dataset.kind, key: pill.dataset.pk };
+      else if (card) dragState = { kind: 'class', id: +card.dataset.id, from: card.dataset.day, off: 0 };
+      else if (blk) { var rc = blk.getBoundingClientRect(); dragState = { kind: 'class', id: +blk.dataset.id, from: blk.dataset.day, off: Math.max(0, (e.clientY - rc.top) / settings.zoom) }; }
+      else if (sec) dragState = { kind: 'class', id: +sec.dataset.id, from: null, off: 0 };
+      else return;
+      try { e.dataTransfer.setData('text/plain', 'class-scheduler'); e.dataTransfer.effectAllowed = 'move'; } catch (err) {}
+      var kind = dragState.kind, fromGrid = !!dragState.from;
+      setTimeout(function () {
+        if (!dragState) return;
+        document.body.dataset.drag = kind;
+        if (kind === 'class' && fromGrid) $('classTray').classList.add('can-drop');
+      }, 0);
+    });
+    document.addEventListener('dragover', function (e) {
+      if (!dragState) return;
+      var t = resolveTarget(e);
+      document.querySelectorAll('.hot, .hint-line').forEach(function (n) { n.classList.remove('hot'); if (n.classList.contains('hint-line')) n.remove(); });
+      if (!t) return;
+      e.preventDefault(); try { e.dataTransfer.dropEffect = 'move'; } catch (err) {}
+      t.el.classList.add('hot');
+      if (t.type === 'col') showHint(t.el, yToMinute(t.el, e.clientY, e.shiftKey, dragState.kind === 'class' ? (dragState.off || 0) : 0));
+    });
+    document.addEventListener('drop', function (e) {
+      if (!dragState) return;
+      var t = resolveTarget(e), ds = dragState;
+      endDrag();
+      if (!t) return;
+      e.preventDefault(); e.stopPropagation();
+      handleDrop(ds, t, e);
+    });
+    document.addEventListener('dragend', endDrag);
+  }
+
+  // ---------- timeline: drag the bottom edge to resize ----------
+  function startResize(e) {
+    var h = e.target.closest && e.target.closest('.rz'); if (!h || e.button > 0) return;
+    var blk = h.closest('.blk'), row = rowById(+blk.dataset.id); if (!row) return;
+    e.preventDefault(); e.stopPropagation();
+    blk.draggable = false; blk.classList.add('resizing');
+    var m = mt(row), colTop = blk.parentElement.getBoundingClientRect().top, lo = +$('gridWrap').dataset.lo, px = settings.zoom;
+    var endMin = m.e, label = blk.querySelector('.rt');
+    function calc(ev) {
+      var min = lo + (ev.clientY - colTop) / px;
+      var a = ev.shiftKey ? null : C.nearestAnchor(min, settings.anchors, settings.snap);
+      var v = (a != null && a >= m.b + 15) ? a : Math.round(min / 5) * 5;
+      return Math.max(m.b + 15, Math.min(24 * 60 - 1, v));
+    }
+    function move(ev) {
+      endMin = calc(ev);
+      blk.style.height = Math.max(18, (endMin - m.b) * px - 1) + 'px';
+      if (label) label.textContent = C.fmt12(endMin) + ' · ' + C.fmtDur(endMin - m.b);
+    }
+    function up() {
+      document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', up);
+      blk.classList.remove('resizing');
+      if (endMin !== m.e) {
+        mutate(function () { setv(row, 'END_TIME', C.toHHMM(endMin)); }, { editor: ui.selected === row.id });
+        toast(cname(row) + ' now ends ' + C.fmt12(endMin) + ' (' + C.fmtDur(endMin - m.b) + ')', { undo: true });
+        reportConflicts(row.id);
+      } else renderGrid();
+    }
+    document.addEventListener('pointermove', move); document.addEventListener('pointerup', up); document.addEventListener('pointercancel', up);
+    move(e);
   }
 
   function yToMinute(col, clientY, shift, offsetMin) {
@@ -509,63 +887,80 @@
     $('conflictBadge').onclick = function (e) { e.stopPropagation(); toggleConflictPop(); };
     document.addEventListener('click', function (e) { var p = $('conflictPop'); if (!p.hidden && !p.contains(e.target)) p.hidden = true; });
 
-    // sidebar
+    // sidebar: filters, class list, palette
     $('search').oninput = function (e) { ui.q = e.target.value; renderSidebar(); };
     $('fCampus').onchange = function (e) { ui.campus = e.target.value; renderSidebar(); };
     $('fSubject').onchange = function (e) { ui.subject = e.target.value; renderSidebar(); };
     $('statusSeg').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; ui.status = b.dataset.status; refresh(); };
-    $('sectionList').onclick = function (e) { var s = e.target.closest('.sec'); if (s) select(+s.dataset.id, { scroll: false }); };
-    $('sectionList').addEventListener('dragstart', function (e) {
-      var s = e.target.closest('.sec'); if (!s) return;
-      dragState = { id: +s.dataset.id, from: null, off: 0 }; e.dataTransfer.setData('text/plain', s.dataset.id); e.dataTransfer.effectAllowed = 'move';
+    $('sectionList').onclick = function (e) {
+      if (tryApplyArmed(e)) return;
+      var s = e.target.closest('.sec'); if (s) select(+s.dataset.id, { scroll: false });
+    };
+    $('formInst').onsubmit = function (e) { e.preventDefault(); addInstructor($('addInst').value); $('addInst').value = ''; };
+    $('formRoom').onsubmit = function (e) { e.preventDefault(); addRoom($('addRoom').value); $('addRoom').value = ''; };
+    $('formClass').onsubmit = function (e) { e.preventDefault(); var v = $('addClass').value.trim(); if (!v) return; addClassFlow(v); $('addClass').value = ''; $('addClass').focus(); };
+    ['instPills', 'roomPills'].forEach(function (id) {
+      $(id).addEventListener('click', function (e) {
+        var rm = e.target.closest('[data-rm]');
+        if (rm) { removePalette(rm.dataset.kind, rm.dataset.rm); return; }
+        var pill = e.target.closest('.pill-d'); if (!pill) return;
+        var same = ui.armed && ui.armed.kind === pill.dataset.kind && ui.armed.key === pill.dataset.pk;
+        ui.armed = same ? null : { kind: pill.dataset.kind, key: pill.dataset.pk };
+        renderTrays(); renderArm();
+        if (ui.armed && window.innerWidth <= 820) $('sidebar').classList.remove('open');
+      });
     });
+    $('armBar').onclick = function (e) { if (e.target.closest('button')) { ui.armed = null; renderTrays(); renderArm(); } };
 
     // toolbar
-    $('viewSeg').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; ui.view = b.dataset.view; refresh(); };
+    $('viewSeg').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; ui.view = b.dataset.view; settings.view = ui.view; saveSettings(); refresh(); };
+    $('modeSeg').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; settings.dropMode = b.dataset.mode; saveSettings(); renderFilters(); };
     $('gRoom').onchange = function (e) { ui.gRoom = e.target.value; refresh(); };
     $('gInstructor').onchange = function (e) { ui.gInst = e.target.value; refresh(); };
     $('gCampus').onchange = function (e) { ui.gCampus = e.target.value; refresh(); };
     $('btnClearFilters').onclick = function () { ui.gRoom = ui.gInst = ui.gCampus = ''; refresh(); };
-    $('colorMode').onchange = function (e) { settings.colorMode = e.target.value; saveSettings(); renderGrid(); };
-    $('showWeekend').onchange = function (e) { settings.showWeekend = e.target.checked; saveSettings(); renderGrid(); };
+    $('colorMode').onchange = function (e) { settings.colorMode = e.target.value; saveSettings(); renderViews(); };
+    $('showWeekend').onchange = function (e) { settings.showWeekend = e.target.checked; saveSettings(); renderViews(); };
     $('zoom').oninput = function (e) { settings.zoom = +e.target.value; saveSettings(); renderGrid(); };
 
-    // grid
+    // anchor-slot board
+    var bw = $('boardWrap');
+    bw.addEventListener('click', function (e) {
+      if (tryApplyArmed(e)) return;
+      var act = e.target.closest('[data-bact]');
+      if (act) { boardAction(act); return; }
+      var card = e.target.closest('.card'); if (card) { select(+card.dataset.id); return; }
+      var cell = e.target.closest('.cell'); if (!cell) return;
+      var sel = ui.selected && rowById(ui.selected);
+      if (sel && !mt(sel).scheduled) {
+        if (cell.dataset.slot === 'custom') openSlotPopover({ kind: 'class', classId: sel.id, day: cell.dataset.day, start: null, x: e.clientX, y: e.clientY });
+        else place(sel.id, cell.dataset.day, +cell.dataset.slot, null);
+      }
+    });
+
+    // timeline grid
     var gw = $('gridWrap');
     gw.addEventListener('click', function (e) {
+      if (e.target.closest('.rz')) return;
+      if (tryApplyArmed(e)) return;
       var b = e.target.closest('.blk');
       if (b) { select(+b.dataset.id); return; }
       var col = e.target.closest('.gcol'); if (!col) return;
-      if (!ui.selected) { toast('Pick a section first (click one in the list or on the grid), then click a time slot.'); return; }
+      if (!ui.selected) { toast('Pick a class first (click one in the list or on the grid), then click a time slot.'); return; }
       place(ui.selected, col.dataset.day, yToMinute(col, e.clientY, e.shiftKey, 0), null);
     });
     gw.addEventListener('mousemove', function (e) {
       var col = e.target.closest('.gcol'); gw.querySelectorAll('.hint-line').forEach(function (n) { n.remove(); });
-      if (!col || e.target.closest('.blk') || !ui.selected) return;
+      if (!col || e.target.closest('.blk') || !ui.selected || dragState) return;
       showHint(col, yToMinute(col, e.clientY, e.shiftKey, 0));
     });
     gw.addEventListener('mouseleave', function () { gw.querySelectorAll('.hint-line').forEach(function (n) { n.remove(); }); });
-    gw.addEventListener('dragstart', function (e) {
-      var b = e.target.closest('.blk'); if (!b) return;
-      var rect = b.getBoundingClientRect(), px = settings.zoom;
-      dragState = { id: +b.dataset.id, from: b.dataset.day, off: Math.max(0, (e.clientY - rect.top) / px) };
-      e.dataTransfer.setData('text/plain', b.dataset.id); e.dataTransfer.effectAllowed = 'move';
-    });
-    gw.addEventListener('dragover', function (e) {
-      var col = e.target.closest('.gcol'); if (!col || !dragState) return;
-      e.preventDefault();
-      gw.querySelectorAll('.gcol.drop-hot').forEach(function (n) { n.classList.remove('drop-hot'); }); col.classList.add('drop-hot');
-      gw.querySelectorAll('.hint-line').forEach(function (n) { n.remove(); });
-      showHint(col, yToMinute(col, e.clientY, e.shiftKey, dragState.off));
-    });
-    gw.addEventListener('dragleave', function (e) { if (!gw.contains(e.relatedTarget)) { gw.querySelectorAll('.gcol.drop-hot, .hint-line').forEach(function (n) { n.classList.remove('drop-hot'); if (n.classList.contains('hint-line')) n.remove(); }); } });
-    gw.addEventListener('drop', function (e) {
-      var col = e.target.closest('.gcol'); if (!col || !dragState) return;
-      e.preventDefault();
-      var ds = dragState; dragState = null;
-      place(ds.id, col.dataset.day, yToMinute(col, e.clientY, e.shiftKey, ds.off), ds.from);
-    });
-    document.addEventListener('dragend', function () { dragState = null; document.querySelectorAll('.drop-hot, .hint-line').forEach(function (n) { n.classList.remove('drop-hot'); if (n.classList.contains('hint-line')) n.remove(); }); });
+    gw.addEventListener('pointerdown', startResize);
+
+    bindDnD();
+    $('slotPop').addEventListener('click', onSlotPopClick);
+    $('slotPop').addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.id === 'spNew') { e.preventDefault(); onSlotPopClick({ target: document.querySelector('#slotPop [data-sp="new"]') }); } });
+    document.addEventListener('mousedown', function (e) { var p = $('slotPop'); if (!p.hidden && !p.contains(e.target)) p.hidden = true; }, true);
 
     $('tableWrap').onclick = function (e) { var r = e.target.closest('tr.row'); if (r) select(+r.dataset.id); };
 
@@ -584,7 +979,9 @@
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); redo(); }
       else if (e.key === 'Escape') {
-        if (!$('settingsDrawer').hidden) closeDrawers();
+        if (!$('slotPop').hidden) $('slotPop').hidden = true;
+        else if (ui.armed) { ui.armed = null; renderTrays(); renderArm(); }
+        else if (!$('settingsDrawer').hidden) closeDrawers();
         else if (!$('conflictPop').hidden) $('conflictPop').hidden = true;
         else if (ui.selected) closeEditor();
       }
@@ -598,7 +995,7 @@
       depth = 0; $('fileOverlay').hidden = true;
       if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) { e.preventDefault(); importFile(e.dataTransfer.files[0]); }
     });
-    window.addEventListener('beforeunload', function () { saveModel(); });
+    window.addEventListener('beforeunload', function () { saveModel(); savePalette(); });
   }
 
   function showHint(col, min) {
@@ -657,7 +1054,7 @@
     var row = currentRow(), t = e.target; if (!row) return;
     if (t.dataset.field) {
       var f = t.dataset.field, v = t.value;
-      if (f === 'PERCENTAGE_OF_RESPONSIBILITY') v = v === '' ? '' : Number(v);
+      if (f === 'PERCENTAGE_OF_RESPONSIBILITY' || f === 'MAXIMUM_ENROLLMENT') v = v === '' ? '' : Number(v);
       mutate(function () { setv(row, f, v); }, { coalesce: 'f:' + row.id + f });
     }
   }
@@ -675,7 +1072,7 @@
     }
     if (t.dataset.date) { var v = t.value; return mutate(function () { setv(row, t.dataset.date, v); }, { editor: !pointerPending() }); }
     if (t.dataset.time) {
-      var min = t.value ? C.parseTime(t.value) : null;
+      var min = t.value ? C.parseHM(t.value) : null;
       return mutate(function () {
         var m = mt(row);
         if (t.dataset.time === 'begin') { if (min == null) setTimes(row, null, null); else { var d = durationOf(m) || settings.defaultDuration; setTimes(row, min, min + d); ensureDefaults(row); } }
@@ -709,7 +1106,7 @@
     p.innerHTML = html; p.hidden = false;
     p.onclick = function (e) {
       var it = e.target.closest('.item'); if (!it) return;
-      if (it.dataset.c != null) { var c = conflicts[+it.dataset.c]; ui.view = 'week'; ui.gRoom = ui.gInst = ui.gCampus = ''; p.hidden = true; select(c.a); refresh({ editor: true }); }
+      if (it.dataset.c != null) { var c = conflicts[+it.dataset.c]; if (ui.view === 'table') ui.view = 'board'; ui.gRoom = ui.gInst = ui.gCampus = ''; p.hidden = true; select(c.a); refresh({ editor: true }); }
       else if (it.dataset.r) { p.hidden = true; select(+it.dataset.r); }
     };
   }
@@ -790,7 +1187,7 @@
   function fmtAnchorsText(list) { return list.map(C.fmt12).join(', '); }
   function openSettings() {
     $('anchorText').value = fmtAnchorsText(settings.anchors); $('anchorLabel').value = settings.anchorLabel;
-    previewAnchors(); $('setDuration').value = settings.defaultDuration; $('setBuilding').value = settings.defaultBuilding; $('setSnap').value = settings.snap;
+    previewAnchors(); $('setDuration').value = settings.defaultDuration; $('setBuilding').value = settings.defaultBuilding; $('setCampus').value = settings.defaultCampus || ''; $('setSnap').value = settings.snap;
     document.querySelectorAll('input[name=setTimeFmt]').forEach(function (r) { r.checked = r.value === settings.timeFormat; });
     $('setDateFmt').value = settings.dateFormat; $('setTheme').value = settings.theme;
     $('settingsDrawer').hidden = false; $('backdrop').hidden = false;
@@ -814,12 +1211,13 @@
     };
     $('setDuration').onchange = function (e) { settings.defaultDuration = Math.max(10, +e.target.value || 90); saveSettings(); };
     $('setBuilding').onchange = function (e) { settings.defaultBuilding = e.target.value.trim(); saveSettings(); };
+    $('setCampus').onchange = function (e) { settings.defaultCampus = e.target.value.trim(); saveSettings(); };
     $('setSnap').onchange = function (e) { settings.snap = Math.max(0, Math.min(30, +e.target.value || 0)); saveSettings(); };
     document.querySelectorAll('input[name=setTimeFmt]').forEach(function (r) { r.onchange = function () { settings.timeFormat = r.value; saveSettings(); }; });
     $('setDateFmt').onchange = function (e) { settings.dateFormat = e.target.value; saveSettings(); };
     $('setTheme').onchange = function (e) { settings.theme = e.target.value; saveSettings(); applyTheme(); };
     $('btnBackup').onclick = function () {
-      var blob = new Blob([JSON.stringify({ app: 'class-scheduler', version: 1, exportedAt: new Date().toISOString(), model: model, settings: settings }, null, 1)], { type: 'application/json' });
+      var blob = new Blob([JSON.stringify({ app: 'class-scheduler', version: 2, exportedAt: new Date().toISOString(), model: model, settings: settings, palette: palette }, null, 1)], { type: 'application/json' });
       var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'class-scheduler-backup-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
     };
     $('btnRestore').onclick = function () { $('restoreInput').click(); };
@@ -831,7 +1229,9 @@
           var d = JSON.parse(rd.result);
           if (d.app !== 'class-scheduler' || !d.model || !d.model.rows || !d.model.headers || !d.model.map) throw new Error('Not a Class Scheduler backup.');
           if (model && !confirm('Replace your current work with this backup?')) return;
-          settings = Object.assign({}, DEFAULT_SETTINGS, d.settings || {}); saveSettings(); applyTheme(); setModel(d.model); toast('Backup restored.'); closeDrawers();
+          settings = Object.assign({}, DEFAULT_SETTINGS, d.settings || {}); saveSettings(); applyTheme();
+          if (d.palette && Array.isArray(d.palette.instructors) && Array.isArray(d.palette.rooms)) { palette = d.palette; savePalette(); }
+          ui.view = settings.view || 'board'; setModel(d.model); toast('Backup restored.'); closeDrawers();
         } catch (err) { toast('Restore failed: ' + err.message, { err: true }); }
       };
       rd.readAsText(f);
@@ -847,14 +1247,14 @@
     };
     $('btnResetAll').onclick = function () {
       if (!confirm('Reset everything (schedule data AND settings) on this device?')) return;
-      localStorage.removeItem(STORE_KEY); localStorage.removeItem(SET_KEY); location.reload();
+      localStorage.removeItem(STORE_KEY); localStorage.removeItem(SET_KEY); localStorage.removeItem(PAL_KEY); location.reload();
     };
     $('exportForm').addEventListener('submit', function (e) { if (e.submitter && e.submitter.value === 'go') doExport(); });
   }
 
   // ---------- init ----------
   function init() {
-    applyTheme();
+    applyTheme(); ui.view = settings.view || 'board';
     if (typeof XLSX === 'undefined') $('libWarn').hidden = false;
     model = loadModel();
     if (model) { var mx = 0; model.rows.forEach(function (r) { mx = Math.max(mx, r.id); }); model.nextId = Math.max(model.nextId || 0, mx + 1); }
