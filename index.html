@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Class Scheduler</title>
+  <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/styles.css">
+  <script>
+    // apply saved theme before paint
+    try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
+  </script>
+</head>
+<body>
+<header class="topbar no-print">
+  <div class="brand">
+    <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+    <div><div class="app-name">Class Scheduler</div><div class="term-label" id="termLabel">Banner template</div></div>
+  </div>
+  <div class="top-actions">
+    <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
+    <button class="btn" id="btnDemo" title="Load fake demo courses">Load demo</button>
+    <button class="btn primary" id="btnExport" title="Download the Banner .xlsx">⬇ Export Banner .xlsx</button>
+    <button class="btn" id="btnPrint" title="Print or save as PDF">🖨 Print / PDF</button>
+    <span class="sep"></span>
+    <button class="icon-btn" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+    <button class="icon-btn" id="btnRedo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
+    <button class="badge-btn ok" id="conflictBadge" title="Room and instructor conflicts">✓ No conflicts</button>
+    <button class="btn" id="btnSettings">⚙ Settings</button>
+    <button class="icon-btn" id="btnTheme" title="Toggle light / dark" aria-label="Toggle theme">☾</button>
+  </div>
+</header>
+
+<div class="lib-warn no-print" id="libWarn" hidden>
+  The Excel library (SheetJS) could not be loaded, so import and export are unavailable right now. Check your internet connection and reload. JSON backup still works.
+</div>
+
+<div class="app" id="app">
+  <aside class="sidebar no-print" id="sidebar">
+    <div class="progress-box">
+      <div class="progress-text"><strong id="progressText">0 / 0</strong> scheduled</div>
+      <div class="bar"><div class="bar-fill" id="progressFill"></div></div>
+    </div>
+    <div class="seg" id="statusSeg" role="tablist">
+      <button data-status="unscheduled" class="on">Unscheduled</button>
+      <button data-status="all">All</button>
+      <button data-status="scheduled">Scheduled</button>
+      <button data-status="problem">Issues</button>
+    </div>
+    <input class="search" id="search" type="search" placeholder="Search course, title, CRN, room, instructor…" autocomplete="off">
+    <div class="filter-row">
+      <select id="fCampus" title="Campus"><option value="">All campuses</option></select>
+      <select id="fSubject" title="Subject"><option value="">All subjects</option></select>
+    </div>
+    <div class="list" id="sectionList"></div>
+    <div class="sidebar-foot">Drag a section onto the grid, or click it to edit.</div>
+  </aside>
+
+  <main class="main" id="main">
+    <div class="toolbar no-print" id="toolbar">
+      <div class="seg" id="viewSeg">
+        <button data-view="week" class="on">Weekly grid</button>
+        <button data-view="table">Table</button>
+      </div>
+      <label>Room <select id="gRoom"><option value="">All</option></select></label>
+      <label>Instructor <select id="gInstructor"><option value="">All</option></select></label>
+      <label>Campus <select id="gCampus"><option value="">All</option></select></label>
+      <label>Color by
+        <select id="colorMode">
+          <option value="course">Course</option><option value="room">Room</option>
+          <option value="instructor">Instructor</option><option value="campus">Campus</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="showWeekend"> Sat / Sun</label>
+      <label class="zoom">Zoom <input type="range" id="zoom" min="0.7" max="2" step="0.05" value="1.15"></label>
+      <button class="btn small" id="btnClearFilters" hidden>Clear filters</button>
+    </div>
+
+    <div class="print-head" id="printHead"></div>
+
+    <section class="welcome" id="welcome" hidden>
+      <div class="welcome-card">
+        <h1>Schedule your sections in minutes</h1>
+        <p>Import your Banner schedule template, drop each section onto the weekly grid, and export the finished file in the exact same Banner format.</p>
+        <div class="drop-zone" id="dropZone">
+          <div class="dz-icon">📄</div>
+          <div><strong>Drop your Banner .xlsx here</strong></div>
+          <div class="muted">or</div>
+          <div class="welcome-actions">
+            <button class="btn primary" id="welcomeImport">Choose a file…</button>
+            <button class="btn" id="welcomeDemo">Try the demo</button>
+          </div>
+        </div>
+        <p class="privacy-note">🔒 Everything stays in your browser. Your file is never uploaded to a server.</p>
+      </div>
+    </section>
+
+    <section class="view" id="viewWeek"><div class="grid-wrap" id="gridWrap"></div></section>
+    <section class="view" id="viewTable" hidden><div class="table-wrap" id="tableWrap"></div></section>
+    <section class="print-only-table" id="printTable"></section>
+  </main>
+
+  <aside class="editor no-print" id="editor" hidden></aside>
+</div>
+
+<footer class="footer no-print">
+  🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is uploaded or sent anywhere. Work is auto-saved on this device only.
+</footer>
+
+<!-- Settings drawer -->
+<div class="backdrop no-print" id="backdrop" hidden></div>
+<aside class="drawer no-print" id="settingsDrawer" hidden aria-label="Settings">
+  <div class="drawer-head"><h2>Settings</h2><button class="icon-btn" data-close="settingsDrawer" aria-label="Close">✕</button></div>
+  <div class="drawer-body">
+    <section>
+      <h3>Anchor times</h3>
+      <p class="muted small">Class start times offered as one-click chips and shown as lines on the grid. Separate with commas. Times like <code>1:00</code> without AM/PM are read as school hours (7–11 = AM, 12–6 = PM).</p>
+      <label class="field"><span>Anchor times <em class="muted">(effective <input type="text" id="anchorLabel" class="inline-input" size="8">)</em></span>
+        <textarea id="anchorText" rows="4"></textarea></label>
+      <div class="chips preview" id="anchorPreview"></div>
+      <div class="row-gap"><button class="btn small" id="btnAnchorApply">Save anchors</button>
+        <button class="btn small" id="btnAnchorReset">Reset to 9/9/26 anchors</button></div>
+    </section>
+    <section>
+      <h3>Scheduling defaults</h3>
+      <label class="field"><span>Default class length (minutes)</span><input type="number" id="setDuration" min="10" max="600" step="5"></label>
+      <label class="field"><span>Default building (optional)</span><input type="text" id="setBuilding" placeholder="e.g. CEC"></label>
+      <label class="field"><span>Snap tolerance when dragging (minutes)</span><input type="number" id="setSnap" min="0" max="30"></label>
+      <p class="muted small">Tip: hold <kbd>Shift</kbd> while dropping to skip anchor snapping (5-minute steps).</p>
+    </section>
+    <section>
+      <h3>Export format</h3>
+      <div class="field"><span>BEGIN_TIME / END_TIME</span>
+        <label class="radio"><input type="radio" name="setTimeFmt" value="HHMM"> Banner 4-digit <code>0730</code> (default)</label>
+        <label class="radio"><input type="radio" name="setTimeFmt" value="HH:MM"> Colon <code>07:30</code></label></div>
+      <label class="field"><span>START_DATE / END_DATE</span>
+        <select id="setDateFmt"><option>MM/DD/YYYY</option><option>YYYY-MM-DD</option><option>DD-MON-YYYY</option></select></label>
+    </section>
+    <section>
+      <h3>Appearance</h3>
+      <label class="field"><span>Theme</span>
+        <select id="setTheme"><option value="auto">Match my device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    </section>
+    <section>
+      <h3>Backup &amp; data</h3>
+      <p class="muted small">Your work auto-saves in this browser. Use a JSON backup to move it to another computer.</p>
+      <div class="row-gap">
+        <button class="btn small" id="btnBackup">⬇ Download backup (.json)</button>
+        <button class="btn small" id="btnRestore">⬆ Restore backup…</button>
+      </div>
+      <div class="row-gap">
+        <button class="btn small danger" id="btnClearSchedule">Clear all times, rooms &amp; days</button>
+        <button class="btn small danger" id="btnClearData">Remove all data</button>
+        <button class="btn small danger" id="btnResetAll">Reset everything</button>
+      </div>
+    </section>
+    <section>
+      <h3>About</h3>
+      <p class="muted small">Class Scheduler runs 100% in your browser using the SheetJS library. No account, no server. See the README for details.</p>
+    </section>
+  </div>
+</aside>
+
+<!-- Export dialog -->
+<dialog id="exportDialog" class="no-print">
+  <form method="dialog" id="exportForm">
+    <h2>Export Banner .xlsx</h2>
+    <div id="exportSummary" class="export-summary"></div>
+    <div class="field"><span>BEGIN_TIME / END_TIME format</span>
+      <label class="radio"><input type="radio" name="exTimeFmt" value="HHMM"> Banner <code>0730</code> (default)</label>
+      <label class="radio"><input type="radio" name="exTimeFmt" value="HH:MM"> Colon <code>07:30</code></label></div>
+    <label class="field"><span>Date format</span>
+      <select id="exDateFmt"><option>MM/DD/YYYY</option><option>YYYY-MM-DD</option><option>DD-MON-YYYY</option></select></label>
+    <label class="field"><span>File name</span><input type="text" id="exFileName"></label>
+    <div class="dialog-actions">
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn primary" id="exGo" value="go">Download</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Conflict popover -->
+<div class="popover no-print" id="conflictPop" hidden></div>
+<div class="toast-wrap no-print" id="toasts" aria-live="polite"></div>
+<div class="file-overlay no-print" id="fileOverlay" hidden><div>Drop your Banner schedule here</div></div>
+<input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden>
+<input type="file" id="restoreInput" accept=".json,application/json" hidden>
+
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/demo.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
