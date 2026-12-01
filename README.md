@@ -35,6 +35,14 @@ The left side is a three-part **drag palette**; the main area is a board of anch
 
 **Touch and keyboard-friendly alternative.** Tap a name or room pill to "arm" it, then tap a class card (or an empty slot). `Esc` cancels. Dragging with a mouse works everywhere; touch screens can use tap-to-assign.
 
+## Instructor hours, catalog hours and seat time (automatic)
+
+- **Instructor hours strip** (above the board): the department instructors (Amanda Cullum, Carlos Ize, Matthew Williams, Michael Williams, Darrel Cunningham) start in the Instructors tray (names only; double-click a name to edit it, × to remove it, add more any time; names in an imported schedule appear automatically). Each shows live teaching hours, a bar and *under / at target / over / OVERLOAD* against the target in Settings (default 15, overload above 18). Click a name to show only that person's classes; click again for all.
+- **Teaching load** = catalog credit hours × `PERCENTAGE_OF_RESPONSIBILITY` / 100 (blank = 100%), each CRN counted once per instructor. Lab credits can be weighted in Settings.
+- **Catalog hours**: `js/core.js` has the OSUIT ETDE course list (public catalog/plan of study). Credits = last digit of the course number (OSU catalog rule). The lecture/lab split comes from the section's Banner `SCHEDULE_DESC` ("Combined lecture and lab" = 2 lec + 1 lab for a 3-credit course, "Lecture" = all lecture, internships have no seat time). Override credit / lecture / lab hours per course in the editor.
+- **Seat time** = (lecture credits × 50 min + lab credits × 150 min) per week × 16 standard weeks = term minutes, spread over the section's real term weeks (from its start/end dates) and multiplied by the face-to-face share (Online = 0, Blended = 50% by default, or a per-section %). Every class card, the table, the Issues tab and the editor show "✓ Seat time met: 250/250 min/wk" or "⚠ Short 25 min/wk". **Auto-fill end** sets the end time from the start time and days per week; with "Auto-set end time" on (default), dropping a class on a slot does it automatically. All constants are editable in Settings; the header **⏱ Seat time** button is a standalone calculator.
+- **🖨 Print / Send schedule** prints a "Complete Course Schedule" package (header with term, department, date and section count; instructor workload table; full schedule table with CRN, course, title, days, times, room, instructor, hours, seat time, campus, max enrollment, restrictions; optional weekly grid). Choose *Save as PDF* to send it off.
+
 ## Features
 
 - **Import** `.xlsx`, `.xls` or `.csv` (drag and drop anywhere, or the Import button). All 34 columns are kept in their original order; only the scheduling columns are edited.

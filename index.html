@@ -24,7 +24,8 @@
     <button class="btn" id="btnPaste" title="Paste rows copied from Excel">📋 Paste from Excel</button>
     <button class="btn" id="btnDemo" title="Load fake demo courses">Load demo</button>
     <button class="btn primary" id="btnExport" title="Download the Banner .xlsx">⬇ Export Banner .xlsx</button>
-    <button class="btn" id="btnPrint" title="Print or save as PDF">🖨 Print / PDF</button>
+    <button class="btn" id="btnPrint" title="Print or send off the complete course schedule">🖨 Print / Send schedule</button>
+    <button class="btn" id="btnSeat" title="Seat time calculator">⏱ Seat time</button>
     <span class="sep"></span>
     <button class="icon-btn" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
     <button class="icon-btn" id="btnRedo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
@@ -78,6 +79,7 @@
 
   <main class="main" id="main">
     <div class="arm-bar no-print" id="armBar" hidden></div>
+    <div class="hours-strip no-print" id="hoursStrip" aria-label="Instructor hours"></div>
     <div class="toolbar no-print" id="toolbar">
       <div class="seg" id="viewSeg">
         <button data-view="board" class="on" title="One row per anchor time">Anchor slots</button>
@@ -105,6 +107,7 @@
     </div>
 
     <div class="print-head" id="printHead"></div>
+    <section class="print-pack" id="printPack"></section>
 
     <section class="welcome" id="welcome" hidden>
       <div class="welcome-card">
@@ -160,6 +163,21 @@
       <p class="muted small">Tip: hold <kbd>Shift</kbd> while dropping to skip anchor snapping (5-minute steps).</p>
     </section>
     <section>
+      <h3>Seat time &amp; teaching load</h3>
+      <p class="muted small">Required seat time = (lecture credits × lecture minutes + lab credits × lab minutes) × standard weeks, spread over the class's own term weeks and multiplied by the face-to-face share. Teaching load = credit hours × % responsibility.</p>
+      <div class="two">
+        <label class="field"><span>Standard term (weeks)</span><input type="number" id="setWeeks" min="1" max="20"></label>
+        <label class="field"><span>Minutes / week per lecture credit</span><input type="number" id="setLecMin" min="0" max="300" step="5"></label>
+        <label class="field"><span>Minutes / week per lab credit</span><input type="number" id="setLabMin" min="0" max="600" step="5"></label>
+        <label class="field"><span>Blended: % face-to-face</span><input type="number" id="setBlended" min="0" max="100" step="5"></label>
+        <label class="field"><span>Lab credit counts as (load hrs)</span><input type="number" id="setLabLoad" min="0" max="3" step="0.25"></label>
+        <label class="field"><span>Full load target (hrs)</span><input type="number" id="setTarget" min="0" max="40" step="0.5"></label>
+        <label class="field"><span>Overload above (hrs)</span><input type="number" id="setOverload" min="0" max="40" step="0.5"></label>
+      </div>
+      <label class="radio"><input type="checkbox" id="setAutoEnd"> Auto-set the end time from seat time when I drop a class</label>
+      <div class="row-gap"><button class="btn small" id="btnSeatReset">Reset seat-time rules</button></div>
+    </section>
+    <section>
       <h3>Export format</h3>
       <div class="field"><span>BEGIN_TIME / END_TIME</span>
         <label class="radio"><input type="radio" name="setTimeFmt" value="HHMM"> Banner 4-digit <code>0730</code> (default)</label>
@@ -211,6 +229,44 @@
   </form>
 </dialog>
 
+
+<!-- Print / send-off -->
+<dialog id="printDialog" class="no-print">
+  <form method="dialog">
+    <h2>Print / send the complete course schedule</h2>
+    <p class="muted small">Prints a clean package. Choose <b>Save as PDF</b> in the print window to email or send it off.</p>
+    <label class="field"><span>Department</span><input type="text" id="prDept"></label>
+    <label class="field"><span>Term label</span><input type="text" id="prTerm" placeholder="e.g. Fall 2027"></label>
+    <label class="radio"><input type="checkbox" id="prGrid" checked> Include weekly visual grid</label>
+    <label class="radio"><input type="checkbox" id="prSum" checked> Include instructor hours summary</label>
+    <label class="radio"><input type="checkbox" id="prTable" checked> Include complete schedule table</label>
+    <div class="dialog-actions">
+      <button class="btn" value="cancel" formnovalidate>Cancel</button>
+      <button class="btn" type="button" id="prExport" title="Export Banner .xlsx / Copy for Excel">Banner .xlsx / Excel…</button>
+      <button class="btn primary" id="prGo" value="go">Print / Save PDF</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Seat time calculator -->
+<dialog id="seatDialog" class="no-print">
+  <form method="dialog">
+    <h2>⏱ Seat time calculator</h2>
+    <p class="muted small">Type a course; hours come from the OSUIT catalog. Every scheduled class is also checked automatically.</p>
+    <div class="two">
+      <label class="field"><span>Course</span><input type="text" id="scCourse" value="ETDE 2113" list="dlCourses"></label>
+      <label class="field"><span>Schedule type</span><select id="scType"><option value="">From catalog</option><option>Lecture</option><option>Combined lecture and lab</option><option>Lab</option><option>Internship</option></select></label>
+      <label class="field"><span>Credit hrs (blank = catalog)</span><input type="number" id="scCr" min="0" max="12"></label>
+      <label class="field"><span>Weeks in term</span><input type="number" id="scWeeks" min="1" max="20" value="16"></label>
+      <label class="field"><span>% face-to-face</span><input type="number" id="scF2f" min="0" max="100" step="5" value="100"></label>
+      <label class="field"><span>Days per week</span><select id="scDays"><option>1</option><option selected>2</option><option>3</option><option>4</option><option>5</option></select></label>
+      <label class="field"><span>Start time</span><input type="time" id="scStart" value="09:25"></label>
+    </div>
+    <datalist id="dlCourses"></datalist>
+    <div id="scOut" class="export-summary"></div>
+    <div class="dialog-actions"><button class="btn primary" value="cancel">Done</button></div>
+  </form>
+</dialog>
 
 <!-- Paste from Excel -->
 <dialog id="pasteDialog" class="no-print">

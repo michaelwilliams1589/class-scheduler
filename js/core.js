@@ -404,6 +404,137 @@
     return true;
   }
 
+  // ---------- catalog, seat time, workload ----------
+  /** OSUIT catalog (public): ETDE Instrumentation & Automation courses. Credits = last digit of the course
+   *  number (OSU catalog rule, confirmed 3 cr for program courses in the OSUIT plan of study). "tl" = catalog says Theory/Lab. */
+  var CATALOG = {
+    'ETD 1012': { t: 'Safety Applications' }, 'ETD 2411': { t: 'Employment Exploration' },
+    'ETDE 1003': { t: 'Introduction to Instrumentation Technology' }, 'ETDE 1283': { t: 'AC/DC Circuits I', tl: 1 },
+    'ETDE 1293': { t: 'AC/DC Circuits II', tl: 1 }, 'ETDE 1343': { t: 'Motors & Controls', tl: 1 },
+    'ETDE 1363': { t: 'Electronic Devices & Standards' }, 'ETDE 1373': { t: 'Digital Systems & Microcontrollers' },
+    'ETDE 2113': { t: 'Introduction to PLCs', tl: 1 }, 'ETDE 2133': { t: 'Instrumentation' },
+    'ETDE 2223': { t: 'Electrical Power Distribution' }, 'ETDE 2253': { t: 'Hydraulics & Pneumatics' },
+    'ETDE 2273': { t: 'Electronic Control Devices' }, 'ETDE 2809': { t: 'Electrical/Electronic Internship', intern: 1 },
+    'ETDE 3143': { t: 'PLC Applications' }, 'ETDE 3213': { t: 'Project Management & Engineering Economics' },
+    'ETDE 3223': { t: 'Industrial Networks' }, 'ETDE 3233': { t: 'Liquid & Gas Flow Measurement' },
+    'ETDE 3313': { t: 'Heat Transfer & Fluid Mechanics' }, 'ETDE 3513': { t: 'Programming for Instrumentation' },
+    'ETDE 4112': { t: 'Electrical/Electronics Instrumentation Internship', intern: 1 }, 'ETDE 4133': { t: 'Process Measurement & Control' },
+    'ETDE 4313': { t: 'Process Management' }, 'ETDE 4813': { t: 'Instrumentation Capstone' },
+    'ETDG 1143': { t: 'Introduction to Design/Drafting' }
+  };
+  /** Seat-time and load rules. Defaults follow the OSU credit-hour rule (1 lecture credit = 50 min/wk for 16 weeks;
+   *  1 lab credit = 3 contact hrs of 50 min). All values are editable in Settings. */
+  var SEAT_DEFAULTS = { weeks: 16, lecMin: 50, labMin: 150, blendedPct: 50, labLoad: 1, target: 15, overload: 18 };
+  function courseKey(subj, num) { return (String(subj || '').trim().toUpperCase() + ' ' + String(num || '').trim()).trim(); }
+  /** Catalog info for a course: {key,title,cr,lec,lab,kind,source}. `sched` = SCHEDULE_DESC text; `ov` = {cr,lec,lab} override. */
+  function catalogInfo(subj, num, sched, ov) {
+    var key = courseKey(subj, num), c = CATALOG[key] || null, n = String(num || '').trim();
+    var digit = /^\d{4}$/.test(n) ? +n.charAt(3) : null;
+    var cr = digit, sd = String(sched || '').toLowerCase(), kind;
+    if ((c && c.intern) || /intern|practicum|independent|clinical/.test(sd)) kind = 'internship';
+    else if (/lec.*lab|lab.*lec|combined|theory\/lab/.test(sd) || (!sd && c && c.tl)) kind = 'lecture+lab';
+    else if (/^lab/.test(sd)) kind = 'lab';
+    else kind = 'lecture';
+    var lec = 0, lab = 0;
+    if (cr != null) {
+      if (kind === 'lecture') lec = cr;
+      else if (kind === 'lab') lab = cr;
+      else if (kind === 'lecture+lab') { lab = cr >= 2 ? 1 : 0; lec = cr - lab; }
+    }
+    var src = c ? 'catalog' : (digit != null ? 'course number' : 'unknown');
+    if (ov) {
+      if (ov.cr != null && ov.cr !== '') cr = +ov.cr;
+      if (ov.lec != null && ov.lec !== '') lec = +ov.lec;
+      if (ov.lab != null && ov.lab !== '') lab = +ov.lab;
+      if (ov.lec != null || ov.lab != null || ov.cr != null) src = 'override';
+    }
+    return { key: key, title: c ? c.t : '', cr: cr, lec: lec, lab: lab, kind: kind, source: src, known: !!c, variable: digit === 0 };
+  }
+  function termWeeks(sd, ed, def) {
+    var a = parseDate(sd), b = parseDate(ed); def = def || 16;
+    if (!a || !b) return def;
+    var days = (Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 864e5 + 1;
+    if (!(days > 0)) return def;
+    return Math.max(1, Math.round(days / 7));
+  }
+  /** Face-to-face share (0..1) from INSTRUCTION_METHOD_DESC, or an explicit percent override. */
+  function f2fShare(method, pctOverride, rules) {
+    if (pctOverride != null && pctOverride !== '' && !isNaN(+pctOverride)) return Math.max(0, Math.min(100, +pctOverride)) / 100;
+    var m = String(method || '').toLowerCase();
+    if (/online|internet|web|distance|asynch/.test(m) && !/blend|hybrid/.test(m)) return 0;
+    if (/blend|hybrid/.test(m)) return (rules.blendedPct != null ? rules.blendedPct : 50) / 100;
+    return 1;
+  }
+  /** Required seat time. info = catalogInfo(...). Returns {weekly, total, perMeeting, exempt, why, weeks, lecWk, labWk, share}. */
+  function seatTime(info, o) {
+    o = o || {}; var r = Object.assign({}, SEAT_DEFAULTS, o.rules || {});
+    var weeks = o.weeks || r.weeks, share = o.share != null ? o.share : 1, nd = o.days || 0;
+    var res = { weeks: weeks, share: share, lecWk: 0, labWk: 0, weekly: 0, total: 0, perMeeting: null, exempt: false, why: '' };
+    if (!info || info.cr == null) { res.exempt = true; res.why = 'Unknown credit hours'; return res; }
+    if (info.kind === 'internship') { res.exempt = true; res.why = 'Internship — no classroom seat time'; return res; }
+    if (share <= 0) { res.exempt = true; res.why = 'Fully online — no classroom seat time'; return res; }
+    var termTotal = (info.lec * r.lecMin + info.lab * r.labMin) * r.weeks;  // minutes over the whole term
+    res.total = Math.round(termTotal * share);
+    res.lecWk = info.lec * r.lecMin * r.weeks / weeks * share;
+    res.labWk = info.lab * r.labMin * r.weeks / weeks * share;
+    res.weekly = Math.ceil(res.total / weeks);
+    if (nd > 0) res.perMeeting = Math.ceil(res.weekly / nd);
+    return res;
+  }
+  /** Compare scheduled minutes against required. scheduledWeekly = days × (end − start). */
+  function seatCheck(req, scheduledWeekly) {
+    if (req.exempt) return { status: 'exempt', short: 0, diff: 0 };
+    if (!scheduledWeekly) return { status: 'none', short: req.weekly, diff: -req.weekly };
+    var diff = scheduledWeekly - req.weekly;
+    if (diff >= 0) return { status: 'met', short: 0, diff: diff };
+    return { status: diff >= -Math.max(10, req.weekly * 0.1) ? 'short' : 'bad', short: -diff, diff: diff };
+  }
+  /** End time (minutes) that meets `weekly` minutes over `ndays` meetings, rounded up to 5 minutes. */
+  function endForSeat(start, ndays, weekly) {
+    if (start == null || !ndays || !weekly) return null;
+    var per = Math.ceil(weekly / ndays / 5) * 5;
+    return Math.min(start + per, 24 * 60 - 1);
+  }
+  /** Teaching load for a section: credits × (% responsibility / 100); lab credits weighted by rules.labLoad. */
+  function loadHours(info, pct, rules) {
+    var r = Object.assign({}, SEAT_DEFAULTS, rules || {});
+    if (!info || info.cr == null) return 0;
+    var p = (pct === '' || pct == null || isNaN(+pct)) ? 100 : +pct;
+    var base = (info.lec + info.lab) === info.cr ? info.lec + info.lab * r.labLoad : info.cr;
+    return Math.round(base * p / 100 * 100) / 100;
+  }
+  function loadStatus(h, rules) {
+    var r = Object.assign({}, SEAT_DEFAULTS, rules || {});
+    if (h > r.overload) return 'overload';
+    if (h > r.target) return 'over';
+    if (h === r.target) return 'at';
+    return 'under';
+  }
+  function plainHours(info, req) {
+    if (!info || info.cr == null) return 'Credit hours unknown';
+    var s = info.cr + ' cr';
+    if (info.kind === 'internship') return s + ' · internship (no seat time)';
+    s += ' · ' + (info.lec ? info.lec + ' lec' : '') + (info.lec && info.lab ? ' + ' : '') + (info.lab ? info.lab + ' lab' : '');
+    if (req && !req.exempt) s += ' · needs ' + req.weekly + ' min/wk (~' + (Math.round(req.weekly / 6) / 10) + ' hrs/wk)';
+    return s;
+  }
+  /** Instructor totals: [{key, first, last, hours, sections, crns}] — counts each CRN once per instructor. */
+  function instructorTotals(model, opts) {
+    opts = opts || {}; var out = {}, seen = {};
+    (model ? model.rows : []).forEach(function (row) {
+      var f = String(get(model, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME')).trim(), l = String(get(model, row, 'PRIMARY_INSTRUCTOR_LAST_NAME')).trim();
+      if (!f && !l) return;
+      var k = (l + '|' + f).toLowerCase(), crn = String(get(model, row, 'COURSE_REFERENCE_NUMBER')).trim();
+      var dedupe = k + '#' + (crn || 'row' + row.id);
+      var e = out[k] || (out[k] = { key: k, first: f, last: l, hours: 0, sections: 0, crns: [] });
+      if (seen[dedupe]) return; seen[dedupe] = 1;
+      var info = opts.infoFor ? opts.infoFor(row) : catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'), get(model, row, 'SCHEDULE_DESC'));
+      e.hours = Math.round((e.hours + loadHours(info, get(model, row, 'PERCENTAGE_OF_RESPONSIBILITY'), opts.rules)) * 100) / 100;
+      e.sections++; if (crn) e.crns.push(crn);
+    });
+    return out;
+  }
+
   var Core = {
     HEADERS: HEADERS, DAYS: DAYS, DAY_NAMES: DAY_NAMES, DEFAULT_ANCHORS_TEXT: DEFAULT_ANCHORS_TEXT, DURATION_PRESETS: DURATION_PRESETS,
     norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
@@ -411,7 +542,9 @@
     modelFromAOA: modelFromAOA, normalizeRow: normalizeRow, get: get, set: set, meetingOf: meetingOf, courseName: courseName,
     findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,
     parseDelimited: parseDelimited, looksLikeHeader: looksLikeHeader, parsePaste: parsePaste, modelToTSV: modelToTSV,
-    appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow
+    appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow,
+    CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare,
+    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -174,4 +174,67 @@ t('new class inherits term defaults from the loaded schedule', () => {
   assert.strictEqual(C.courseName(m, res.row), 'DEMO 2113');
 });
 
+t('catalog lookup: credits, lecture/lab split, internships, overrides', () => {
+  let i = C.catalogInfo('ETDE', '2113', '');
+  assert.strictEqual(i.cr, 3); assert.strictEqual(i.kind, 'lecture+lab'); assert.strictEqual(i.lec, 2); assert.strictEqual(i.lab, 1); assert.strictEqual(i.source, 'catalog');
+  i = C.catalogInfo('ETDE', '3223', 'Lecture'); assert.deepStrictEqual([i.cr, i.lec, i.lab, i.kind], [3, 3, 0, 'lecture']);
+  i = C.catalogInfo('ETDE', '1343', 'Combined lecture and lab'); assert.deepStrictEqual([i.lec, i.lab], [2, 1]);
+  i = C.catalogInfo('ETDE', '4112', 'Internship'); assert.strictEqual(i.kind, 'internship'); assert.strictEqual(i.cr, 2);
+  i = C.catalogInfo('DEMO', '1004', 'Lecture'); assert.strictEqual(i.cr, 4); assert.strictEqual(i.source, 'course number');
+  i = C.catalogInfo('ETDE', '2113', '', { lec: 1, lab: 2 }); assert.deepStrictEqual([i.cr, i.lec, i.lab, i.source], [3, 1, 2, 'override']);
+  assert.strictEqual(C.catalogInfo('X', 'abc', '').cr, null);
+});
+t('term weeks and face-to-face share', () => {
+  assert.strictEqual(C.termWeeks('2027-08-16', '2027-12-03'), 16);
+  assert.strictEqual(C.termWeeks('2026-05-26', '2026-07-17'), 8);
+  assert.strictEqual(C.termWeeks('', '', 16), 16);
+  const r = C.SEAT_DEFAULTS;
+  assert.strictEqual(C.f2fShare('Traditional', null, r), 1);
+  assert.strictEqual(C.f2fShare('Online', null, r), 0);
+  assert.strictEqual(C.f2fShare('Blended', null, r), 0.5);
+  assert.strictEqual(C.f2fShare('Online', 25, r), 0.25);
+});
+t('seat time: weekly / per-meeting / term minutes', () => {
+  const lec = C.catalogInfo('ETDE', '3223', 'Lecture');
+  let q = C.seatTime(lec, { weeks: 16, days: 2 });
+  assert.strictEqual(q.weekly, 150); assert.strictEqual(q.total, 2400); assert.strictEqual(q.perMeeting, 75);
+  const tl = C.catalogInfo('ETDE', '2113', 'Combined lecture and lab');
+  q = C.seatTime(tl, { weeks: 16, days: 2 });
+  assert.strictEqual(q.weekly, 250); assert.strictEqual(q.total, 4000); assert.strictEqual(q.perMeeting, 125);
+  q = C.seatTime(tl, { weeks: 8, days: 4 });     // summer: same term minutes in half the weeks
+  assert.strictEqual(q.total, 4000); assert.strictEqual(q.weekly, 500); assert.strictEqual(q.perMeeting, 125);
+  q = C.seatTime(lec, { weeks: 16, days: 1, share: 0.5 });
+  assert.strictEqual(q.weekly, 75); assert.strictEqual(q.total, 1200);
+  assert.ok(C.seatTime(lec, { share: 0 }).exempt);
+  assert.ok(C.seatTime(C.catalogInfo('ETDE', '2809', ''), {}).exempt);
+  q = C.seatTime(lec, { weeks: 16, days: 2, rules: { lecMin: 60 } }); assert.strictEqual(q.weekly, 180);
+});
+t('seat check and auto end time', () => {
+  const q = C.seatTime(C.catalogInfo('ETDE', '3223', 'Lecture'), { weeks: 16, days: 2 });
+  assert.strictEqual(C.seatCheck(q, 150).status, 'met');
+  assert.strictEqual(C.seatCheck(q, 140).status, 'short');
+  const c = C.seatCheck(q, 100); assert.strictEqual(c.status, 'bad'); assert.strictEqual(c.short, 50);
+  assert.strictEqual(C.seatCheck(q, 0).status, 'none');
+  assert.strictEqual(C.endForSeat(565, 2, 150), 565 + 75);   // 9:25 → 10:40
+  assert.strictEqual(C.endForSeat(450, 3, 250), 450 + 85);   // 83.3 → 85 (rounded up to 5)
+  assert.strictEqual(C.endForSeat(null, 2, 150), null);
+});
+t('instructor load hours: % responsibility, lab weight, totals, status', () => {
+  const tl = C.catalogInfo('ETDE', '2113', 'Combined lecture and lab');
+  assert.strictEqual(C.loadHours(tl, 100), 3); assert.strictEqual(C.loadHours(tl, 50), 1.5); assert.strictEqual(C.loadHours(tl, ''), 3);
+  assert.strictEqual(C.loadHours(tl, 100, { labLoad: 2 }), 4);
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (crn, num, sched, first, last, pct) => C.addRow(m, { COURSE_REFERENCE_NUMBER: crn, SUBJECT: 'ETDE', COURSE_NUMBER: num, SCHEDULE_DESC: sched, PRIMARY_INSTRUCTOR_FIRST_NAME: first, PRIMARY_INSTRUCTOR_LAST_NAME: last, PERCENTAGE_OF_RESPONSIBILITY: pct });
+  add('1', '2113', 'Combined lecture and lab', 'Pat', 'Example', 100);
+  add('1', '2113', 'Combined lecture and lab', 'Pat', 'Example', 100);   // 2nd meeting, same CRN: counted once
+  add('2', '3223', 'Lecture', 'Pat', 'Example', 50);
+  add('3', '3223', 'Lecture', 'Sam', 'Sample', 50);
+  add('4', '4112', 'Internship', 'Sam', 'Sample', 100);
+  const tot = C.instructorTotals(m);
+  assert.strictEqual(tot['example|pat'].hours, 4.5); assert.strictEqual(tot['example|pat'].sections, 2);
+  assert.strictEqual(tot['sample|sam'].hours, 3.5);
+  assert.strictEqual(C.loadStatus(12), 'under'); assert.strictEqual(C.loadStatus(15), 'at'); assert.strictEqual(C.loadStatus(16.5), 'over'); assert.strictEqual(C.loadStatus(21), 'overload');
+  assert.strictEqual(C.plainHours(tl, C.seatTime(tl, { weeks: 16 })), '3 cr · 2 lec + 1 lab · needs 250 min/wk (~4.2 hrs/wk)');
+});
+
 console.log(n + ' tests passed');
