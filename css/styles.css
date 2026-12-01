@@ -233,7 +233,7 @@ dialog h2 { margin: 0 0 8px; }
 
 /* ===== magnetic board upgrade ===== */
 .tray { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 7px 8px; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
-.tray-classes { flex: 1 1 auto; min-height: 330px; }
+.tray-classes { flex: 1 1 62%; min-height: 0; overflow: hidden; }
 .tray-h { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
 .pills { display: flex; flex-wrap: wrap; gap: 5px; max-height: 108px; overflow-y: auto; min-height: 6px; }
 .pills .none { font-size: 12px; color: var(--muted); padding: 2px 2px; }
@@ -408,3 +408,20 @@ dialog .dialog-actions { flex-wrap: wrap; }
 .snap-bar { margin: 4px 0 6px; }
 .snap-bar .note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
 #btnSnapAnchors { white-space: nowrap; }
+
+/* ===== sidebar: Classes always gets the room; Instructors/Rooms collapse ===== */
+.sidebar { overflow-x: hidden; overflow-y: auto; }
+.tray-acc { flex: 0 1 auto; min-height: 0; }
+.tray-acc > summary.tray-h { cursor: pointer; list-style: none; display: flex; }
+.tray-acc > summary.tray-h::-webkit-details-marker { display: none; }
+.tray-acc > summary.tray-h::marker { content: ''; }
+.tray-acc > summary.tray-h::before { content: '▸'; color: var(--muted); font-size: 11px; margin-right: 4px; }
+.tray-acc[open] > summary.tray-h::before { content: '▾'; }
+.tray-acc .pills { max-height: 3.6em; overflow-y: auto; }
+.tray-classes { flex: 1 1 62%; min-height: 0; overflow: hidden; }
+.list { min-height: 0; }
+.auto-dot { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .02em; background: var(--accent-soft); color: var(--accent); border-radius: 99px; padding: 0 6px; line-height: 1.6; vertical-align: middle; }
+.pill.auto-dot { margin-left: 2px; }
+.board-cta { text-align: center; padding: 22px 16px; max-width: 520px; margin: 24px auto; background: var(--panel); border: 1px dashed var(--border); border-radius: 12px; }
+.board-cta p { margin: 0 0 10px; }
+.board-cta .btn { margin: 4px 0 8px; }

@@ -322,4 +322,39 @@ t('snap daytime starts to nearest anchor, leave evening classes alone', () => {
   assert.strictEqual(eve.b, 18 * 60); assert.strictEqual(eve.e, 21 * 60);
 });
 
+t('auto-place timed classes: MW then TR, evening single night, skip internships, snap', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (f) => C.addRow(m, f).row;
+  add({ SUBJECT: 'DEMO', COURSE_NUMBER: '2113', TITLE_SHORT_DESC: 'A', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Pat', PRIMARY_INSTRUCTOR_LAST_NAME: 'Example', BEGIN_TIME: '0800', END_TIME: '0930', BUILDING: 'SET', ROOM: '1' });
+  add({ SUBJECT: 'DEMO', COURSE_NUMBER: '2223', TITLE_SHORT_DESC: 'B', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Pat', PRIMARY_INSTRUCTOR_LAST_NAME: 'Example', BEGIN_TIME: '0800', END_TIME: '0930', BUILDING: 'SET', ROOM: '2' });
+  add({ SUBJECT: 'DEMO', COURSE_NUMBER: '1363', TITLE_SHORT_DESC: 'Eve', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Sam', PRIMARY_INSTRUCTOR_LAST_NAME: 'Sample', BEGIN_TIME: '1800', END_TIME: '2100', BUILDING: 'SET', ROOM: '3' });
+  add({ SUBJECT: 'DEMO', COURSE_NUMBER: '4112', TITLE_SHORT_DESC: 'Intern', SCHEDULE_DESC: 'Internship', MEETING_TYPE: 'INT' });
+  const anchors = C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT);
+  const r = C.autoPlace(m, { anchors: anchors, snap: true });
+  assert.strictEqual(r.placed, 3); assert.strictEqual(r.internships, 1);
+  const days = m.rows.map(row => C.meetingOf(m, row).days.join(''));
+  assert.deepStrictEqual(days, ['MW', 'TR', 'M', '']);
+  const a = C.meetingOf(m, m.rows[0]);
+  assert.strictEqual(a.b, 7 * 60 + 30); assert.strictEqual(a.e - a.b, 90); // 8:00-9:30 snapped, duration kept
+  assert.strictEqual(C.meetingOf(m, m.rows[2]).b, 18 * 60); // 6:00 PM untouched
+  assert.ok(m.rows[0].autoPlaced && m.rows[1].autoPlaced && m.rows[2].autoPlaced && !m.rows[3].autoPlaced);
+  assert.strictEqual(C.findConflicts(m).length, 0);
+});
+t('auto-place blank classes across anchors (MW/TR, seat-time length)', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  for (let i = 0; i < 4; i++) {
+    C.addRow(m, { SUBJECT: 'DEMO', COURSE_NUMBER: '10' + i + '3', TITLE_SHORT_DESC: 'C' + i, PRIMARY_INSTRUCTOR_FIRST_NAME: 'P' + i, PRIMARY_INSTRUCTOR_LAST_NAME: 'Ex', SCHEDULE_DESC: 'Lecture' });
+  }
+  C.addRow(m, { SUBJECT: 'DEMO', COURSE_NUMBER: '4112', TITLE_SHORT_DESC: 'Intern', SCHEDULE_DESC: 'Internship', MEETING_TYPE: 'INT' });
+  const r = C.autoPlace(m, { anchors: C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT), blank: true, defaultDuration: 90 });
+  assert.strictEqual(r.placed, 4); assert.strictEqual(r.internships, 1); assert.strictEqual(r.blank, 4);
+  const placed = m.rows.filter(row => C.meetingOf(m, row).scheduled);
+  assert.strictEqual(placed.length, 4);
+  const keys = placed.map(row => { const mt = C.meetingOf(m, row); return mt.days.join('') + '@' + mt.b; });
+  assert.strictEqual(new Set(keys).size, 4); // all in different slots
+  assert.ok(placed.every(row => row.autoPlaced));
+  assert.ok(!C.meetingOf(m, m.rows[4]).scheduled);
+  assert.strictEqual(C.findConflicts(m).length, 0);
+});
+
 console.log(n + ' tests passed');

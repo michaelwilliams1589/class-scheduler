@@ -709,6 +709,130 @@
     return out;
   }
 
+
+  function daysOf(pat) { return String(pat || '').split('').filter(function (d) { return DAYS.indexOf(d) >= 0; }); }
+  function applyDays(model, row, pat) {
+    var days = daysOf(pat);
+    DAYS.forEach(function (d) { set(model, row, d, days.indexOf(d) >= 0 ? d : ''); });
+  }
+  function isInternshipRow(model, row) {
+    var sched = String(get(model, row, 'SCHEDULE_DESC') || ''), mt = String(get(model, row, 'MEETING_TYPE') || '');
+    var info = catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'), sched);
+    return info.kind === 'internship' || /^INT$/i.test(mt) || /intern/i.test(sched);
+  }
+  /** Room + instructor conflicts if `row` used `days` (string or array) and optional b/e (else the row's times). */
+  function placementConflicts(model, row, days, b, e) {
+    var base = meetingOf(model, row);
+    var cand = { days: typeof days === 'string' ? daysOf(days) : (days || []).slice(), b: b != null ? b : base.b, e: e != null ? e : base.e, sd: base.sd, ed: base.ed, roomKey: base.roomKey, instKey: base.instKey };
+    if (cand.b == null || cand.e == null || !cand.days.length) return 0;
+    var n = 0;
+    (model.rows || []).forEach(function (other) {
+      if (other === row || other.id === row.id) return;
+      var m = meetingOf(model, other);
+      if (!m.scheduled) return;
+      if (!overlaps(cand, m)) return;
+      if (cand.roomKey && cand.roomKey === m.roomKey) n++;
+      if (cand.instKey && cand.instKey === m.instKey) n++;
+    });
+    return n;
+  }
+  function slotOccupancy(model, days, b, e, exceptId) {
+    var cand = { days: typeof days === 'string' ? daysOf(days) : (days || []).slice(), b: b, e: e, sd: null, ed: null };
+    var n = 0;
+    (model.rows || []).forEach(function (other) {
+      if (exceptId != null && other.id === exceptId) return;
+      var m = meetingOf(model, other);
+      if (m.scheduled && overlaps(cand, m)) n++;
+    });
+    return n;
+  }
+  function pickPattern(model, row, pats) {
+    var best = pats[0], bestN = 1e9, i, n;
+    for (i = 0; i < pats.length; i++) {
+      n = placementConflicts(model, row, pats[i]);
+      if (n === 0) return pats[i];
+      if (n < bestN) { bestN = n; best = pats[i]; }
+    }
+    return best;
+  }
+  function placeableBlank(model, row) {
+    var m = meetingOf(model, row);
+    return !m.scheduled && m.b == null && !isInternshipRow(model, row);
+  }
+  function placeableTimed(model, row) {
+    var m = meetingOf(model, row);
+    return !m.scheduled && m.b != null && m.e != null && !isInternshipRow(model, row);
+  }
+  function durationFor(model, row, ndays, opts) {
+    opts = opts || {};
+    var info = catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'), get(model, row, 'SCHEDULE_DESC'));
+    var weeks = termWeeks(get(model, row, 'START_DATE'), get(model, row, 'END_DATE'), (opts.rules || SEAT_DEFAULTS).weeks);
+    var req = seatTime(info, { rules: opts.rules, weeks: weeks, share: 1, days: ndays || 2 });
+    if (req.exempt || !req.perMeeting) return opts.defaultDuration || 90;
+    return Math.max(20, Math.ceil(req.perMeeting / 5) * 5);
+  }
+  /**
+   * Conflict-aware auto-placement.
+   * opts: { anchors, snap, blank, defaultDuration, rules }
+   *  - timed classes (have start/end, no days): daytime → MW then TR; evening → M,T,W,R.
+   *  - if opts.blank, also spread classes with no times across daytime anchors (MW/TR, seat-time length).
+   * Internships / no-time TBA rows are left in the tray. Mutates the model. Returns {placed, internships, blank, already}.
+   */
+  function autoPlace(model, opts) {
+    opts = opts || {};
+    var anchors = (opts.anchors && opts.anchors.length) ? opts.anchors : parseAnchorList(DEFAULT_ANCHORS_TEXT);
+    var dayAnchors = anchors.filter(function (a) { return a < EVENING_START; });
+    var placed = 0, internships = 0, blank = 0, already = 0;
+    if (opts.snap) {
+      (model.rows || []).forEach(function (row) {
+        var m = meetingOf(model, row);
+        if (!needsAnchorSnap(m.b, anchors)) return;
+        var s = snapTimes(m.b, m.e, anchors);
+        set(model, row, 'BEGIN_TIME', toHHMM(s.b));
+        if (s.e != null) set(model, row, 'END_TIME', toHHMM(s.e));
+      });
+    }
+    (model.rows || []).forEach(function (row) {
+      var m = meetingOf(model, row);
+      if (isInternshipRow(model, row) && (m.b == null || m.e == null)) { internships++; return; }
+      if (m.scheduled) { already++; return; }
+      if (m.b == null || m.e == null) return;
+      var pat = (m.b >= EVENING_START) ? pickPattern(model, row, ['M', 'T', 'W', 'R']) : pickPattern(model, row, ['MW', 'TR']);
+      applyDays(model, row, pat);
+      row.autoPlaced = true;
+      placed++;
+    });
+    if (opts.blank) {
+      var todo = (model.rows || []).filter(function (row) { return placeableBlank(model, row); });
+      var patterns = ['MW', 'TR'];
+      todo.forEach(function (row, ci) {
+        var dur = durationFor(model, row, 2, opts), i, k, a, pat, e, conf, occ, found = null, best = null, bestSc = 1e9, sc;
+        if (!dayAnchors.length) return;
+        var list = [];
+        for (k = 0; k < dayAnchors.length; k++) {
+          a = dayAnchors[(Math.floor(ci / 2) + k) % dayAnchors.length];
+          list.push({ a: a, pat: patterns[ci % 2] });
+          list.push({ a: a, pat: patterns[(ci + 1) % 2] });
+        }
+        for (i = 0; i < list.length; i++) {
+          a = list[i].a; pat = list[i].pat; e = Math.min(a + dur, 24 * 60 - 1);
+          conf = placementConflicts(model, row, pat, a, e);
+          occ = slotOccupancy(model, pat, a, e, row.id);
+          sc = conf * 1000 + occ * 10 + i;
+          if (sc < bestSc) { bestSc = sc; best = { a: a, pat: pat, e: e }; }
+          if (conf === 0 && occ === 0 && !found) found = { a: a, pat: pat, e: e };
+        }
+        var pick = found || best; if (!pick) return;
+        applyDays(model, row, pick.pat);
+        set(model, row, 'BEGIN_TIME', toHHMM(pick.a));
+        set(model, row, 'END_TIME', toHHMM(pick.e));
+        row.autoPlaced = true;
+        placed++; blank++;
+      });
+    }
+    return { placed: placed, internships: internships, blank: blank, already: already };
+  }
+
   var Core = {
     HEADERS: HEADERS, DAYS: DAYS, DAY_NAMES: DAY_NAMES, DEFAULT_ANCHORS_TEXT: DEFAULT_ANCHORS_TEXT, DURATION_PRESETS: DURATION_PRESETS,
     norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
@@ -720,7 +844,10 @@
     EVENING_START: EVENING_START, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,
     appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow,
     CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare,
-    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals
+    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals,
+    daysOf: daysOf, applyDays: applyDays, isInternshipRow: isInternshipRow, placementConflicts: placementConflicts,
+    slotOccupancy: slotOccupancy, pickPattern: pickPattern, placeableBlank: placeableBlank, placeableTimed: placeableTimed,
+    durationFor: durationFor, autoPlace: autoPlace
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof window !== 'undefined' ? window : globalThis);

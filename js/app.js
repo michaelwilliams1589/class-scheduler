@@ -20,7 +20,7 @@
   var ui = { selected: null, view: 'board', armed: null, flashId: null, status: 'unscheduled', q: '', campus: '', subject: '', gRoom: '', gInst: '', gCampus: '', hInst: '' };
   var undoStack = [], redoStack = [], lastCoalesce = { key: null, t: 0 };
   var conflicts = [], conflictIdx = {};
-  var dragState = null, lastDown = { t: 0, target: null };
+  var dragState = null, lastDown = { t: 0, target: null }, lastPasteSource = '';
 
   function loadSettings() {
     var s = {};
@@ -223,7 +223,7 @@
     $('btnExport').disabled = !has; $('btnPrint').disabled = !has;
     $('btnUndo').disabled = !undoStack.length; $('btnRedo').disabled = !redoStack.length;
     renderHeader(has);
-    renderFilters(); renderTrays(); renderHoursStrip(); renderSnapBar();
+    renderFilters(); renderTrays(); renderHoursStrip(); renderSnapBar(); renderAutoPlaceBtn();
     if (has) {
       renderViews(); renderPrintBits();
       if (o.editor) renderEditor(); else updateEditorLive();
@@ -309,6 +309,7 @@
       if (snapBtn) pills.push(snapBtn);
       if (m.scheduled && seatProblem(r)) pills.push('<span class="pill bad">⏱ short ' + seatOf(r).chk.short + ' min/wk</span>');
       pills.push('<span class="pill hrs" title="OSUIT catalog hours">' + esc(C.plainHours(infoOf(r))) + '</span>');
+      if (r.autoPlaced) pills.push('<span class="pill auto-dot" title="Auto-placed — click MW/TR or drag to confirm the days">auto</span>');
       if (r.isNew) pills.push('<span class="pill">new</span>');
       var crn = g(r, 'COURSE_REFERENCE_NUMBER');
       return '<div class="' + cls + ' dz' + (ui.flashId === r.id ? ' flash' : '') + '" draggable="true" data-id="' + r.id + '"><div class="t1"><span><span class="grip" aria-hidden="true">⋮⋮</span>' + esc(cname(r)) + '</span><span class="muted small">' + (crn ? 'CRN ' + esc(crn) : '') + '</span><button type="button" class="icon-btn del" data-del="' + r.id + '" title="Delete this class (you can undo)" aria-label="Delete class">🗑</button></div>' +
@@ -692,6 +693,7 @@
     flashLater(id);
     var before = mt(row);
     mutate(function () {
+      row.autoPlaced = false;
       setDays(row, targetDays(day, row, fromDay));
       applyStart(row, start);
       if (settings.autoEnd && (!before.scheduled || before.days.length !== mt(row).days.length)) { var se = seatEnd(row); if (se != null) setv(row, 'END_TIME', C.toHHMM(se)); }
@@ -747,6 +749,34 @@
       if (n) bar.innerHTML = '<div class="note warn">' + n + ' daytime class' + (n === 1 ? ' has a start time that is not' : 'es have start times that are not') + ' a 9/9/26 anchor. <button type="button" class="btn small" data-act="snapall">Snap daytime to anchors</button></div>';
     }
   }
+  function placeableCount() {
+    return rowsOf().filter(function (r) { return C.placeableTimed(model, r) || C.placeableBlank(model, r); }).length;
+  }
+  function renderAutoPlaceBtn() {
+    var n = model ? placeableCount() : 0, btn = $('btnAutoPlace');
+    if (btn) { btn.hidden = !n; btn.textContent = n ? '✨ Auto-place classes (' + n + ')' : '✨ Auto-place classes'; }
+  }
+  function autoPlaceNow(opts) {
+    opts = opts || {};
+    if (!model) return;
+    var n = placeableCount();
+    if (!n && !opts.force) return toast('Every class that can be placed is already on the calendar.');
+    var intern = rowsOf().filter(function (r) { return C.isInternshipRow(model, r) && !mt(r).scheduled; }).length;
+    var res;
+    mutate(function () {
+      res = C.autoPlace(model, {
+        anchors: settings.anchors,
+        snap: !!opts.snap,
+        blank: opts.blank !== false,
+        defaultDuration: settings.defaultDuration,
+        rules: settings.seat
+      });
+    }, { editor: true });
+    ui.status = 'all';
+    var placed = res ? res.placed : 0;
+    var left = intern ? ' (' + intern + ' internship' + (intern === 1 ? '' : 's') + ' left in To place)' : '';
+    toast(placed ? ('Placed ' + placed + ' class' + (placed === 1 ? '' : 'es') + ' on the calendar' + left + '. Drag any card or click MW / TR to adjust.') : 'Nothing new to place.', { undo: !!placed });
+  }
   function unschedule(id) {
     var row = rowById(id); if (!row) return;
     mutate(function () { setDays(row, []); setTimes(row, null, null); }, { editor: ui.selected === id });
@@ -755,7 +785,7 @@
   function setPattern(id, pat) {
     var row = rowById(id); if (!row) return;
     flashLater(id);
-    mutate(function () { setDays(row, pat.split('')); }, { editor: ui.selected === id });
+    mutate(function () { row.autoPlaced = false; setDays(row, pat.split('')); }, { editor: ui.selected === id });
     toast(cname(row) + ' → ' + pat, { undo: true });
     reportConflicts(id);
   }
@@ -827,9 +857,39 @@
     return '<div class="pill-d ' + kind + (armed ? ' armed' : '') + '" draggable="true" data-kind="' + kind + '" data-pk="' + esc(e.key) + '" style="--h:' + hashHue(e.key) + '" title="Drag onto a class, or tap then tap a class"><span class="grip" aria-hidden="true">⋮⋮</span><span class="pname">' + esc(label) + '</span><span class="cnt" title="Classes assigned">' + e.n + '</span>' + (kind === 'inst' ? '<span class="hcnt" title="Teaching hours (credit hours × % responsibility)">' + fmtH(e.hours || 0) + 'h</span>' : '') +
       (e.manual ? '<button class="rm" data-kind="' + kind + '" data-rm="' + esc(e.key) + '" title="Remove" aria-label="Remove">×</button>' : '') + '</div>';
   }
+  var traysInited = false;
+  var trayApplying = false;
+  function initTrayToggles(instN, roomN) {
+    var inst = $('trayInst'), rooms = $('trayRooms');
+    if (!inst || !rooms) return;
+    var pref = {};
+    try { pref = JSON.parse(localStorage.getItem('class_scheduler_trays_v1') || '{}'); } catch (e) {}
+    if (!traysInited) {
+      traysInited = true;
+      function save(el, key) {
+        if (trayApplying) return;
+        el.dataset.userSet = '1';
+        var p = {};
+        try { p = JSON.parse(localStorage.getItem('class_scheduler_trays_v1') || '{}'); } catch (e) {}
+        p[key] = el.open;
+        try { localStorage.setItem('class_scheduler_trays_v1', JSON.stringify(p)); } catch (e) {}
+      }
+      inst.addEventListener('toggle', function () { save(inst, 'inst'); });
+      rooms.addEventListener('toggle', function () { save(rooms, 'rooms'); });
+    }
+    trayApplying = true;
+    if (!inst.dataset.userSet) inst.open = pref.inst != null ? !!pref.inst : true;
+    if (!rooms.dataset.userSet) rooms.open = pref.rooms != null ? !!pref.rooms : (roomN <= 4);
+    // details "toggle" fires asynchronously after setting .open — keep the guard until then
+    setTimeout(function () { trayApplying = false; }, 0);
+  }
   function renderTrays() {
     var ins = paletteInstructors(), rms = paletteRooms();
     var tot = model ? instTotals() : {}; ins.forEach(function (e) { e.hours = tot[e.key] ? tot[e.key].hours : 0; });
+    var ic = document.getElementById('instCount'), rc = document.getElementById('roomCount');
+    if (ic) ic.textContent = ins.length ? '(' + ins.length + ')' : '';
+    if (rc) rc.textContent = rms.length ? '(' + rms.length + ')' : '';
+    initTrayToggles(ins.length, rms.length);
     $('instPills').innerHTML = ins.length ? ins.map(function (e) { return pillHTML('inst', e, instLabel(e)); }).join('') : '<span class="none">No names yet. Add one below.</span>';
     $('roomPills').innerHTML = rms.length ? rms.map(function (e) { return pillHTML('room', e, roomLabel(e)); }).join('') : '<span class="none">No rooms yet. Add one below.</span>';
     renderSidebar();
@@ -964,7 +1024,12 @@
       html += '<tr class="anchor-row"><th class="rowh">' + C.fmt12(a) + '</th>' + days.map(function (d) { return cell(d, a); }).join('') + '</tr>';
     });
     html += '<tr class="custom-row"><th class="rowh">Evening / Custom<small>any other start time</small></th>' + days.map(function (d) { return cell(d, 'custom'); }).join('') + '</tr></tbody></table>';
-    if (!rows.length) html += '<div class="board-hint">Nothing placed yet. Drag a class from the left tray into any slot.</div>';
+    if (!rows.length) {
+      var nPlace = placeableCount();
+      html += nPlace
+        ? '<div class="board-hint board-cta"><p><b>Nothing on the calendar yet.</b> ' + nPlace + ' class' + (nPlace === 1 ? ' is' : 'es are') + ' ready to lay out.</p><button type="button" class="btn primary" data-act="autoplace">✨ Auto-place classes</button><p class="muted small">They will land on MW / TR (or a single evening night) while avoiding room and instructor clashes. You can drag anything from there.</p></div>'
+        : '<div class="board-hint">Nothing placed yet. Drag a class from the left tray into any slot.</div>';
+    }
     if (hidden) html += '<div class="board-hint">' + hidden + ' class' + (hidden > 1 ? 'es are' : ' is') + ' only on Sat/Sun. Turn on Sat / Sun to see ' + (hidden > 1 ? 'them' : 'it') + '.</div>';
     $('boardWrap').innerHTML = html;
   }
@@ -974,7 +1039,7 @@
     var crn = g(r, 'COURSE_REFERENCE_NUMBER'), title = g(r, 'TITLE_SHORT_DESC');
     var dur = m.e - m.b, pat = dayStr(m);
     return '<div class="' + cls + '" draggable="true" data-id="' + r.id + '" data-day="' + day + '" style="--h:' + hueOf(r, m) + '">' +
-      '<div class="c1"><span class="grip" aria-hidden="true">⋮⋮</span><b>' + esc(cname(r)) + '</b>' + (crn ? '<span class="crn">' + esc(crn) + '</span>' : '') + '<button class="x" data-bact="x" title="Unschedule (back to tray)" aria-label="Unschedule">×</button></div>' +
+      '<div class="c1"><span class="grip" aria-hidden="true">⋮⋮</span><b>' + esc(cname(r)) + '</b>' + (crn ? '<span class="crn">' + esc(crn) + '</span>' : '') + (r.autoPlaced ? '<span class="auto-dot" title="Auto-placed — click MW/TR or drag to confirm the days">auto</span>' : '') + '<button class="x" data-bact="x" title="Unschedule (back to tray)" aria-label="Unschedule">×</button></div>' +
       (title && cname(r) !== title ? '<div class="c2">' + esc(title) + '</div>' : '') +
       '<div class="c3">' + (m.instName ? '<span class="tag' + (ci ? ' bad' : '') + '">👤 ' + esc(m.instName) + (ci ? ' ⚠' : '') + '</span>' : '<span class="tag empty">👤 drop name</span>') +
       ((m.bld || m.room) ? '<span class="tag' + (cr ? ' bad' : '') + '">🏫 ' + esc((m.bld + ' ' + m.room).trim()) + (cr ? ' ⚠' : '') + '</span>' : '<span class="tag empty">🏫 drop room</span>') + '</div>' +
@@ -1166,6 +1231,11 @@
     $('sectionList').addEventListener('mousedown', function (e) { if (e.target.closest('[data-del], [data-pat], [data-snap], .act')) e.stopPropagation(); });
     if ($('snapBar')) $('snapBar').addEventListener('click', function (e) { if (e.target.closest('[data-act="snapall"]')) snapDaytimeAll(); });
     if ($('btnSnapAnchors')) $('btnSnapAnchors').onclick = snapDaytimeAll;
+    if ($('btnAutoPlace')) $('btnAutoPlace').onclick = function () { autoPlaceNow({ blank: true, snap: false }); };
+    $('boardWrap').addEventListener('click', function (e) {
+      var ap = e.target.closest('[data-act="autoplace"]');
+      if (ap) { e.preventDefault(); e.stopPropagation(); autoPlaceNow({ blank: true, snap: false }); }
+    });
     $('formInst').onsubmit = function (e) { e.preventDefault(); addInstructor($('addInst').value); $('addInst').value = ''; };
     $('formRoom').onsubmit = function (e) { e.preventDefault(); addRoom($('addRoom').value); $('addRoom').value = ''; };
     $('formClass').onsubmit = function (e) { e.preventDefault(); var v = $('addClass').value.trim(); if (!v) return; addClassFlow(v); $('addClass').value = ''; $('addClass').focus(); };
@@ -1289,9 +1359,9 @@
       var i = list.findIndex(function (r) { return r.id === row.id; }), n = list[(i + (ds.act === 'next' ? 1 : -1) + list.length) % list.length];
       return select(n.id);
     }
-    if (ds.pattern !== undefined) return mutate(function () { setDays(row, ds.pattern.split('')); if (ds.pattern && mt(row).b != null) ensureDefaults(row); }, { editor: true });
-    if (ds.day) return mutate(function () { var days = mt(row).days.slice(), i = days.indexOf(ds.day); if (i >= 0) days.splice(i, 1); else days.push(ds.day); setDays(row, days); }, { editor: true });
-    if (ds.start) return mutate(function () { applyStart(row, +ds.start); }, { editor: true });
+    if (ds.pattern !== undefined) return mutate(function () { row.autoPlaced = false; setDays(row, ds.pattern.split('')); if (ds.pattern && mt(row).b != null) ensureDefaults(row); }, { editor: true });
+    if (ds.day) return mutate(function () { row.autoPlaced = false; var days = mt(row).days.slice(), i = days.indexOf(ds.day); if (i >= 0) days.splice(i, 1); else days.push(ds.day); setDays(row, days); }, { editor: true });
+    if (ds.start) return mutate(function () { row.autoPlaced = false; applyStart(row, +ds.start); }, { editor: true });
     if (ds.dur) return mutate(function () {
       var m = mt(row), b = m.b != null ? m.b : (settings.anchors[0] || 450);
       setTimes(row, b, b + +ds.dur); ensureDefaults(row);
@@ -1455,7 +1525,17 @@
       : ['<div class="note ok">Detected <b>' + p.rows + '</b> section' + (p.rows === 1 ? '' : 's') + ', <b>' + p.cols + '</b> column' + (p.cols === 1 ? '' : 's') +
         (p.hasHeader ? ' (header row found)' : ' (no header row — using the 34-column Banner order)') +
         (p.delim === '\t' ? '' : ' · read as CSV') + '</div>'];
-    var snapBox = $('pasteSnapBox'); if (snapBox) snapBox.hidden = !(p.source === 'banner-search' || (p.model && p.model.rows.some(function (r) { return C.needsAnchorSnap(C.meetingOf(p.model, r).b, settings.anchors); })));
+    var canSnap = p.source === 'banner-search' || (p.model && p.model.rows.some(function (r) { return C.needsAnchorSnap(C.meetingOf(p.model, r).b, settings.anchors); }));
+    var canPlace = p.model && p.model.rows.some(function (r) { return C.placeableTimed(p.model, r) || C.placeableBlank(p.model, r); });
+    var snapBox = $('pasteSnapBox'), autoBox = $('pasteAutoBox');
+    if (snapBox) snapBox.hidden = !canSnap;
+    if (autoBox) autoBox.hidden = !canPlace;
+    if (p.source === 'banner-search' && lastPasteSource !== 'banner-search') {
+      if ($('pasteSnap')) $('pasteSnap').checked = true;
+      if ($('pasteAuto')) $('pasteAuto').checked = true;
+    }
+    lastPasteSource = p.source || '';
+    if (canPlace && p.source === 'banner-search') bits.push('<div class="note">With both boxes checked, timed classes will snap to 9/9/26 anchors and appear on the calendar right away (evening classes stay at 6:00 PM; internships stay in To place).</div>');
     var names = p.model.rows.slice(0, 4).map(function (r) { return C.courseName(p.model, r); }).filter(Boolean);
     if (names.length) bits.push('<div class="muted small">Including ' + esc(names.join(', ')) + (p.rows > 4 ? '…' : '') + '</div>');
     var mode = (document.querySelector('input[name=pasteMode]:checked') || {}).value || 'replace';
@@ -1467,6 +1547,7 @@
     go.disabled = false;
   }
   function openPaste() {
+    lastPasteSource = '';
     $('pasteText').value = '';
     document.querySelector('input[name=pasteMode][value="' + (model && model.rows.length ? 'replace' : 'replace') + '"]').checked = true;
     pastePreview();
@@ -1488,9 +1569,15 @@
         snapped++;
       });
     }
+    var doAuto = $('pasteAuto') && $('pasteAuto').checked, placed = 0, intern = 0;
+    if (doAuto) {
+      var ar = C.autoPlace(p.model, { anchors: settings.anchors, snap: false, blank: false, defaultDuration: settings.defaultDuration, rules: settings.seat });
+      placed = ar.placed; intern = ar.internships;
+    }
     p.model.sheetName = (model && model.sheetName) || 'Sheet1';
     var from = p.source === 'banner-search' ? 'Banner Class Search' : 'the paste';
     var snapNote = snapped ? ' · snapped ' + snapped + ' daytime start' + (snapped === 1 ? '' : 's') + ' to the nearest anchor' : '';
+    var placeNote = placed ? ('Placed ' + placed + ' class' + (placed === 1 ? '' : 'es') + ' on the calendar' + (intern ? ' (' + intern + ' internship' + (intern === 1 ? '' : 's') + ' left in To place)' : '') + '. Drag any card or click MW / TR to adjust.') : '';
     if (mode === 'append' && model && model.rows.length) {
       mutate(function () {
         C.appendModel(model, p.model);
@@ -1498,14 +1585,18 @@
           model.ext = model.ext || {};
           model.ext.credits = Object.assign({}, model.ext.credits || {}, p.model.ext.credits);
         }
+        if (doAuto) C.autoPlace(model, { anchors: settings.anchors, snap: false, blank: false, defaultDuration: settings.defaultDuration, rules: settings.seat });
       }, { editor: true });
-      toast('Added ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + '. Total is now ' + model.rows.length + '.', { undo: true });
+      ui.status = placed ? 'all' : ui.status;
+      toast(placeNote || ('Added ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + '. Total is now ' + model.rows.length + '.'), { undo: true });
     } else {
-      var prev = model ? snapshot() : null;
+      var prev = model ? snapshot() : JSON.stringify(null);
       p.model.fileName = p.source === 'banner-search' ? 'pasted from Banner Class Search' : 'pasted from Excel';
       setModel(p.model);
-      if (prev) { undoStack.push(prev); refresh(); }
-      toast('Imported ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + '.' + (p.smtwtfs ? ' Pick MW/TR on each card to place it.' : ''));
+      undoStack.push(prev);
+      if (placed) ui.status = 'all';
+      refresh();
+      toast(placeNote || ('Imported ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + '.' + (p.smtwtfs ? ' Pick MW/TR on each card to place it.' : '')), { undo: true });
     }
   }
   function copyForExcel() {

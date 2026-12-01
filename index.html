@@ -46,17 +46,17 @@
       <div class="bar"><div class="bar-fill" id="progressFill"></div></div>
     </div>
 
-    <section class="tray" id="trayInst">
-      <div class="tray-h"><b>👤 Instructors</b><span class="muted small">drag onto a class</span></div>
+    <details class="tray tray-acc" id="trayInst" data-tray="inst" open>
+      <summary class="tray-h"><span><b>👤 Instructors</b> <span class="muted small" id="instCount"></span></span><span class="muted small">drag onto a class</span></summary>
       <div class="pills" id="instPills"></div>
       <form class="add-form" id="formInst" autocomplete="off"><input id="addInst" type="text" placeholder="+ Add name (e.g. Pat Example)" aria-label="Add instructor name"></form>
-    </section>
+    </details>
 
-    <section class="tray" id="trayRooms">
-      <div class="tray-h"><b>🏫 Rooms</b><span class="muted small">drag onto a class</span></div>
+    <details class="tray tray-acc" id="trayRooms" data-tray="rooms">
+      <summary class="tray-h"><span><b>🏫 Rooms</b> <span class="muted small" id="roomCount"></span></span><span class="muted small">drag onto a class</span></summary>
       <div class="pills" id="roomPills"></div>
       <form class="add-form" id="formRoom" autocomplete="off"><input id="addRoom" type="text" placeholder="+ Add room (e.g. SET 11B)" aria-label="Add room"></form>
-    </section>
+    </details>
 
     <section class="tray tray-classes" id="classTray">
       <div class="tray-h"><b>📚 Classes</b><span class="muted small">drag into a time slot</span></div>
@@ -106,6 +106,7 @@
       <label class="zoom only-week">Zoom <input type="range" id="zoom" min="0.7" max="2" step="0.05" value="1.15"></label>
       <button class="btn small" id="btnClearFilters" hidden>Clear filters</button>
       <button class="btn small" id="btnSnapAnchors" hidden title="Move daytime start times to the nearest 9/9/26 anchor, keeping each class the same length. Evening classes stay put.">Snap daytime to anchors</button>
+      <button class="btn small primary" id="btnAutoPlace" hidden title="Lay unscheduled classes onto the calendar, avoiding room and instructor conflicts. You can drag them from there.">✨ Auto-place classes</button>
     </div>
 
     <div class="print-head" id="printHead"></div>
@@ -281,7 +282,8 @@
       <span>What should happen</span>
       <label class="radio"><input type="radio" name="pasteMode" value="replace" checked> Replace the current schedule</label>
       <label class="radio"><input type="radio" name="pasteMode" value="append"> Append to the current schedule</label>
-      <label class="radio" id="pasteSnapBox"><input type="checkbox" id="pasteSnap"> Snap daytime start times to nearest 9/9/26 anchor <span class="muted">(leaves 5:00 PM and later alone; you can also snap later)</span></label>
+      <label class="radio" id="pasteAutoBox"><input type="checkbox" id="pasteAuto" checked> Auto-place classes on the calendar (avoids conflicts)</label>
+      <label class="radio" id="pasteSnapBox"><input type="checkbox" id="pasteSnap"> Snap daytime start times to nearest 9/9/26 anchor <span class="muted">(leaves 5:00 PM and later alone)</span></label>
     </div>
     <div class="dialog-actions">
       <button class="btn" value="cancel" formnovalidate>Cancel</button>
