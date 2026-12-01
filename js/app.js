@@ -7,7 +7,7 @@
     theme: 'auto', colorMode: 'course', showWeekend: false, anchors: C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT), anchorLabel: '9/9/26',
     timeFormat: 'HHMM', dateFormat: 'MM/DD/YYYY', defaultDuration: 90, defaultBuilding: '', zoom: 1.15, snap: 7,
     view: 'board', dropMode: 'single', defaultCampus: 'OSUIT-Okmulgee',
-    seat: Object.assign({}, C.SEAT_DEFAULTS), autoEnd: true, clearCrnsOnImport: true, catOverrides: {}
+    seat: Object.assign({}, C.SEAT_DEFAULTS), autoEnd: true, clearCrnsOnImport: true, catOverrides: {}, aiProvider: 'off', aiModel: ''
   };
   var DEFAULT_INSTRUCTORS = ['Amanda Cullum', 'Carlos Ize', 'Matthew Williams', 'Michael Williams', 'Darrel Cunningham'];
   var $ = function (id) { return document.getElementById(id); };
@@ -22,6 +22,10 @@
   var conflicts = [], conflictIdx = {};
   var dragState = null, lastDown = { t: 0, target: null }, lastPasteSource = '';
 
+  var AI_KEY_STORE = 'class_scheduler_ai_key';
+  var AI_MODELS = { gemini: 'gemini-2.0-flash', openai: 'gpt-4o-mini', claude: 'claude-sonnet-4-5', grok: 'grok-4-fast' };
+  function loadAiKey() { try { return localStorage.getItem(AI_KEY_STORE) || ''; } catch (e) { return ''; } }
+  function saveAiKey(k) { try { if (k) localStorage.setItem(AI_KEY_STORE, k); else localStorage.removeItem(AI_KEY_STORE); } catch (e) {} }
   function loadSettings() {
     var s = {};
     try { s = JSON.parse(localStorage.getItem(SET_KEY) || '{}'); } catch (e) {}
@@ -1421,6 +1425,22 @@
     $('btnPrint').onclick = openPrint;
     if ($('btnHelp')) $('btnHelp').onclick = openHelp;
     if ($('welcomeHelp')) $('welcomeHelp').onclick = openHelp;
+    if ($('btnAsk')) $('btnAsk').onclick = function () { openAsk(); };
+    if ($('welcomeAsk')) $('welcomeAsk').onclick = function () { openAsk(); };
+    if ($('askClose')) $('askClose').onclick = closeAsk;
+    if ($('askOpenAiSettings')) $('askOpenAiSettings').onclick = function () { var d = $('askDrawer'); if (d) d.hidden = true; document.body.classList.remove('ask-open'); openSettings(); var el = $('setAiProvider'); if (el) el.focus(); };
+    if ($('askForm')) $('askForm').onsubmit = function (e) { e.preventDefault(); var q = ($('askInput') && $('askInput').value) || ''; runAsk(q); if ($('askInput')) $('askInput').value = ''; };
+    if ($('askInput')) $('askInput').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if ($('askForm')) $('askForm').requestSubmit(); } });
+    if ($('askChips')) $('askChips').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-ask]'); if (!b) return;
+      runAsk(b.dataset.ask);
+    });
+    if ($('askLog')) $('askLog').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-ask-place]'); if (!b) return;
+      var msg = b.closest('.ask-msg'); if (!msg || !msg._askOptions) return;
+      var opt = msg._askOptions[+b.dataset.askPlace]; if (!opt || !opt.action) return;
+      applyAskAction(opt.action, { replaceId: lastAskPlacement && lastAskPlacement.id });
+    });
     if ($('helpClose')) $('helpClose').onclick = function () { if ($('helpDialog').open) $('helpDialog').close(); };
     if ($('helpPrintBtn')) $('helpPrintBtn').onclick = printGuide;
     if ($('helpNav')) $('helpNav').addEventListener('click', function (e) {
@@ -1590,10 +1610,12 @@
       var tag = (e.target.tagName || '').toLowerCase(), typing = tag === 'input' || tag === 'textarea' || tag === 'select';
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
       else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !typing) { e.preventDefault(); redo(); }
+      else if ((e.ctrlKey || e.metaKey) && e.key === '/') { e.preventDefault(); openAsk(); }
       else if (e.key === 'Escape') {
         if (!$('slotPop').hidden) $('slotPop').hidden = true;
         else if (ui.armed) { ui.armed = null; renderTrays(); renderArm(); }
-        else if (!$('settingsDrawer').hidden) closeDrawers();
+        else if ($('askDrawer') && !$('askDrawer').hidden) closeAsk();
+        else if (!$('settingsDrawer').hidden) { $('settingsDrawer').hidden = true; $('backdrop').hidden = true; }
         else if (!$('conflictPop').hidden) $('conflictPop').hidden = true;
         else if (ui.selected) closeEditor();
         else if (ui.wholeCal) setWholeCal(false);
@@ -1968,7 +1990,244 @@
     var dark = settings.theme === 'dark' || (settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
     $('btnTheme').textContent = dark ? '☀' : '☾';
   }
-  function closeDrawers() { $('settingsDrawer').hidden = true; $('backdrop').hidden = true; }
+  function closeAsk() {
+    var d = $('askDrawer'); if (d) d.hidden = true;
+    document.body.classList.remove('ask-open');
+  }
+  function askBadgeText() {
+    var p = settings.aiProvider, key = loadAiKey();
+    if (p && p !== 'off' && key) return { cls: 'ai', label: 'AI: ' + ({ gemini: 'Gemini', openai: 'OpenAI', claude: 'Claude', grok: 'Grok' }[p] || p) };
+    return { cls: 'offline', label: 'Offline Smart Engine' };
+  }
+  function refreshAskBadge() {
+    var b = $('askBadge'), info = askBadgeText();
+    if (!b) return;
+    b.className = 'ask-badge ' + info.cls;
+    b.textContent = info.label;
+  }
+  function openAsk(prefill) {
+    closeDrawers();
+    if (ui.selected) closeEditor();
+    var d = $('askDrawer'); if (!d) return;
+    d.hidden = false;
+    document.body.classList.add('ask-open');
+    refreshAskBadge();
+    if ($('askAutoPlace') && $('askAutoPlace').checked === undefined) $('askAutoPlace').checked = true;
+    if (prefill && $('askInput')) $('askInput').value = prefill;
+    setTimeout(function () { if ($('askInput')) $('askInput').focus(); }, 0);
+  }
+  function closeDrawers() { $('settingsDrawer').hidden = true; $('backdrop').hidden = true; closeAsk(); }
+
+  function askLog() { return $('askLog'); }
+  function appendAskMsg(role, html) {
+    var log = askLog(); if (!log) return null;
+    var el = document.createElement('div');
+    el.className = 'ask-msg ' + role;
+    el.innerHTML = html;
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+    return el;
+  }
+  function sanitizeAskAction(a) {
+    if (!a || typeof a !== 'object') return null;
+    var type = a.type;
+    if (['add_section', 'toggle_hybrid', 'delete_section', 'update_section'].indexOf(type) < 0) return null;
+    if (type === 'add_section') {
+      var subj = String(a.subject || '').toUpperCase().trim(), num = String(a.number || a.num || '').trim();
+      if (!num && a.course) {
+        var p = String(a.course).match(/([A-Za-z]{2,5})\s*(\d{4})/);
+        if (p) { subj = p[1].toUpperCase(); num = p[2]; }
+      }
+      var days = String(a.days || '').toUpperCase().replace(/[^MTWRFSU]/g, '');
+      var begin = a.begin != null && a.begin !== '' ? +a.begin : C.parseTime(a.beginHHMM || a.start);
+      var end = a.end != null && a.end !== '' ? +a.end : C.parseTime(a.endHHMM || a.endTime);
+      var share = a.share != null ? +a.share : 1;
+      if (!subj || !num || !days || begin == null || !isFinite(begin)) return null;
+      if (end == null || !isFinite(end) || end <= begin) {
+        var se = C.calcSeatEnd(begin, days.length, C.catalogInfo(subj, num), { weeks: settings.seat.weeks, share: share, rules: settings.seat });
+        end = se.end;
+      }
+      begin = C.clampMin(begin); end = C.clampMin(end);
+      if (begin == null || end == null || end <= begin) return null;
+      var first = String(a.first || '').trim(), last = String(a.last || '').trim();
+      if ((!first || !last) && a.instructor) {
+        var w = String(a.instructor).trim().split(/\s+/); last = w.pop(); first = w.join(' ');
+      }
+      return {
+        type: 'add_section', subject: subj, number: num, title: String(a.title || ''),
+        first: first, last: last, days: days, begin: begin, end: end,
+        beginHHMM: C.toHHMM(begin), endHHMM: C.toHHMM(end),
+        building: String(a.building || a.bld || '').trim(), room: String(a.room || '').trim(),
+        share: share, method: C.methodFromShare(Math.round(share * 100)), conflicts: a.conflicts || 0,
+        loadBefore: a.loadBefore, loadAfter: a.loadAfter
+      };
+    }
+    if (type === 'toggle_hybrid') {
+      return { type: 'toggle_hybrid', rowId: a.rowId != null ? +a.rowId : null, share: a.share != null ? +a.share : 0.5, course: a.course || a.subject, first: a.first, last: a.last, label: a.label };
+    }
+    if (type === 'delete_section') {
+      return { type: 'delete_section', rowId: a.rowId != null ? +a.rowId : null, course: a.course, first: a.first, last: a.last, label: a.label };
+    }
+    return null;
+  }
+  function findAskSection(action) {
+    if (!model || !action) return null;
+    if (action.rowId != null && rowById(action.rowId)) return rowById(action.rowId);
+    var want = action.course ? String(action.course).toUpperCase().replace(/\s+/g, ' ') : '';
+    var hits = model.rows.filter(function (r) {
+      var k = C.courseKey(g(r, 'SUBJECT'), g(r, 'COURSE_NUMBER'));
+      if (want && k !== want && want.indexOf(k) < 0 && k.indexOf(want) < 0) return false;
+      if (action.first || action.last) {
+        var f = String(g(r, 'PRIMARY_INSTRUCTOR_FIRST_NAME') || '').trim(), l = String(g(r, 'PRIMARY_INSTRUCTOR_LAST_NAME') || '').trim();
+        if (action.last && l.toLowerCase() !== String(action.last).toLowerCase()) return false;
+        if (action.first && f.toLowerCase() !== String(action.first).toLowerCase()) return false;
+      }
+      return true;
+    });
+    return hits[0] || null;
+  }
+  var lastAskPlacement = null;
+  function applyAskAction(action, o) {
+    o = o || {};
+    action = sanitizeAskAction(action) || action;
+    if (!action) return null;
+    if (action.type === 'add_section') {
+      var id;
+      mutate(function () {
+        if (o.replaceId && rowById(o.replaceId)) C.removeRow(model, o.replaceId);
+        var row = addClassRow((action.subject + ' ' + action.number + (action.title ? ' ' + action.title : '')).trim());
+        id = row.id;
+        setDays(row, action.days.split(''));
+        setTimes(row, action.begin, action.end);
+        if (action.first || action.last) applyInstructor(row, { first: action.first, last: action.last, id: '', key: (action.last + '|' + action.first).toLowerCase() });
+        if (action.building || action.room) applyRoom(row, { bld: action.building, room: action.room });
+        if (action.share != null && action.share < 1) setDelivery(row, Math.round(action.share * 100));
+        else applyCalculatedEnd(row);
+      }, { editor: true });
+      lastAskPlacement = { id: id, action: action };
+      flashLater(id);
+      if (ui.status === 'unscheduled') ui.status = 'all';
+      toast((action.subject + ' ' + action.number) + ' → ' + action.days + ' ' + C.fmt12(action.begin) + '–' + C.fmt12(action.end) + ((action.building || action.room) ? ' in ' + ((action.building || '') + ' ' + (action.room || '')).trim() : ''), { undo: true });
+      reportConflicts(id);
+      return id;
+    }
+    if (action.type === 'toggle_hybrid') {
+      var row = findAskSection(action);
+      if (!row) { toast('I could not find that section to change.', { err: true }); return null; }
+      setCardDelivery(row.id, Math.round((action.share != null ? action.share : 0.5) * 100));
+      return row.id;
+    }
+    if (action.type === 'delete_section') {
+      var row = findAskSection(action);
+      if (!row) { toast('I could not find that section to remove.', { err: true }); return null; }
+      deleteClass(row.id);
+      return row.id;
+    }
+    return null;
+  }
+  function optionButtonsHTML(options, verb) {
+    if (!options || !options.length) return '';
+    return '<div class="ask-opts">' + options.slice(0, 5).map(function (opt, i) {
+      var label = C.formatSlot(opt);
+      var extra = opt.share < 1 ? ' · Hybrid ' + Math.round(opt.share * 100) + '%' : '';
+      var btn = (verb || 'Place it here');
+      return '<div class="ask-opt"><span>' + esc(label + extra) + (opt.conflicts ? ' ⚠ ' + opt.conflicts + ' conflict' + (opt.conflicts === 1 ? '' : 's') : '') + '</span><button type="button" class="btn small primary" data-ask-place="' + i + '">' + esc(btn) + '</button></div>';
+    }).join('') + '</div>';
+  }
+  function renderAskResult(res, autoOn) {
+    var html = '<div>' + esc(res.answer || 'I am not sure how to help with that.') + '</div>';
+    var opts = res.options || [];
+    if (res.autoApply && res.action && autoOn) {
+      html += optionButtonsHTML(opts.slice(1), 'Swap to this slot');
+    } else if (opts.length && res.intent === 'place') {
+      html += optionButtonsHTML(opts, 'Place it here');
+    }
+    if (res.aiError) html += '<div class="muted small" style="margin-top:6px">AI unavailable: ' + esc(res.aiError) + ' Used the Offline Smart Engine instead.</div>';
+    var el = appendAskMsg('bot', html);
+    if (el) {
+      el._askOptions = opts;
+      el._askResult = res;
+    }
+    return el;
+  }
+  function parseAiResponse(text, offline) {
+    var answer = String(text || '').trim(), action = null, m;
+    m = answer.match(/```json\s*([\s\S]*?)```/) || answer.match(/(\{[\s\S]*"type"\s*:\s*"(?:add_section|toggle_hybrid|delete_section|update_section)"[\s\S]*\})/);
+    if (m) {
+      try { action = JSON.parse(m[1]); answer = answer.replace(m[0], '').trim(); } catch (err) { action = null; }
+    }
+    action = sanitizeAskAction(action);
+    return {
+      engine: 'ai', intent: (offline && offline.intent) || 'place', autoApply: !!(action && action.type !== 'update_section'),
+      answer: answer || (offline && offline.answer) || '', action: action, options: (offline && offline.options) || [],
+      facts: offline && offline.facts
+    };
+  }
+  function checkAiHttp(res) {
+    return res.json().then(function (j) {
+      if (!res.ok) {
+        var msg = (j && j.error && (j.error.message || j.error)) || (j && j.message) || ('HTTP ' + res.status);
+        throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+      }
+      return j;
+    });
+  }
+  function callAskAI(question, offline) {
+    var provider = settings.aiProvider, key = loadAiKey(), modelName = (settings.aiModel || '').trim() || AI_MODELS[provider] || '';
+    if (!provider || provider === 'off' || !key) return Promise.resolve(null);
+    var summary = C.scheduleSummaryForAI(model, { anchors: settings.anchors, rules: settings.seat });
+    var system = 'You are a class scheduling assistant for an OSUIT Instrumentation & Automation department tool. Answer briefly in plain English. If you recommend placing or changing a class, also output one JSON object in a fenced json code block with type add_section, toggle_hybrid, or delete_section. For add_section include subject, number, title, first, last, days (MW, TR, MWF, or day letters), beginHHMM, endHHMM, building, room, and share (0 to 1). Never include CRNs or employee IDs. Prefer conflict-free 9/9/26 anchor times.';
+    var user = 'Question: ' + question + '\n\nSchedule summary (no CRNs or IDs):\n' + JSON.stringify(summary) + (offline && offline.answer ? '\n\nOffline engine suggestion: ' + offline.answer : '');
+    var req;
+    if (provider === 'gemini') {
+      req = fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent?key=' + encodeURIComponent(key), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: system + '\n\n' + user }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 1024 } })
+      }).then(checkAiHttp).then(function (j) {
+        var parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+        return parts.map(function (x) { return x.text || ''; }).join('');
+      });
+    } else if (provider === 'claude') {
+      req = fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+        body: JSON.stringify({ model: modelName, max_tokens: 1024, system: system, messages: [{ role: 'user', content: user }] })
+      }).then(checkAiHttp).then(function (j) { return (j.content || []).map(function (c) { return c.text || ''; }).join(''); });
+    } else {
+      var url = provider === 'grok' ? 'https://api.x.ai/v1/chat/completions' : 'https://api.openai.com/v1/chat/completions';
+      req = fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key },
+        body: JSON.stringify({ model: modelName, temperature: 0.2, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] })
+      }).then(checkAiHttp).then(function (j) { return (((j.choices || [])[0] || {}).message || {}).content || ''; });
+    }
+    return req.then(function (text) { return parseAiResponse(text, offline); });
+  }
+  function runAsk(question) {
+    question = String(question || '').trim();
+    if (!question) return;
+    appendAskMsg('user', esc(question));
+    var autoOn = !$('askAutoPlace') || $('askAutoPlace').checked;
+    var offline = C.askSchedule(model, question, { anchors: settings.anchors, rules: settings.seat, autoPlace: autoOn });
+    var finish = function (res) {
+      if (!res) res = offline;
+      if ((res.autoApply || (autoOn && res.action && res.intent === 'place')) && res.action && res.action.conflicts === 0) {
+        res.autoApply = true;
+        applyAskAction(res.action);
+      }
+      renderAskResult(res, autoOn);
+    };
+    var canAI = settings.aiProvider && settings.aiProvider !== 'off' && loadAiKey();
+    if (!canAI) return finish(offline);
+    var pending = appendAskMsg('bot', '<span class="muted">Asking your AI provider…</span>');
+    callAskAI(question, offline).then(function (ai) {
+      if (pending && pending.parentNode) pending.parentNode.removeChild(pending);
+      finish(ai || offline);
+    }).catch(function (err) {
+      if (pending && pending.parentNode) pending.parentNode.removeChild(pending);
+      offline = Object.assign({}, offline, { aiError: err && err.message ? err.message : String(err) });
+      finish(offline);
+    });
+  }
   function fmtAnchorsText(list) { return list.map(C.fmt12).join(', '); }
   function openSettings() {
     $('anchorText').value = fmtAnchorsText(settings.anchors); $('anchorLabel').value = settings.anchorLabel;
@@ -1976,6 +2235,9 @@
     previewAnchors(); $('setDuration').value = settings.defaultDuration; $('setBuilding').value = settings.defaultBuilding; $('setCampus').value = settings.defaultCampus || ''; $('setSnap').value = settings.snap;
     document.querySelectorAll('input[name=setTimeFmt]').forEach(function (r) { r.checked = r.value === settings.timeFormat; });
     $('setDateFmt').value = settings.dateFormat; $('setTheme').value = settings.theme;
+    if ($('setAiProvider')) $('setAiProvider').value = settings.aiProvider || 'off';
+    if ($('setAiModel')) $('setAiModel').value = settings.aiModel || AI_MODELS[settings.aiProvider] || '';
+    if ($('setAiKey')) $('setAiKey').value = loadAiKey();
     $('settingsDrawer').hidden = false; $('backdrop').hidden = false;
   }
   function previewAnchors() {
@@ -2015,8 +2277,20 @@
     document.querySelectorAll('input[name=setTimeFmt]').forEach(function (r) { r.onchange = function () { settings.timeFormat = r.value; saveSettings(); }; });
     $('setDateFmt').onchange = function (e) { settings.dateFormat = e.target.value; saveSettings(); };
     $('setTheme').onchange = function (e) { settings.theme = e.target.value; saveSettings(); applyTheme(); };
+    if ($('setAiProvider')) $('setAiProvider').onchange = function (e) {
+      settings.aiProvider = e.target.value || 'off';
+      if ($('setAiModel') && (!$('setAiModel').value || Object.keys(AI_MODELS).some(function (k) { return AI_MODELS[k] === $('setAiModel').value; }))) {
+        $('setAiModel').value = AI_MODELS[settings.aiProvider] || '';
+        settings.aiModel = $('setAiModel').value;
+      }
+      saveSettings(); refreshAskBadge();
+    };
+    if ($('setAiModel')) $('setAiModel').onchange = function (e) { settings.aiModel = e.target.value.trim(); saveSettings(); };
+    if ($('setAiKey')) $('setAiKey').onchange = function (e) { saveAiKey(e.target.value.trim()); refreshAskBadge(); };
     $('btnBackup').onclick = function () {
-      var blob = new Blob([JSON.stringify({ app: 'class-scheduler', version: 2, exportedAt: new Date().toISOString(), model: model, settings: settings, palette: palette }, null, 1)], { type: 'application/json' });
+      var safeSettings = Object.assign({}, settings);
+      delete safeSettings.apiKey; delete safeSettings.aiKey; delete safeSettings.aiApiKey;
+      var blob = new Blob([JSON.stringify({ app: 'class-scheduler', version: 2, exportedAt: new Date().toISOString(), model: model, settings: safeSettings, palette: palette }, null, 1)], { type: 'application/json' });
       var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'class-scheduler-backup-' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
     };
     $('btnRestore').onclick = function () { $('restoreInput').click(); };

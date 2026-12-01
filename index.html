@@ -6,7 +6,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=11">
+  <link rel="stylesheet" href="css/styles.css?v=12">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -30,6 +30,7 @@
     <button class="icon-btn" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
     <button class="icon-btn" id="btnRedo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
     <button class="badge-btn ok" id="conflictBadge" title="Room and instructor conflicts">✓ No conflicts</button>
+    <button class="btn primary" id="btnAsk" title="Ask Schedule (Ctrl+/)">✨ Ask Schedule</button>
     <button class="btn" id="btnHelp" title="Open the How-To Guide">❓ How-To Guide</button>
     <button class="btn" id="btnSettings">⚙ Settings</button>
     <button class="icon-btn" id="btnTheme" title="Toggle light / dark" aria-label="Toggle theme">☾</button>
@@ -135,6 +136,7 @@
             <button class="btn primary" id="welcomeImport">Choose a file…</button>
             <button class="btn" id="welcomePaste">Paste from Excel / Banner</button>
             <button class="btn" id="welcomeDemo">Try the demo</button>
+            <button class="btn" id="welcomeAsk">✨ Ask Schedule</button>
             <button class="btn" id="welcomeHelp">❓ How-To Guide</button>
           </div>
         </div>
@@ -152,11 +154,37 @@
 </div>
 
 <footer class="footer no-print">
-  🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is uploaded or sent anywhere. Work is auto-saved on this device only.
+  🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
 <!-- Settings drawer -->
 <div class="backdrop no-print" id="backdrop" hidden></div>
+<aside class="drawer ask-drawer no-print" id="askDrawer" hidden aria-label="Ask Schedule">
+  <div class="drawer-head">
+    <div>
+      <h2>✨ Ask Schedule</h2>
+      <div class="ask-mode"><span class="ask-badge offline" id="askBadge">Offline Smart Engine</span> <button type="button" class="btn-link" id="askOpenAiSettings">⚙ AI Settings</button></div>
+    </div>
+    <button class="icon-btn" id="askClose" title="Close (Esc)" aria-label="Close">✕</button>
+  </div>
+  <div class="ask-toolbar">
+    <label class="radio"><input type="checkbox" id="askAutoPlace" checked> Auto-place best match</label>
+  </div>
+  <div class="ask-chips" id="askChips">
+    <button type="button" class="chip" data-ask="Where can Fiber Optics fit for Amanda Cullum?">Where can Fiber Optics fit for Amanda Cullum?</button>
+    <button type="button" class="chip" data-ask="Add a Fiber Optics class for Amanda Cullum">Add a Fiber Optics class for Amanda Cullum</button>
+    <button type="button" class="chip" data-ask="Who has room under 15 hours?">Who has room under 15 hours?</button>
+    <button type="button" class="chip" data-ask="What rooms are open TR 9:15?">What rooms are open TR 9:15?</button>
+    <button type="button" class="chip" data-ask="Show conflicts">Show conflicts</button>
+  </div>
+  <div class="ask-log" id="askLog" role="log" aria-live="polite"></div>
+  <form class="ask-compose" id="askForm">
+    <label class="visually-hidden" for="askInput">Ask a schedule question</label>
+    <textarea id="askInput" rows="2" placeholder="Ask anything… e.g. Add a Fiber Optics class for Amanda Cullum"></textarea>
+    <button class="btn primary" id="askSend" type="submit">Ask</button>
+  </form>
+</aside>
+
 <aside class="drawer no-print" id="settingsDrawer" hidden aria-label="Settings">
   <div class="drawer-head"><h2>Settings</h2><button class="icon-btn" data-close="settingsDrawer" aria-label="Close">✕</button></div>
   <div class="drawer-body">
@@ -206,6 +234,20 @@
       <h3>Appearance</h3>
       <label class="field"><span>Theme</span>
         <select id="setTheme"><option value="auto">Match my device</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+    </section>
+    <section>
+      <h3>✨ AI Assistant (Optional)</h3>
+      <p class="muted small">Leave this off to stay 100% offline. When an API key is set, your question and a stripped summary of the current schedule (no CRNs or instructor IDs) are sent to your chosen provider. The key is saved only in this browser and is <b>never</b> included in JSON backups or uploaded to GitHub.</p>
+      <label class="field"><span>Provider</span>
+        <select id="setAiProvider">
+          <option value="off">Off (Offline Smart Engine only)</option>
+          <option value="gemini">Google Gemini (free tier available)</option>
+          <option value="openai">OpenAI</option>
+          <option value="claude">Anthropic Claude</option>
+          <option value="grok">xAI Grok</option>
+        </select></label>
+      <label class="field"><span>Model</span><input type="text" id="setAiModel" placeholder="Default depends on provider" autocomplete="off"></label>
+      <label class="field"><span>API key</span><input type="password" id="setAiKey" placeholder="Saved only in this browser" autocomplete="off"></label>
     </section>
     <section>
       <h3>Backup &amp; data</h3>
@@ -330,7 +372,8 @@
     <a href="#help-add">5. Add or delete</a>
     <a href="#help-check">6. Check your work</a>
     <a href="#help-print">7. View, print &amp; export</a>
-    <a href="#help-cheat">8. Cheat sheet</a>
+    <a href="#help-ask">8. Ask Schedule</a>
+    <a href="#help-cheat">9. Cheat sheet</a>
   </nav>
   <div class="help-body" id="helpBody">
 
@@ -419,8 +462,20 @@
       </ul>
     </section>
 
+    <section id="help-ask">
+      <h3>8. ✨ Ask Schedule</h3>
+      <p>Click <b>✨ Ask Schedule</b> (or press <kbd>Ctrl</kbd>+<kbd>/</kbd>) to open a chat drawer on the right. The calendar stays visible so you can watch a class land on the board.</p>
+      <ul>
+        <li><b>Offline Smart Engine</b> (green badge) works with no internet and no API key. It understands questions like “Where can Fiber Optics fit for Amanda Cullum?”, “Add a Fiber Optics class for Amanda”, “Who has room under 15 hours?”, “What rooms are open TR 9:15?”, and “Show conflicts.”</li>
+        <li><b>Auto-place best match</b> is on by default. If you use an action verb (<b>add</b>, <b>put</b>, <b>place</b>, <b>schedule</b>) — or leave the toggle on — the best conflict-free slot is put on the calendar automatically, the new card flashes, and you get <b>Undo</b> plus 1-click <b>Swap</b> chips for the runner-up times.</li>
+        <li>If you only ask “where will it fit” and turn Auto-place <i>off</i>, you get the top 5 open slots with a <b>Place it here</b> button on each one.</li>
+        <li><b>Optional Full AI:</b> In <b>⚙ Settings → AI Assistant</b> you can choose Gemini, OpenAI, Claude, or Grok and paste an API key. The key stays in this browser only and is never written into a JSON backup. If the AI call fails (CORS, bad key, or no network), the Offline Smart Engine answers instead and tells you why.</li>
+      </ul>
+      <div class="help-tip"><b>Tip:</b> Try the starter chips at the top of the drawer. Hybrid requests (for example “Add a 50% hybrid Fiber Optics class for Amanda”) automatically use a shorter in-person end time.</div>
+    </section>
+
     <section id="help-cheat">
-      <h3>8. Quick cheat sheet</h3>
+      <h3>9. Quick cheat sheet</h3>
       <table class="help-cheat">
         <thead><tr><th>I want to…</th><th>Click this</th></tr></thead>
         <tbody>
@@ -437,6 +492,7 @@
           <tr><td>See the whole week without the sidebar</td><td><b>⛶ Whole calendar</b> (Esc to exit)</td></tr>
           <tr><td>Send a finished schedule to the dean</td><td><b>🖨 Print / Send schedule</b> → Save as PDF</td></tr>
           <tr><td>Get a Banner spreadsheet back out</td><td><b>⬇ Export Banner .xlsx</b> or <b>Copy for Excel</b></td></tr>
+          <tr><td>Ask a plain-English schedule question</td><td><b>✨ Ask Schedule</b> (or <kbd>Ctrl</kbd>+<kbd>/</kbd>)</td></tr>
           <tr><td>Undo / redo a mistake</td><td><b>↶</b> / <b>↷</b> or <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td></tr>
           <tr><td>Save a backup or start over</td><td><b>⚙ Settings</b> → JSON backup / restore, or <b>Reset everything</b> (click twice to confirm)</td></tr>
         </tbody>
@@ -470,8 +526,8 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=11"></script>
-<script src="js/demo.js?v=11"></script>
-<script src="js/app.js?v=11"></script>
+<script src="js/core.js?v=12"></script>
+<script src="js/demo.js?v=12"></script>
+<script src="js/app.js?v=12"></script>
 </body>
 </html>

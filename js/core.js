@@ -1023,6 +1023,550 @@
   }
 
 
+  // ---------- Ask Schedule: offline plain-English scheduling assistant ----------
+  var DEFAULT_DEPT_INSTRUCTORS = [
+    { first: 'Amanda', last: 'Cullum' },
+    { first: 'Carlos', last: 'Ize' },
+    { first: 'Matthew', last: 'Williams' },
+    { first: 'Michael', last: 'Williams' },
+    { first: 'Darrel', last: 'Cunningham' }
+  ];
+  var COURSE_ALIASES = [
+    { re: /\bfiber\s*optics?\b|\bfibre\s*optics?\b/, key: 'ETDE 2183' },
+    { re: /\bplc applications\b/, key: 'ETDE 3143' },
+    { re: /\bintro(duction)? to plcs?\b|\bplcs?\b/, key: 'ETDE 2113' },
+    { re: /\bcapstone\b/, key: 'ETDE 4813' },
+    { re: /\bmotors?\b|\bmotors?\s*(and|&)?\s*controls?\b/, key: 'ETDE 1343' },
+    { re: /\bac\s*\/?\s*dc(?:\s*circuits?)?\s*ii\b/, key: 'ETDE 1293' },
+    { re: /\bac\s*\/?\s*dc(?:\s*circuits?)?\s*i\b|\bac\s*\/?\s*dc\b/, key: 'ETDE 1283' },
+    { re: /\binternship\b/, key: 'ETDE 4112' },
+    { re: /\bhydraulics?\b|\bpneumatics?\b/, key: 'ETDE 2253' },
+    { re: /\bdigital systems\b|\bmicrocontrollers?\b/, key: 'ETDE 1373' },
+    { re: /\belectronic devices\b/, key: 'ETDE 1363' },
+    { re: /\binstrumentation technology\b|\bintro(duction)? to instrumentation\b/, key: 'ETDE 1003' },
+    { re: /\bprocess measurement\b/, key: 'ETDE 4133' },
+    { re: /\bindustrial networks\b/, key: 'ETDE 3223' },
+    { re: /\bproject management\b/, key: 'ETDE 3213' },
+    { re: /\bheat transfer\b|\bfluid mechanics\b/, key: 'ETDE 3313' },
+    { re: /\bprogramming for instrumentation\b/, key: 'ETDE 3513' },
+    { re: /\belectrical power\b/, key: 'ETDE 2223' },
+    { re: /\belectronic control\b/, key: 'ETDE 2273' },
+    { re: /\bprocess management\b/, key: 'ETDE 4313' },
+    { re: /\binstrumentation\b/, key: 'ETDE 2133' }
+  ];
+  function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function askNorm(s) {
+    return String(s || '').toLowerCase().replace(/[’']/g, "'").replace(/&/g, ' and ').replace(/[^a-z0-9:%]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function instKeyOf(first, last) {
+    first = String(first || '').trim(); last = String(last || '').trim();
+    return (last || first) ? 'nm:' + (last + '|' + first).toLowerCase() : '';
+  }
+  function roomKeyOf(bld, room) {
+    bld = String(bld || '').trim(); room = String(room || '').trim();
+    if (!room || /^(online|tba|web|n\/?a)$/i.test(room)) return '';
+    return (bld + '|' + room).toUpperCase();
+  }
+  function knownInstructors(model, extras) {
+    var map = {};
+    function add(f, l) {
+      f = String(f || '').trim(); l = String(l || '').trim();
+      if (!f && !l) return;
+      var k = (l + '|' + f).toLowerCase();
+      if (!map[k]) map[k] = { key: k, first: f, last: l, instKey: instKeyOf(f, l), label: (f + ' ' + l).trim() };
+    }
+    DEFAULT_DEPT_INSTRUCTORS.forEach(function (p) { add(p.first, p.last); });
+    (extras || []).forEach(function (p) { add(p.first, p.last); });
+    (model && model.rows ? model.rows : []).forEach(function (row) {
+      add(get(model, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), get(model, row, 'PRIMARY_INSTRUCTOR_LAST_NAME'));
+    });
+    return Object.keys(map).map(function (k) { return map[k]; });
+  }
+  function matchInstructors(q, model, extras) {
+    var nq = askNorm(q), people = knownInstructors(model, extras), hits = [];
+    people.forEach(function (p) {
+      var full = askNorm(p.label), first = askNorm(p.first), last = askNorm(p.last), score = 0;
+      if (full && nq.indexOf(full) >= 0) score = 100;
+      else if (first && last && new RegExp('\\b' + escapeRe(first) + '\\b').test(nq) && new RegExp('\\b' + escapeRe(last) + '\\b').test(nq)) score = 90;
+      else if (first && first.length > 2 && new RegExp('\\b' + escapeRe(first) + '\\b').test(nq)) score = 70;
+      else if (last && last.length > 2 && new RegExp('\\b' + escapeRe(last) + '\\b').test(nq)) score = 50;
+      if (score) hits.push({ score: score, first: p.first, last: p.last, instKey: p.instKey, label: p.label, key: p.key });
+    });
+    hits.sort(function (a, b) { return b.score - a.score || a.label.localeCompare(b.label); });
+    if (!hits.length) return [];
+    return hits.filter(function (h) { return h.score === hits[0].score; });
+  }
+  function allCourses(model) {
+    var list = catalogList().slice(), seen = {};
+    list.forEach(function (c) { seen[c.key] = 1; });
+    (model && model.rows ? model.rows : []).forEach(function (row) {
+      var k = courseKey(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'));
+      if (!k || seen[k]) return;
+      seen[k] = 1;
+      var info = catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'), get(model, row, 'SCHEDULE_DESC'));
+      list.push({ key: k, subj: get(model, row, 'SUBJECT'), num: get(model, row, 'COURSE_NUMBER'), title: get(model, row, 'TITLE_SHORT_DESC') || info.title, cr: info.cr, lec: info.lec, lab: info.lab, kind: info.kind, split: splitTag(info) });
+    });
+    return list;
+  }
+  function matchCourses(q, model) {
+    var nq = askNorm(q), hits = [], i;
+    for (i = 0; i < COURSE_ALIASES.length; i++) {
+      if (COURSE_ALIASES[i].re.test(nq)) {
+        var parts = COURSE_ALIASES[i].key.split(' '), info = catalogInfo(parts[0], parts.slice(1).join(' '));
+        hits.push({ score: 100, key: COURSE_ALIASES[i].key, subj: parts[0], num: parts.slice(1).join(' '), title: info.title, info: info });
+        break;
+      }
+    }
+    var cm = nq.match(/\b([a-z]{2,5})\s*(\d{4})\b/);
+    if (cm) {
+      var key = courseKey(cm[1], cm[2]), info2 = catalogInfo(cm[1], cm[2]);
+      hits.push({ score: 110, key: key, subj: cm[1].toUpperCase(), num: cm[2], title: info2.title, info: info2 });
+    }
+    allCourses(model).forEach(function (c) {
+      var blob = askNorm(c.key + ' ' + (c.title || ''));
+      var score = 0;
+      if (nq.indexOf(askNorm(c.key)) >= 0) score = 95;
+      else if (c.title && nq.indexOf(askNorm(c.title)) >= 0) score = 90;
+      else {
+        var words = askNorm(c.title).split(' ').filter(function (w) { return w.length > 3; });
+        var hit = words.filter(function (w) { return nq.indexOf(w) >= 0; });
+        if (words.length && hit.length === words.length) score = 80;
+        else if (hit.length >= 2) score = 60;
+      }
+      if (score) hits.push({ score: score, key: c.key, subj: c.subj, num: c.num, title: c.title, info: catalogInfo(c.subj, c.num) });
+    });
+    hits.sort(function (a, b) { return b.score - a.score; });
+    var seen = {}, out = [];
+    hits.forEach(function (h) { if (!seen[h.key]) { seen[h.key] = 1; out.push(h); } });
+    return out;
+  }
+  function parseAsk(question) {
+    var raw = String(question || ''), q = askNorm(raw);
+    var action = /\b(add|put|place|insert|create|assign)\b/.test(q) || /\bschedule (a|an|the|this|it)\b/.test(q) || /\b(drop in|drop a)\b/.test(q);
+    var change = /\b(make|move|remove|delete|switch|toggle|change|convert|turn)\b/.test(q);
+    var findFit = /\b(where|fit|fits|will it fit|can it fit|available|open|when can|slot|suggest)\b/.test(q);
+    var hybrid = /\b(hybrid|blended)\b/.test(q);
+    var fullTime = /\b(full\s*time|in\s*person|face\s*to\s*face|traditional)\b/.test(q);
+    var online = /\bonline\b/.test(q) && !hybrid;
+    var pct = null, pm = q.match(/\b(\d{1,3})\s*%/);
+    if (pm) pct = Math.max(0, Math.min(100, +pm[1]));
+    var share = 1;
+    if (online) share = 0;
+    else if (hybrid) share = (pct != null ? pct : 50) / 100;
+    else if (fullTime) share = 1;
+    else if (pct != null && pct < 100) share = pct / 100;
+    var pattern = null, timeOfDay = null, start = null;
+    if (/\bmwf\b/.test(q)) pattern = 'MWF';
+    else if (/\btr\b/.test(q) || /tues?days?\s*(and)?\s*thurs?days?/.test(q)) pattern = 'TR';
+    else if (/\bmw\b/.test(q) || /mondays?\s*(and)?\s*wednesdays?/.test(q)) pattern = 'MW';
+    else if (/\bfridays?\b|\b\bfri\b/.test(q)) pattern = 'F';
+    else if (/\bthurs?days?\b|\bthu\b|\bthur\b/.test(q)) pattern = 'R';
+    else if (/\bwednesdays?\b|\bwed\b/.test(q)) pattern = 'W';
+    else if (/\btues?days?\b|\btue\b/.test(q)) pattern = 'T';
+    else if (/\bmondays?\b|\bmon\b/.test(q)) pattern = 'M';
+    if (/\bevening\b|\bnight\b|\bafter\s*5/.test(q)) timeOfDay = 'evening';
+    else if (/\bmorning\b/.test(q)) timeOfDay = 'morning';
+    else if (/\bafternoon\b/.test(q)) timeOfDay = 'afternoon';
+    var tm = raw.match(/\b(\d{1,2}):(\d{2})\s*([ap]m?)?\b/i) || raw.match(/\b(\d{1,2})\s*([ap]m)\b/i);
+    if (tm) {
+      if (tm[3] || (tm[2] && /[ap]/i.test(tm[2]))) {
+        var h = +tm[1], mi = /^\d{2}$/.test(tm[2]) ? +tm[2] : 0, ap = (tm[3] || tm[2] || '').charAt(0).toLowerCase();
+        if (ap === 'p' && h < 12) h += 12; if (ap === 'a' && h === 12) h = 0;
+        start = h * 60 + mi;
+      } else start = parseTime(tm[0]);
+    }
+    var bld = '', room = '';
+    var roomRe = /\b(?:(?:in|room)\s+)?([A-Za-z]{2,8})\s*[- ]?\s*(\d+[A-Za-z]?)\b/g, rm;
+    while ((rm = roomRe.exec(raw))) {
+      if (/^\s*:/.test(raw.slice(rm.index + rm[0].length))) continue; // "TR 9:15" is a time, not a room
+      var maybeBld = rm[1].toUpperCase();
+      if (/^(MW|TR|MWF|MTWR|MTWF|MON|TUE|WED|THU|FRI|SAT|SUN|AM|PM|FOR)$/.test(maybeBld)) continue;
+      bld = maybeBld; room = rm[2].toUpperCase();
+    }
+    var intent = 'unknown';
+    if (/\bconflicts?\b/.test(q) && !action) intent = 'conflicts';
+    else if (/\bseat\s*time\b|\bshort on minutes\b/.test(q)) intent = 'seat';
+    else if (/\b(summary|overview|how many sections)\b/.test(q)) intent = 'summary';
+    else if ((/\bhow many hours\b|\bhours does\b|\bteaching load\b|\bwho is over\b|\bwho has room\b|\bunder \d+\s*hours\b|\boverloaded\b|\bover 15\b/.test(q)) && !findFit) intent = 'load';
+    else if (/\b(show|list|what('s| is))\b/.test(q) && /\bschedule\b/.test(q) && !/\bfiber|plc|class for\b/.test(q)) intent = 'schedule';
+    else if (/\brooms? (are )?open\b|\bwhen is\b.*\bfree\b|\bfree in\b|\bopen(?:\s+at)?\b/.test(q) && !/\bwho has room\b/.test(q)) intent = 'rooms';
+    else if ((hybrid || fullTime || online) && change && !action && !/\badd\b/.test(q) && !/\bclass for\b/.test(q)) intent = 'hybrid';
+    else if (/\bmove\b/.test(q) && !action) intent = 'move';
+    else if (/\b(remove|delete)\b/.test(q) && !/\badd\b/.test(q)) intent = 'delete';
+    else if (action || findFit || /\bneed a\b|\bneed an\b|\bclass for\b/.test(q)) intent = 'place';
+    var autoApply = !!(action && intent === 'place') || intent === 'hybrid' || intent === 'move' || intent === 'delete';
+    return {
+      raw: raw, q: q, intent: intent, autoApply: autoApply, action: action, findFit: findFit, change: change,
+      hybrid: hybrid, fullTime: fullTime, online: online, share: share, pct: pct,
+      pattern: pattern, timeOfDay: timeOfDay, start: start, building: bld, room: room
+    };
+  }
+  function slotConflicts(model, cand) {
+    var inst = 0, room = 0;
+    (model && model.rows ? model.rows : []).forEach(function (other) {
+      if (cand.exceptId != null && other.id === cand.exceptId) return;
+      var m = meetingOf(model, other);
+      if (!m.scheduled || !overlaps(cand, m)) return;
+      if (cand.instKey && cand.instKey === m.instKey) inst++;
+      if (cand.roomKey && cand.roomKey === m.roomKey) room++;
+    });
+    return { inst: inst, room: room, n: inst + room };
+  }
+  function knownRooms(model) {
+    var map = {}, out = [];
+    (model && model.rows ? model.rows : []).forEach(function (row) {
+      var bld = String(get(model, row, 'BUILDING') || '').trim(), room = String(get(model, row, 'ROOM') || '').trim();
+      var k = roomKeyOf(bld, room);
+      if (!k || map[k]) return;
+      map[k] = 1; out.push({ bld: bld, room: room, key: k });
+    });
+    return out;
+  }
+  function preferredRoomsFor(model, courseKeyStr) {
+    var counts = {};
+    (model && model.rows ? model.rows : []).forEach(function (row) {
+      var k = courseKey(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'));
+      var bld = String(get(model, row, 'BUILDING') || '').trim(), room = String(get(model, row, 'ROOM') || '').trim();
+      var rk = roomKeyOf(bld, room); if (!rk) return;
+      var w = (k === courseKeyStr) ? 5 : (/^ETDE\b/i.test(k) ? 1 : 0);
+      if (w) counts[rk] = (counts[rk] || 0) + w;
+    });
+    if (!counts['REYN|210']) counts['REYN|210'] = 1;
+    return counts;
+  }
+  function loadOf(model, first, last, rules) {
+    var k = (String(last || '').trim() + '|' + String(first || '').trim()).toLowerCase();
+    var tot = instructorTotals(model, { rules: rules });
+    return tot[k] ? tot[k].hours : 0;
+  }
+  function findPlacements(model, req) {
+    req = req || {};
+    var anchors = (req.anchors && req.anchors.length) ? req.anchors.slice() : parseAnchorList(DEFAULT_ANCHORS_TEXT);
+    var rules = Object.assign({}, SEAT_DEFAULTS, req.rules || {});
+    var info = req.info || catalogInfo(req.subj, req.num);
+    var sd, ed, src = (model && model.rows || []).find(function (r) { return parseDate(get(model, r, 'START_DATE')) && parseDate(get(model, r, 'END_DATE')); });
+    if (src) { sd = get(model, src, 'START_DATE'); ed = get(model, src, 'END_DATE'); }
+    var weeks = termWeeks(sd, ed, rules.weeks);
+    var share = req.share != null ? req.share : 1;
+    var instKey = instKeyOf(req.first, req.last);
+    var pats = req.pattern ? [req.pattern] : (req.timeOfDay === 'evening' ? ['M', 'T', 'W', 'R'] : ['MW', 'TR', 'MWF']);
+    var starts = anchors.slice();
+    if (req.timeOfDay === 'evening') {
+      [17 * 60, 18 * 60, 18 * 60 + 30, 19 * 60].forEach(function (t) { if (starts.indexOf(t) < 0) starts.push(t); });
+      starts = starts.filter(function (a) { return a >= EVENING_START; });
+    } else if (req.timeOfDay === 'morning') starts = starts.filter(function (a) { return a < 12 * 60; });
+    else if (req.timeOfDay === 'afternoon') starts = starts.filter(function (a) { return a >= 12 * 60 && a < EVENING_START; });
+    else if (!req.pattern || 'MWTRF'.indexOf(req.pattern) >= 0) starts = starts.filter(function (a) { return a < EVENING_START; });
+    if (req.start != null) starts = [req.start];
+    starts.sort(function (a, b) { return a - b; });
+    var pref = preferredRoomsFor(model, req.key || courseKey(req.subj, req.num));
+    var rooms = [];
+    if (req.building || req.room) rooms = [{ bld: req.building || '', room: req.room || '', key: roomKeyOf(req.building, req.room) }];
+    else {
+      var used = knownRooms(model), seen = {};
+      Object.keys(pref).sort(function (a, b) { return pref[b] - pref[a]; }).forEach(function (k) {
+        var parts = k.split('|'); rooms.push({ bld: parts[0], room: parts[1] || '', key: k }); seen[k] = 1;
+      });
+      used.forEach(function (r) { if (!seen[r.key]) { rooms.push(r); seen[r.key] = 1; } });
+      if (!rooms.length) rooms.push({ bld: 'REYN', room: '210', key: 'REYN|210' });
+    }
+    var addLoad = loadHours(info, 100, rules);
+    var loadBefore = loadOf(model, req.first, req.last, rules);
+    var loadAfter = Math.round((loadBefore + addLoad) * 100) / 100;
+    var out = [];
+    pats.forEach(function (pat) {
+      var days = daysOf(pat), nd = days.length;
+      var calc = calcSeatEnd(0, nd, info, { weeks: weeks, share: share, rules: rules, sd: sd, ed: ed });
+      if (calc.exempt || !calc.duration) return;
+      starts.forEach(function (st) {
+        var en = clampMin(st + calc.duration);
+        if (en <= st) return;
+        rooms.forEach(function (rm) {
+          var cand = { days: days, b: st, e: en, instKey: instKey, roomKey: rm.key, sd: parseDate(sd), ed: parseDate(ed) };
+          var cf = slotConflicts(model, cand);
+          var score = 0;
+          if (cf.n) score -= 1000 * cf.n;
+          score += (pref[rm.key] || 0) * 12;
+          if (pat === 'MW' || pat === 'TR') score += 20; else if (pat === 'MWF') score += 10;
+          if (st >= EVENING_START && req.timeOfDay !== 'evening') score -= 40;
+          if (st === 9 * 60 + 15 || st === 9 * 60 + 25 || st === 10 * 60) score += 6;
+          if (loadAfter > rules.overload) score -= 30; else if (loadAfter > rules.target) score -= 10; else score += 5;
+          score -= st / 120;
+          out.push({
+            days: pat, start: st, end: en, duration: calc.duration, weekly: calc.weekly,
+            building: rm.bld, room: rm.room, roomKey: rm.key,
+            first: req.first || '', last: req.last || '', instructor: ((req.first || '') + ' ' + (req.last || '')).trim(),
+            share: share, conflicts: cf.n, instConflicts: cf.inst, roomConflicts: cf.room,
+            loadBefore: loadBefore, loadAfter: loadAfter, addLoad: addLoad, score: score,
+            action: {
+              type: 'add_section',
+              subject: req.subj, number: req.num, title: (info && info.title) || '',
+              first: req.first || '', last: req.last || '',
+              days: pat, begin: st, end: en, beginHHMM: toHHMM(st), endHHMM: toHHMM(en),
+              building: rm.bld, room: rm.room, share: share,
+              method: methodFromShare(Math.round(share * 100)),
+              conflicts: cf.n, loadBefore: loadBefore, loadAfter: loadAfter
+            }
+          });
+        });
+      });
+    });
+    out.sort(function (a, b) { return b.score - a.score || a.start - b.start; });
+    var uniq = [], seenS = {};
+    out.forEach(function (o) {
+      var k = o.days + '|' + o.start + '|' + o.roomKey;
+      if (seenS[k]) return; seenS[k] = 1; uniq.push(o);
+    });
+    return uniq;
+  }
+  function formatSlot(o) {
+    return o.days + ' ' + fmt12(o.start) + '–' + fmt12(o.end) + (o.building || o.room ? ' in ' + (o.building ? o.building + ' ' : '') + (o.room || '') : '');
+  }
+  function findExistingSections(model, courseKeyStr, inst) {
+    var out = [];
+    (model && model.rows ? model.rows : []).forEach(function (row) {
+      var k = courseKey(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'));
+      if (courseKeyStr && k !== courseKeyStr) return;
+      if (inst) {
+        var f = String(get(model, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME') || '').trim();
+        var l = String(get(model, row, 'PRIMARY_INSTRUCTOR_LAST_NAME') || '').trim();
+        if (instKeyOf(f, l) !== inst.instKey && (askNorm(f + ' ' + l) !== askNorm(inst.label))) return;
+      }
+      out.push(row);
+    });
+    return out;
+  }
+  function answerLoad(model, parsed, insts, rules) {
+    var tot = instructorTotals(model, { rules: rules }), target = (rules && rules.target) || 15, overload = (rules && rules.overload) || 18;
+    var people = insts && insts.length === 1 ? insts : knownInstructors(model);
+    if (/\bover\b|\boverload/.test(parsed.q)) {
+      var over = people.map(function (p) { var e = tot[p.key]; return { label: p.label, hours: e ? e.hours : 0 }; }).filter(function (p) { return p.hours > target; });
+      over.sort(function (a, b) { return b.hours - a.hours; });
+      if (!over.length) return { answer: 'Nobody is over ' + target + ' teaching hours.', facts: { over: [] } };
+      return { answer: over.map(function (p) { return p.label + ' has ' + p.hours + ' hours' + (p.hours > overload ? ' (overload)' : ' (over the ' + target + '-hour target)'); }).join('. ') + '.', facts: { over: over } };
+    }
+    if (/\bunder\b|\bhas room\b|\broom for\b|\banother class\b/.test(parsed.q)) {
+      var under = people.map(function (p) { var e = tot[p.key]; return { label: p.label, hours: e ? e.hours : 0, room: target - (e ? e.hours : 0) }; }).filter(function (p) { return p.hours < target; });
+      under.sort(function (a, b) { return a.hours - b.hours; });
+      if (!under.length) return { answer: 'Everyone is already at or above the ' + target + '-hour target.', facts: { under: [] } };
+      return { answer: under.map(function (p) { return p.label + ' has ' + p.hours + ' hours (' + (Math.round(p.room * 10) / 10) + ' under the ' + target + '-hour target)'; }).join('. ') + '.', facts: { under: under } };
+    }
+    if (insts && insts.length === 1) {
+      var e = tot[insts[0].key], h = e ? e.hours : 0, n = e ? e.sections : 0;
+      var br = e ? formatLoadBreakdown(e, rules) : 'no sections assigned';
+      return { answer: insts[0].label + ' has ' + h + ' teaching hours' + (n ? ' across ' + n + ' section' + (n === 1 ? '' : 's') : '') + ' (target ' + target + '). ' + br + '.', facts: { hours: h, sections: n } };
+    }
+    var lines = people.map(function (p) { var e = tot[p.key]; return p.label + ': ' + (e ? e.hours : 0) + 'h'; });
+    return { answer: 'Teaching hours (target ' + target + '): ' + lines.join('; ') + '.', facts: { lines: lines } };
+  }
+  function answerRooms(model, parsed, anchors) {
+    var start = parsed.start != null ? parsed.start : null;
+    var pat = parsed.pattern || 'TR';
+    var days = daysOf(pat);
+    var rooms = knownRooms(model);
+    if (!rooms.length) rooms = [{ bld: 'REYN', room: '210', key: 'REYN|210' }];
+    if (parsed.building || parsed.room) {
+      var want = roomKeyOf(parsed.building, parsed.room);
+      var rm = rooms.filter(function (r) { return r.key === want; });
+      if (!rm.length) rm = [{ bld: parsed.building, room: parsed.room, key: want }];
+      var list = (anchors && anchors.length ? anchors : parseAnchorList(DEFAULT_ANCHORS_TEXT)).filter(function (a) { return a < EVENING_START; });
+      var free = [];
+      list.forEach(function (st) {
+        var en = st + 90;
+        var cf = slotConflicts(model, { days: days, b: st, e: en, roomKey: want });
+        if (!cf.room) free.push(pat + ' ' + fmt12(st));
+      });
+      var label = (parsed.building ? parsed.building + ' ' : '') + (parsed.room || '');
+      return { answer: free.length ? label + ' is free on ' + pat + ' at: ' + free.join(', ') + '.' : label + ' has no open ' + pat + ' daytime anchors (using a 90-minute window).', facts: { free: free, room: label } };
+    }
+    if (start == null) return { answer: 'Tell me a time, for example “What rooms are open TR 9:15?”', facts: {} };
+    var open = [];
+    rooms.forEach(function (r) {
+      var cf = slotConflicts(model, { days: days, b: start, e: start + 90, roomKey: r.key });
+      if (!cf.room) open.push((r.bld ? r.bld + ' ' : '') + r.room);
+    });
+    return { answer: open.length ? 'Rooms open ' + pat + ' ' + fmt12(start) + ' (90-minute window): ' + open.join(', ') + '.' : 'No known rooms are free at ' + pat + ' ' + fmt12(start) + '.', facts: { open: open, start: start, days: pat } };
+  }
+  function answerSchedule(model, inst) {
+    var rows = (model && model.rows ? model.rows : []).filter(function (row) {
+      var f = String(get(model, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME') || '').trim();
+      var l = String(get(model, row, 'PRIMARY_INSTRUCTOR_LAST_NAME') || '').trim();
+      return instKeyOf(f, l) === inst.instKey;
+    });
+    if (!rows.length) return { answer: inst.label + ' has no classes on this schedule yet.', facts: { rows: 0 } };
+    var bits = rows.map(function (row) {
+      var m = meetingOf(model, row);
+      return courseName(model, row) + (m.scheduled ? ' ' + daysOf(m.days.join && m.days.join('') ? m.days.join('') : '') : '');
+    });
+    // fix bits
+    bits = rows.map(function (row) {
+      var m = meetingOf(model, row), pat = m.days.join('');
+      return courseName(model, row) + ' — ' + (m.scheduled ? pat + ' ' + fmt12(m.b) + '–' + fmt12(m.e) : 'not scheduled') + ((m.bld || m.room) ? ' in ' + (m.bld + ' ' + m.room).trim() : '');
+    });
+    return { answer: inst.label + '’s classes: ' + bits.join('; ') + '.', facts: { count: rows.length } };
+  }
+
+  /**
+   * Offline Smart Schedule Assistant.
+   * opts: { anchors, rules, instructors, autoPlace }
+   * Returns { intent, autoApply, answer, options, action, facts, engine: 'offline' }.
+   */
+  function askSchedule(model, question, opts) {
+    opts = opts || {};
+    var rules = Object.assign({}, SEAT_DEFAULTS, opts.rules || {});
+    var parsed = parseAsk(question);
+    if (opts.autoPlace) parsed.autoApply = true;
+    var insts = matchInstructors(question, model, opts.instructors);
+    var courses = matchCourses(question, model);
+    var course = courses[0] || null;
+    var inst = insts.length === 1 ? insts[0] : null;
+    var result = { intent: parsed.intent, autoApply: false, answer: '', options: [], action: null, facts: {}, engine: 'offline', parsed: { intent: parsed.intent, share: parsed.share, pattern: parsed.pattern, start: parsed.start } };
+
+    if (parsed.intent === 'conflicts') {
+      var cfs = model ? findConflicts(model) : [];
+      result.answer = cfs.length ? ('There ' + (cfs.length === 1 ? 'is 1 conflict' : 'are ' + cfs.length + ' conflicts') + ': ' + cfs.map(function (c) {
+        var a = (model.rows || []).find(function (r) { return r.id === c.a; });
+        var b = (model.rows || []).find(function (r) { return r.id === c.b; });
+        return (c.type === 'room' ? 'Room' : 'Instructor') + ' (' + c.label + ') — ' + (a ? courseName(model, a) : '?') + ' and ' + (b ? courseName(model, b) : '?') + ' on ' + (c.days || []).join('');
+      }).join('; ') + '.') : 'No room or instructor conflicts.';
+      result.facts = { count: cfs.length };
+      return result;
+    }
+    if (parsed.intent === 'seat') {
+      var issues = [];
+      (model && model.rows ? model.rows : []).forEach(function (row) {
+        var m = meetingOf(model, row); if (!m.scheduled) return;
+        var info = catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'), get(model, row, 'SCHEDULE_DESC'));
+        var weeks = termWeeks(m.sd, m.ed, rules.weeks);
+        var share = f2fShare(get(model, row, 'INSTRUCTION_METHOD_DESC'), (model.ext && model.ext.f2f) ? model.ext.f2f[row.id] : null, rules);
+        var req = seatTime(info, { rules: rules, weeks: weeks, share: share, days: m.days.length });
+        var weekly = m.days.length * (m.e - m.b);
+        var chk = seatCheck(weekly, req);
+        if (chk.status === 'short' || chk.status === 'bad') issues.push(courseName(model, row) + ' is short ' + chk.short + ' min/wk');
+      });
+      result.answer = issues.length ? issues.join('. ') + '.' : 'No seat-time shortages on scheduled classes.';
+      result.facts = { issues: issues };
+      return result;
+    }
+    if (parsed.intent === 'summary') {
+      var st = model ? stats(model) : { total: 0, scheduled: 0, conflicts: [] };
+      var cc = model ? courseCounts(model) : { totalCourses: 0, totalSections: 0 };
+      result.answer = (st.total || 0) + ' sections (' + (st.scheduled || 0) + ' scheduled) across ' + (cc.totalCourses || 0) + ' courses. ' +
+        ((st.conflicts && st.conflicts.length) ? st.conflicts.length + ' conflict(s).' : 'No conflicts.');
+      result.facts = st;
+      return result;
+    }
+    if (parsed.intent === 'load') {
+      if (insts.length > 1 && /\bhours does\b|\bhow many hours\b/.test(parsed.q)) {
+        result.answer = 'Which instructor did you mean: ' + insts.map(function (p) { return p.label; }).join(' or ') + '?';
+        return result;
+      }
+      var ld = answerLoad(model, parsed, insts.length ? insts : knownInstructors(model), rules);
+      result.answer = ld.answer; result.facts = ld.facts;
+      return result;
+    }
+    if (parsed.intent === 'schedule') {
+      if (!inst) { result.answer = insts.length > 1 ? ('Which instructor: ' + insts.map(function (p) { return p.label; }).join(' or ') + '?') : 'Tell me whose schedule to show, for example “Show Amanda’s schedule.”'; return result; }
+      var sch = answerSchedule(model, inst);
+      result.answer = sch.answer; result.facts = sch.facts;
+      return result;
+    }
+    if (parsed.intent === 'rooms') {
+      var rm = answerRooms(model, parsed, opts.anchors);
+      result.answer = rm.answer; result.facts = rm.facts;
+      return result;
+    }
+    if (parsed.intent === 'hybrid' || parsed.intent === 'move' || parsed.intent === 'delete') {
+      if (!course && !inst) { result.answer = 'Tell me which class (and instructor, if you can) to change.'; return result; }
+      var rows = findExistingSections(model, course ? course.key : '', inst);
+      if (!rows.length) { result.answer = 'I could not find a matching section on the schedule to change.'; return result; }
+      var row = rows[0], m = meetingOf(model, row);
+      if (parsed.intent === 'delete') {
+        result.autoApply = true;
+        result.action = { type: 'delete_section', rowId: row.id, label: courseName(model, row) };
+        result.answer = 'I can remove ' + courseName(model, row) + (inst ? ' for ' + inst.label : '') + '.';
+        return result;
+      }
+      if (parsed.intent === 'hybrid') {
+        result.autoApply = true;
+        result.action = { type: 'toggle_hybrid', rowId: row.id, share: parsed.share, method: methodFromShare(Math.round(parsed.share * 100)), label: courseName(model, row) };
+        result.answer = 'I can switch ' + courseName(model, row) + ' to ' + (parsed.share >= 1 ? 'Full-Time (100% in-person)' : parsed.share <= 0 ? 'Online' : ('Hybrid ' + Math.round(parsed.share * 100) + '%')) + ' and recalculate the end time.';
+        return result;
+      }
+      result.answer = 'Say where to move ' + courseName(model, row) + ', for example “Move Amanda’s Fiber Optics class to TR 9:15.”';
+      return result;
+    }
+
+    // place / find
+    if (!course) {
+      result.intent = 'place';
+      result.answer = 'Which course? Try “Fiber Optics”, “ETDE 2183”, “PLC”, or another catalog name.';
+      return result;
+    }
+    if (insts.length > 1) {
+      result.intent = 'place';
+      result.answer = 'Which instructor did you mean: ' + insts.map(function (p) { return p.label; }).join(' or ') + '?';
+      return result;
+    }
+    var placements = findPlacements(model, {
+      key: course.key, subj: course.subj, num: course.num, info: course.info,
+      first: inst ? inst.first : '', last: inst ? inst.last : '',
+      pattern: parsed.pattern, timeOfDay: parsed.timeOfDay, start: parsed.start,
+      building: parsed.building, room: parsed.room, share: parsed.share,
+      anchors: opts.anchors, rules: rules
+    });
+    var open = placements.filter(function (p) { return p.conflicts === 0; });
+    var top = (open.length ? open : placements).slice(0, 8);
+    result.intent = 'place';
+    result.options = top;
+    result.facts = { course: course.key, title: course.title, instructor: inst ? inst.label : '', share: parsed.share, open: open.length, loadBefore: top[0] ? top[0].loadBefore : 0, loadAfter: top[0] ? top[0].loadAfter : 0 };
+    if (!top.length) {
+      result.answer = 'I could not find a time for ' + course.key + (course.title ? ' (' + course.title + ')' : '') + (inst ? ' with ' + inst.label : '') + ' that fits the requested constraints.';
+      return result;
+    }
+    var best = top[0];
+    var loadNote = inst ? (', ' + inst.label + ' now at ' + best.loadBefore + ' hrs' + (best.addLoad ? ', would be ' + best.loadAfter + ' hrs' : '')) : '';
+    if (best.loadAfter > rules.overload) loadNote += ' — that would exceed the ' + rules.overload + '-hour overload mark';
+    else if (best.loadAfter > rules.target) loadNote += ' — that would go over the ' + rules.target + '-hour target';
+    if (best.conflicts) {
+      result.autoApply = false;
+      result.answer = 'Every candidate slot has a conflict. The closest option is ' + formatSlot(best) + ' (' + best.conflicts + ' conflict' + (best.conflicts === 1 ? '' : 's') + loadNote + ').';
+      return result;
+    }
+    result.action = best.action;
+    result.autoApply = !!parsed.autoApply;
+    if (parsed.autoApply) {
+      result.answer = 'Placed ' + course.key + (course.title ? ' ' + course.title : '') + (inst ? ' for ' + inst.label : '') + ' on ' + formatSlot(best) + ' (0 conflicts' + loadNote + ').';
+    } else {
+      var alts = top.slice(0, 5).map(function (o, i) { return (i + 1) + '. ' + formatSlot(o) + (o.share < 1 ? ' · Hybrid ' + Math.round(o.share * 100) + '%' : ''); });
+      result.answer = 'Best fit for ' + course.key + (course.title ? ' (' + course.title + ')' : '') + (inst ? ' with ' + inst.label : '') + ' is ' + formatSlot(best) + ' (0 conflicts' + loadNote + '). Other open slots: ' + alts.join('; ') + '.';
+    }
+    return result;
+  }
+  function scheduleSummaryForAI(model, opts) {
+    opts = opts || {};
+    var rules = Object.assign({}, SEAT_DEFAULTS, opts.rules || {});
+    var sections = (model && model.rows ? model.rows : []).map(function (row) {
+      var m = meetingOf(model, row);
+      return {
+        course: courseName(model, row),
+        title: String(get(model, row, 'TITLE_SHORT_DESC') || ''),
+        days: m.days.join(''),
+        start: m.b != null ? fmt12(m.b) : '',
+        end: m.e != null ? fmt12(m.e) : '',
+        room: ((m.bld || '') + ' ' + (m.room || '')).trim(),
+        instructor: m.instName || '',
+        method: String(get(model, row, 'INSTRUCTION_METHOD_DESC') || ''),
+        scheduled: !!m.scheduled
+      };
+    });
+    var tot = instructorTotals(model, { rules: rules });
+    var loads = Object.keys(tot).map(function (k) { return { name: (tot[k].first + ' ' + tot[k].last).trim(), hours: tot[k].hours, sections: tot[k].sections }; });
+    var catalog = catalogList().map(function (c) { return { code: c.key, title: c.title, split: c.split }; });
+    return { sections: sections, loads: loads, catalog: catalog, anchors: (opts.anchors || parseAnchorList(DEFAULT_ANCHORS_TEXT)).map(fmt12), targetHours: rules.target, overloadHours: rules.overload };
+  }
+
+
   var Core = {
     HEADERS: HEADERS, DAYS: DAYS, DAY_NAMES: DAY_NAMES, DEFAULT_ANCHORS_TEXT: DEFAULT_ANCHORS_TEXT, DURATION_PRESETS: DURATION_PRESETS,
     norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, clampMin: clampMin, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
@@ -1037,7 +1581,8 @@
     seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown, courseCounts: courseCounts, formatCourseCountTip: formatCourseCountTip,
     daysOf: daysOf, applyDays: applyDays, isInternshipRow: isInternshipRow, placementConflicts: placementConflicts,
     slotOccupancy: slotOccupancy, pickPattern: pickPattern, placeableBlank: placeableBlank, placeableTimed: placeableTimed,
-    durationFor: durationFor, autoPlace: autoPlace
+    durationFor: durationFor, autoPlace: autoPlace,
+    DEFAULT_DEPT_INSTRUCTORS: DEFAULT_DEPT_INSTRUCTORS, parseAsk: parseAsk, matchInstructors: matchInstructors, matchCourses: matchCourses, findPlacements: findPlacements, askSchedule: askSchedule, scheduleSummaryForAI: scheduleSummaryForAI, formatSlot: formatSlot
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof window !== 'undefined' ? window : globalThis);

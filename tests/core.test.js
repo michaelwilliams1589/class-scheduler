@@ -592,4 +592,105 @@ t('end times clamp to 23:59 so they never overflow past 2400', () => {
 });
 
 
+function schedWithBusySlots() {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (fields) => {
+    const r = C.addRow(m, Object.assign({
+      COLLEGE: 'EC', CAMPUS_DESC: 'OSUIT-Okmulgee', SCHEDULE_DESC: 'Combined lecture and lab',
+      INSTRUCTION_METHOD_DESC: 'Traditional', PERCENTAGE_OF_RESPONSIBILITY: 100,
+      START_DATE: '2027-08-16', END_DATE: '2027-12-03'
+    }, fields)).row;
+    return r;
+  };
+  // Amanda Cullum already teaches Intro to PLCs MW 7:30–9:45 in REYN 210
+  const plc = C.calcSeatEnd(7 * 60 + 30, 2, C.catalogInfo('ETDE', '2113'), { weeks: 16, share: 1 });
+  add({
+    SUBJECT: 'ETDE', COURSE_NUMBER: '2113', TITLE_SHORT_DESC: 'Introduction to PLCs',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum',
+    BUILDING: 'REYN', ROOM: '210', BEGIN_TIME: '0730', END_TIME: C.toHHMM(plc.end),
+    M: 'M', W: 'W'
+  });
+  // Matthew occupies REYN 210 on TR 1:00 PM, so Fiber at TR 9:15 in REYN 210 stays free.
+  const ac = C.calcSeatEnd(13 * 60, 2, C.catalogInfo('ETDE', '1293'), { weeks: 16, share: 1 });
+  add({
+    SUBJECT: 'ETDE', COURSE_NUMBER: '1293', TITLE_SHORT_DESC: 'AC/DC Circuits II',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Matthew', PRIMARY_INSTRUCTOR_LAST_NAME: 'Williams',
+    BUILDING: 'REYN', ROOM: '210', BEGIN_TIME: '1300', END_TIME: C.toHHMM(ac.end),
+    T: 'T', R: 'R'
+  });
+  return m;
+}
+
+t('askSchedule: where Fiber Optics fits for Amanda Cullum finds conflict-free slots with calculated end times', () => {
+  const m = schedWithBusySlots();
+  const res = C.askSchedule(m, 'I need a fiber optic class for amanda cullum, where in her schedule will it fit');
+  assert.strictEqual(res.intent, 'place');
+  assert.strictEqual(res.autoApply, false);
+  assert.ok(res.options.length, 'should list open slots');
+  const open = res.options.filter(o => o.conflicts === 0);
+  assert.ok(open.length, 'should have at least one zero-conflict option');
+  const info = C.catalogInfo('ETDE', '2183');
+  const tr = open.find(o => o.days === 'TR' && o.start === 9 * 60 + 15);
+  assert.ok(tr, 'TR 9:15 should be open for Amanda in REYN 210');
+  const expectEnd = C.calcSeatEnd(9 * 60 + 15, 2, info, { weeks: 16, share: 1 });
+  assert.strictEqual(tr.end, expectEnd.end);
+  assert.strictEqual(tr.building, 'REYN');
+  assert.strictEqual(tr.room, '210');
+  assert.ok(/fiber|2183/i.test(res.answer));
+  assert.ok(/Amanda/i.test(res.answer));
+  // MW 7:30 REYN 210 is taken by Amanda herself — must not be a zero-conflict pick
+  const clash = res.options.find(o => o.days === 'MW' && o.start === 7 * 60 + 30 && o.room === '210' && o.conflicts === 0);
+  assert.ok(!clash, 'must not offer Amanda a slot she is already teaching');
+});
+
+t('askSchedule: "Add a fiber optic class for amanda cullum" returns autoApply placement with zero conflicts', () => {
+  const m = schedWithBusySlots();
+  const res = C.askSchedule(m, 'Add a fiber optic class for amanda cullum');
+  assert.strictEqual(res.intent, 'place');
+  assert.strictEqual(res.autoApply, true);
+  assert.ok(res.action);
+  assert.strictEqual(res.action.type, 'add_section');
+  assert.strictEqual(res.action.subject, 'ETDE');
+  assert.strictEqual(res.action.number, '2183');
+  assert.strictEqual(res.action.first, 'Amanda');
+  assert.strictEqual(res.action.last, 'Cullum');
+  assert.strictEqual(res.action.conflicts, 0);
+  assert.ok(res.action.end > res.action.begin);
+  assert.ok(['MW', 'TR', 'MWF'].includes(res.action.days));
+});
+
+t('askSchedule: hybrid Fiber Optics for Amanda has a shorter duration than full-time', () => {
+  const m = schedWithBusySlots();
+  const full = C.askSchedule(m, 'Add a fiber optic class for amanda cullum');
+  const hyb = C.askSchedule(m, 'Add a hybrid fiber optic class for amanda cullum');
+  assert.strictEqual(hyb.autoApply, true);
+  assert.ok(hyb.action);
+  assert.strictEqual(hyb.action.share, 0.5);
+  assert.strictEqual(hyb.action.method, 'Blended');
+  assert.ok(hyb.action.end - hyb.action.begin < full.action.end - full.action.begin, 'hybrid session should be shorter');
+  const info = C.catalogInfo('ETDE', '2183');
+  const expect = C.calcSeatEnd(hyb.action.begin, hyb.action.days.length, info, { weeks: 16, share: 0.5 });
+  assert.strictEqual(hyb.action.end, expect.end);
+});
+
+t('askSchedule: instructor hours and room availability queries', () => {
+  const m = schedWithBusySlots();
+  const hours = C.askSchedule(m, 'How many hours does Amanda Cullum have?');
+  assert.strictEqual(hours.intent, 'load');
+  assert.strictEqual(hours.facts.hours, 3);
+  assert.ok(/Amanda/i.test(hours.answer));
+  const under = C.askSchedule(m, 'Who has room under 15 hours?');
+  assert.strictEqual(under.intent, 'load');
+  assert.ok(under.facts.under.some(p => /Amanda/i.test(p.label)));
+  const rooms = C.askSchedule(m, 'What rooms are open TR 9:15?');
+  assert.strictEqual(rooms.intent, 'rooms');
+  assert.ok(rooms.facts.open.some(r => /REYN\s*210/i.test(r)), 'REYN 210 should be open TR 9:15');
+  const busy = C.askSchedule(m, 'What rooms are open MW 7:30?');
+  assert.ok(!busy.facts.open.some(r => /REYN\s*210/i.test(r)), 'REYN 210 is busy MW 7:30');
+  const cfs = C.askSchedule(m, 'Show conflicts');
+  assert.strictEqual(cfs.intent, 'conflicts');
+  assert.strictEqual(cfs.facts.count, 0);
+});
+
+
 console.log(n + ' tests passed');
