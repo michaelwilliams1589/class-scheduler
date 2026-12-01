@@ -424,8 +424,8 @@
       html += '<div class="gcol" data-day="' + d + '">' + items.map(function (it) {
         var m = it.m, r = it.r, top = (m.b - rg.lo) * px, hgt = Math.max(18, (m.e - m.b) * px - 1);
         var w = 100 / it.lanes, left = it.lane * w;
-        var cf = conflictIdx[r.id], dim = ui.selected && ui.selected !== r.id && false;
-        var cls = 'blk dz' + (r.id === ui.selected ? ' selected' : '') + (cf ? ' conflict' : '') + (isOffAnchor(m) ? ' offanchor' : '') + (dim ? ' dim' : '') + (ui.flashId === r.id ? ' flash' : '');
+        var cf = conflictIdx[r.id];
+        var cls = 'blk dz' + (r.id === ui.selected ? ' selected' : '') + (cf ? ' conflict' : '') + (isOffAnchor(m) ? ' offanchor' : '') + (ui.flashId === r.id ? ' flash' : '');
         var big = hgt >= 44;
         return '<div class="' + cls + '" draggable="true" data-id="' + r.id + '" data-day="' + d + '" style="--h:' + hueOf(r, m) + ';top:' + top + 'px;height:' + hgt + 'px;left:calc(' + left + '% + 1px);width:calc(' + w + '% - 2px)" title="' + esc(cname(r) + ' · ' + g(r, 'TITLE_SHORT_DESC') + '\n' + dayStr(m) + ' ' + timeRange(m) + '\n' + (m.bld + ' ' + m.room).trim() + '\n' + m.instName + (isOffAnchor(m) ? '\n(starts off an anchor time)' : '')) + '">' +
           '<span class="grip" aria-hidden="true">⋮⋮</span>' + (cf ? '<span class="warn-ico">⚠</span>' : '') + '<b>' + esc(cname(r)) + '</b> ' + (big ? '<span class="bt">' + esc(g(r, 'TITLE_SHORT_DESC')) + '</span>' : '') +
@@ -465,14 +465,17 @@
     if (ui.gInst) f.push('Instructor: ' + ($('gInstructor').selectedOptions[0] || {}).text);
     if (ui.gCampus) f.push('Campus: ' + ui.gCampus);
     if (ui.gCourse) f.push('Course: ' + ui.gCourse);
-    var st = C.stats(model), ap = C.get(model, model.rows[0], 'ACADEMIC_PERIOD');
+    var rows = (model && model.rows) ? model.rows.slice() : [];
+    var st = model && model.rows ? C.stats(model) : { total: 0, scheduled: 0, conflicts: [] };
+    var ap = (rows[0]) ? C.get(model, rows[0], 'ACADEMIC_PERIOD') : '';
     $('printHead').innerHTML = '<h1>Class Schedule' + (ap ? ' — Term ' + esc(ap) : '') + '</h1><p>' + st.scheduled + ' of ' + st.total + ' sections scheduled' + (f.length ? ' · ' + esc(f.join(' · ')) : ' · All rooms and instructors') + ' · Printed ' + new Date().toLocaleDateString() + '</p>';
-    var rows = model.rows.slice().sort(function (a, b) { return cname(a).localeCompare(cname(b), undefined, { numeric: true }); });
+    rows.sort(function (a, b) { return cname(a).localeCompare(cname(b), undefined, { numeric: true }); });
     $('printTable').innerHTML = '<h2>All sections</h2>' + tableHTML(rows);
   }
 
   // ---------- print / send-off package ----------
   function termText() {
+    if (!model || !model.rows || !model.rows.length) return '';
     var r0 = model.rows[0]; if (!r0) return '';
     var d = String(C.get(model, r0, 'SUB_ACADEMIC_PERIOD_DESC') || '').trim(), ap = String(C.get(model, r0, 'ACADEMIC_PERIOD') || '').trim();
     return settings.prTerm || (ap ? 'Term ' + ap : '') + (d && !/full/i.test(d) ? ' · ' + d : '');
@@ -759,8 +762,8 @@
 
   function setDays(row, days) { C.DAYS.forEach(function (d) { setv(row, d, days.indexOf(d) >= 0 ? d : ''); }); }
   function setTimes(row, b, e) {
-    setv(row, 'BEGIN_TIME', b == null ? '' : C.toHHMM(b));
-    setv(row, 'END_TIME', e == null ? '' : C.toHHMM(e));
+    setv(row, 'BEGIN_TIME', b == null ? '' : C.toHHMM(C.clampMin(b)));
+    setv(row, 'END_TIME', e == null ? '' : C.toHHMM(C.clampMin(e)));
   }
   function ensureDefaults(row) {
     if (C.isBlank(g(row, 'MEETING_TYPE'))) setv(row, 'MEETING_TYPE', 'CLAS');
@@ -1325,7 +1328,7 @@
   function tryApplyArmed(e) {
     if (!ui.armed) return false;
     var ds = { kind: ui.armed.kind, key: ui.armed.key }, el = e.target, x;
-    if (ds.kind !== 'course' && (x = el.closest('.card, .blk, .sec'))) { ui.armed = null; renderArm(); assignTo(+x.dataset.id, ds); return true; }
+    if (ds.kind !== 'course' && (x = el.closest('.card, .blk, .sec'))) { ui.armed = null; renderTrays(); renderArm(); assignTo(+x.dataset.id, ds); return true; }
     var t = null;
     if ((x = el.closest('.cell'))) t = { type: 'cell', el: x, day: x.dataset.day, slot: x.dataset.slot };
     else if ((x = el.closest('.gcol'))) t = { type: 'col', el: x, day: x.dataset.day };
@@ -1726,7 +1729,7 @@
       var min = t.value ? C.parseHM(t.value) : null;
       return mutate(function () {
         var m = mt(row);
-        if (t.dataset.time === 'begin') { if (min == null) setTimes(row, null, null); else { var d = durationOf(m) || settings.defaultDuration; setTimes(row, min, min + d); ensureDefaults(row); } }
+        if (t.dataset.time === 'begin') { if (min == null) setTimes(row, null, null); else { var d = durationOf(m) || settings.defaultDuration; setTimes(row, min, Math.min(min + d, 24 * 60 - 1)); ensureDefaults(row); } }
         else { if (min != null && m.b != null && min > m.b) setv(row, 'END_TIME', C.toHHMM(min)); else if (min != null && m.b == null) toast('Pick a start time first.', { err: true }); else toast('End time must be after the start time.', { err: true }); }
       }, { editor: !pointerPending() });
     }
@@ -1869,7 +1872,7 @@
   function openPaste() {
     lastPasteSource = '';
     $('pasteText').value = '';
-    document.querySelector('input[name=pasteMode][value="' + (model && model.rows.length ? 'replace' : 'replace') + '"]').checked = true;
+    document.querySelector('input[name=pasteMode][value="replace"]').checked = true;
     pastePreview();
     $('pasteDialog').showModal();
     setTimeout(function () { $('pasteText').focus(); }, 0);
@@ -2058,7 +2061,12 @@
     armDangerBtn($('btnResetAll'), 'Click again to reset everything', function () {
       Object.keys(localStorage).forEach(function (k) { if (k.indexOf('class_scheduler_') === 0) localStorage.removeItem(k); });
       undoStack = []; redoStack = []; model = null; ui.selected = null; ui.armed = null;
-      ui.filterRoom = ''; ui.filterInst = ''; ui.filterCampus = ''; ui.filterSubject = ''; ui.search = '';
+      ui.gRoom = ui.gInst = ui.gCampus = ui.hInst = ui.gCourse = ui.campus = ui.subject = ui.q = '';
+      ui.status = 'unscheduled'; ui.wholeCal = false; ui.hideEmpty = false;
+      if ($('search')) $('search').value = '';
+      if ($('catalogSearch')) $('catalogSearch').value = '';
+      if ($('fCampus')) $('fCampus').value = '';
+      if ($('fSubject')) $('fSubject').value = '';
       settings = loadSettings(); palette = loadPalette();
       applyTheme(); ui.view = settings.view || 'board';
       closeDrawers(); refresh({ editor: true }); toast('Everything reset.');

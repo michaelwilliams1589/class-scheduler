@@ -119,7 +119,7 @@ tests/core.test.js  Dependency-free tests for js/core.js (node tests/core.test.j
 .nojekyll         Tells GitHub Pages to serve files as-is
 ```
 
-SheetJS 0.20.3 is loaded from `https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js` (needed only for Excel import and export; JSON backup and everything else work without it).
+SheetJS 0.20.3 is shipped as `js/xlsx.full.min.js` so Excel import/export works offline (in the zip and on GitHub Pages). If that local file is missing, the page falls back automatically to cdn.sheetjs.com, then jsDelivr, then cdnjs. JSON backup and everything else work without it.
 
 ## Run locally
 

@@ -73,7 +73,16 @@
     return h > 23 || mi > 59 ? null : h * 60 + mi;
   }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
-  function toHHMM(min) { return pad2(Math.floor(min / 60)) + pad2(min % 60); }
+  /** Clamp a clock time in minutes to 00:00–23:59 so END_TIME never writes past 2400. */
+  function clampMin(min) {
+    if (min == null || min === '' || !isFinite(+min)) return min;
+    return Math.max(0, Math.min(24 * 60 - 1, Math.round(+min)));
+  }
+  function toHHMM(min) {
+    if (min == null || !isFinite(+min)) return '';
+    min = clampMin(min);
+    return pad2(Math.floor(min / 60)) + pad2(min % 60);
+  }
   function toColon(min) { return pad2(Math.floor(min / 60)) + ':' + pad2(min % 60); }
   function fmt12(min) {
     if (min == null) return '';
@@ -626,15 +635,16 @@
     else if (/lec.*lab|lab.*lec|combined|theory\/lab/.test(sd) || (!sd && c && c.tl)) kind = 'lecture+lab';
     else if (/^lab/.test(sd)) kind = 'lab';
     else kind = 'lecture';
+    // Apply credit-hour overrides (e.g. Banner hours for 0000 variable-credit courses) BEFORE the lecture/lab split.
+    if (ov && ov.cr != null && ov.cr !== '') cr = +ov.cr;
     var lec = 0, lab = 0;
-    if (cr != null) {
+    if (cr != null && isFinite(cr)) {
       if (kind === 'lecture') lec = cr;
       else if (kind === 'lab') lab = cr;
       else if (kind === 'lecture+lab') { lab = cr >= 2 ? 1 : 0; lec = cr - lab; }
     }
     var src = c ? 'catalog' : (digit != null ? 'course number' : 'unknown');
     if (ov) {
-      if (ov.cr != null && ov.cr !== '') cr = +ov.cr;
       if (ov.lec != null && ov.lec !== '') lec = +ov.lec;
       if (ov.lab != null && ov.lab !== '') lab = +ov.lab;
       if (ov.lec != null || ov.lab != null || ov.cr != null) src = 'override';
@@ -684,7 +694,7 @@
   function endForSeat(start, ndays, weekly) {
     if (start == null || !ndays || !weekly) return null;
     var per = Math.ceil(weekly / ndays / 5) * 5;
-    return Math.min(start + per, 24 * 60 - 1);
+    return clampMin(start + per);
   }
   /** Teaching load for a section: credits × (% responsibility / 100); lab credits weighted by rules.labLoad.
    *  Internships count as rules.internshipLoadHours (default 0), not the student credit hours (9 or 12). */
@@ -1015,7 +1025,7 @@
 
   var Core = {
     HEADERS: HEADERS, DAYS: DAYS, DAY_NAMES: DAY_NAMES, DEFAULT_ANCHORS_TEXT: DEFAULT_ANCHORS_TEXT, DURATION_PRESETS: DURATION_PRESETS,
-    norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
+    norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, clampMin: clampMin, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
     parseAnchorList: parseAnchorList, parseDate: parseDate, formatDateOut: formatDateOut, fmtDateShort: fmtDateShort,
     modelFromAOA: modelFromAOA, normalizeRow: normalizeRow, get: get, set: set, meetingOf: meetingOf, courseName: courseName,
     findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,

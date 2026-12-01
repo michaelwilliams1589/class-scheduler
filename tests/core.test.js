@@ -558,4 +558,38 @@ t('calcSeatEnd: MWF is shorter per session than TR; hybrid 50% cuts in-person mi
 });
 
 
+t('variable-credit (0000) override is applied before lecture/lab split so seat time is not 0', () => {
+  const none = C.catalogInfo('ETDE', '0000', 'Combined lecture and lab');
+  assert.strictEqual(none.variable, true);
+  assert.strictEqual(none.cr, 0);
+  assert.strictEqual(none.lec, 0);
+  assert.strictEqual(none.lab, 0);
+  const i = C.catalogInfo('ETDE', '0000', 'Combined lecture and lab', { cr: 3 });
+  assert.strictEqual(i.cr, 3);
+  assert.strictEqual(i.lec, 2);
+  assert.strictEqual(i.lab, 1);
+  assert.strictEqual(i.source, 'override');
+  const q = C.seatTime(i, { weeks: 16, days: 2 });
+  assert.strictEqual(q.weekly, 250);
+  assert.ok(q.weekly > 0);
+  const lec = C.catalogInfo('DEMO', '0000', 'Lecture', { cr: 4 });
+  assert.deepStrictEqual([lec.cr, lec.lec, lec.lab], [4, 4, 0]);
+  const q2 = C.seatTime(lec, { weeks: 16, days: 2 });
+  assert.strictEqual(q2.weekly, 200);
+});
+
+t('end times clamp to 23:59 so they never overflow past 2400', () => {
+  assert.strictEqual(C.clampMin(25 * 60), 23 * 60 + 59);
+  assert.strictEqual(C.clampMin(-10), 0);
+  assert.strictEqual(C.clampMin(22 * 60), 22 * 60);
+  // 22:00 start + 180 min would be 25:00 — clamp to 23:59
+  assert.strictEqual(C.endForSeat(22 * 60, 1, 180), 23 * 60 + 59);
+  assert.strictEqual(C.toHHMM(25 * 60), '2359');
+  assert.strictEqual(C.toHHMM(22 * 60 + 180), '2359');
+  assert.strictEqual(C.parseTime(C.toHHMM(22 * 60 + 180)), 23 * 60 + 59);
+  assert.strictEqual(C.parseTime('2400'), null); // unclamped 2400 would fail parseTime and unschedule
+  assert.strictEqual(C.parseTime('2359'), 23 * 60 + 59);
+});
+
+
 console.log(n + ' tests passed');

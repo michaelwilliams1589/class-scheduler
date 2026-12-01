@@ -6,7 +6,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=10">
+  <link rel="stylesheet" href="css/styles.css?v=11">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -454,9 +454,24 @@
 <input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden>
 <input type="file" id="restoreInput" accept=".json,application/json" hidden>
 
-<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script src="js/core.js?v=10"></script>
-<script src="js/demo.js?v=10"></script>
-<script src="js/app.js?v=10"></script>
+<script src="js/xlsx.full.min.js"></script>
+<script>
+(function loadSheetJS(srcs, i) {
+  if (typeof XLSX !== 'undefined') return;
+  if (i >= srcs.length) { try { console.warn('SheetJS failed to load; Excel import/export will be unavailable.'); } catch (e) {} return; }
+  var s = document.createElement('script');
+  s.src = srcs[i];
+  s.onload = function () { if (typeof XLSX === 'undefined') loadSheetJS(srcs, i + 1); };
+  s.onerror = function () { loadSheetJS(srcs, i + 1); };
+  document.head.appendChild(s);
+})([
+  'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
+  'https://cdn.jsdelivr.net/npm/xlsx@0.20.3/dist/xlsx.full.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
+], 0);
+</script>
+<script src="js/core.js?v=11"></script>
+<script src="js/demo.js?v=11"></script>
+<script src="js/app.js?v=11"></script>
 </body>
 </html>
