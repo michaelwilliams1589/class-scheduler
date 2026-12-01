@@ -1700,19 +1700,37 @@
       };
       rd.readAsText(f);
     };
-    $('btnClearSchedule').onclick = function () {
-      if (!model || !confirm('Clear days, times, building and room from every section?')) return;
+    function armDangerBtn(btn, armedText, action) {
+      if (!btn) return;
+      var orig = btn.textContent, timer = null;
+      btn.onclick = function () {
+        if (btn.dataset.armed === '1') {
+          clearTimeout(timer); btn.dataset.armed = ''; btn.textContent = orig;
+          action(); return;
+        }
+        btn.dataset.armed = '1'; btn.textContent = armedText;
+        clearTimeout(timer);
+        timer = setTimeout(function () { btn.dataset.armed = ''; btn.textContent = orig; }, 5000);
+      };
+    }
+    armDangerBtn($('btnClearSchedule'), 'Click again to clear times & rooms', function () {
+      if (!model) { toast('No schedule loaded.'); return; }
       mutate(function () { model.rows.forEach(function (r) { setDays(r, []); setTimes(r, null, null); setv(r, 'BUILDING', ''); setv(r, 'ROOM', ''); }); }, { editor: true });
       closeDrawers(); toast('All scheduling cleared.', { undo: true });
-    };
-    $('btnClearData').onclick = function () {
-      if (!model || !confirm('Remove the loaded schedule from this browser? Export a backup first if you need it.')) return;
-      undoStack = []; redoStack = []; model = null; ui.selected = null; saveModel(); closeDrawers(); refresh({ editor: true });
-    };
-    $('btnResetAll').onclick = function () {
-      if (!confirm('Reset everything (schedule data AND settings) on this device?')) return;
-      localStorage.removeItem(STORE_KEY); localStorage.removeItem(SET_KEY); localStorage.removeItem(PAL_KEY); location.reload();
-    };
+    });
+    armDangerBtn($('btnClearData'), 'Click again to remove all classes', function () {
+      undoStack = []; redoStack = []; model = null; ui.selected = null; ui.armed = null;
+      localStorage.removeItem(STORE_KEY);
+      closeDrawers(); refresh({ editor: true }); toast('All classes removed.');
+    });
+    armDangerBtn($('btnResetAll'), 'Click again to reset everything', function () {
+      Object.keys(localStorage).forEach(function (k) { if (k.indexOf('class_scheduler_') === 0) localStorage.removeItem(k); });
+      undoStack = []; redoStack = []; model = null; ui.selected = null; ui.armed = null;
+      ui.filterRoom = ''; ui.filterInst = ''; ui.filterCampus = ''; ui.filterSubject = ''; ui.search = '';
+      settings = loadSettings(); palette = loadPalette();
+      applyTheme(); ui.view = settings.view || 'board';
+      closeDrawers(); refresh({ editor: true }); toast('Everything reset.');
+    });
     $('exportForm').addEventListener('submit', function (e) { if (e.submitter && e.submitter.value === 'go') doExport(); });
     $('exCopy').onclick = function (e) { e.preventDefault(); copyForExcel(); };
     $('pasteText').addEventListener('input', pastePreview);
