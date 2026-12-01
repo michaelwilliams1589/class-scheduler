@@ -43,6 +43,12 @@ The left side is a three-part **drag palette**; the main area is a board of anch
 - **Seat time** = (lecture credits × 50 min + lab credits × 150 min) per week × 16 standard weeks = term minutes, spread over the section's real term weeks (from its start/end dates) and multiplied by the face-to-face share (Online = 0, Blended = 50% by default, or a per-section %). Every class card, the table, the Issues tab and the editor show "✓ Seat time met: 250/250 min/wk" or "⚠ Short 25 min/wk". **Auto-fill end** sets the end time from the start time and days per week; with "Auto-set end time" on (default), dropping a class on a slot does it automatically. All constants are editable in Settings; the header **⏱ Seat time** button is a standalone calculator.
 - **🖨 Print / Send schedule** prints a "Complete Course Schedule" package (header with term, department, date and section count; instructor workload table; full schedule table with CRN, course, title, days, times, room, instructor, hours, seat time, campus, max enrollment, restrictions; optional weekly grid). Choose *Save as PDF* to send it off.
 
+## Banner Class Search paste and snap to anchors
+
+- **Paste from Excel / Banner:** The paste box auto-detects text copied from Banner Class Search (as well as a Banner Excel/TSV table). It fills in course, CRN, credit hours, instructor, building/room, start/end times, dates, campus and max enrollment. Days come through as `SMTWTFS` with no highlight, so days are left blank — click **MW**, **TR**, **M**, **T**, **W**, **R** or **F** on a tray card that already has times, and it pops onto the board at that exact time.
+- **ETDE 4112** is 12 credit hours (internship); **ETDE 2809** is 9.
+- **Snap to 9/9/26 anchors:** Pasted summer times often don't match the current anchors. Daytime classes (before 5:00 PM) that start off an anchor get a one-click **→ 7:30 AM** (nearest anchor) button on the tray, the card and the editor. It moves the start and shifts the end by the same amount so the length stays the same. Evening classes (5:00 PM or later) are never auto-snapped. Use **Snap daytime to anchors** in the toolbar (with Undo), or check *Snap daytime start times to nearest 9/9/26 anchor* in the paste dialog.
+
 ## Features
 
 - **Import** `.xlsx`, `.xls` or `.csv` (drag and drop anywhere, or the Import button). All 34 columns are kept in their original order; only the scheduling columns are edited.

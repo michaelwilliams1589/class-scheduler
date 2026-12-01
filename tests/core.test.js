@@ -179,7 +179,7 @@ t('catalog lookup: credits, lecture/lab split, internships, overrides', () => {
   assert.strictEqual(i.cr, 3); assert.strictEqual(i.kind, 'lecture+lab'); assert.strictEqual(i.lec, 2); assert.strictEqual(i.lab, 1); assert.strictEqual(i.source, 'catalog');
   i = C.catalogInfo('ETDE', '3223', 'Lecture'); assert.deepStrictEqual([i.cr, i.lec, i.lab, i.kind], [3, 3, 0, 'lecture']);
   i = C.catalogInfo('ETDE', '1343', 'Combined lecture and lab'); assert.deepStrictEqual([i.lec, i.lab], [2, 1]);
-  i = C.catalogInfo('ETDE', '4112', 'Internship'); assert.strictEqual(i.kind, 'internship'); assert.strictEqual(i.cr, 2);
+  i = C.catalogInfo('ETDE', '4112', 'Internship'); assert.strictEqual(i.kind, 'internship'); assert.strictEqual(i.cr, 12);
   i = C.catalogInfo('DEMO', '1004', 'Lecture'); assert.strictEqual(i.cr, 4); assert.strictEqual(i.source, 'course number');
   i = C.catalogInfo('ETDE', '2113', '', { lec: 1, lab: 2 }); assert.deepStrictEqual([i.cr, i.lec, i.lab, i.source], [3, 1, 2, 'override']);
   assert.strictEqual(C.catalogInfo('X', 'abc', '').cr, null);
@@ -232,9 +232,94 @@ t('instructor load hours: % responsibility, lab weight, totals, status', () => {
   add('4', '4112', 'Internship', 'Sam', 'Sample', 100);
   const tot = C.instructorTotals(m);
   assert.strictEqual(tot['example|pat'].hours, 4.5); assert.strictEqual(tot['example|pat'].sections, 2);
-  assert.strictEqual(tot['sample|sam'].hours, 3.5);
+  assert.strictEqual(tot['sample|sam'].hours, 13.5);
   assert.strictEqual(C.loadStatus(12), 'under'); assert.strictEqual(C.loadStatus(15), 'at'); assert.strictEqual(C.loadStatus(16.5), 'over'); assert.strictEqual(C.loadStatus(21), 'overload');
   assert.strictEqual(C.plainHours(tl, C.seatTime(tl, { weeks: 16 })), '3 cr · 2 lec + 1 lab · needs 250 min/wk (~4.2 hrs/wk)');
+});
+
+t('ETDE 4112 is 12 credit hours (internship, confirmed in Banner)', () => {
+  const i = C.catalogInfo('ETDE', '4112', 'Internship');
+  assert.strictEqual(i.cr, 12); assert.strictEqual(i.kind, 'internship');
+  assert.ok(C.seatTime(i, { weeks: 16 }).exempt);
+  const i9 = C.catalogInfo('ETDE', '2809', 'Internship');
+  assert.strictEqual(i9.cr, 9);
+});
+t('Banner Class Search parser (synthetic DEMO data)', () => {
+  const text = [
+    'Class search results',
+    'Title\tSubject\tCourse Number\tCRN\tHours\tInstructor\tPart of Term\tMeeting Dates Times and Location\tCampus\tEnrollment/Waitlist\tSchedule Type\tAttribute\tLinked Sections\t',
+    'Show/hide columns',
+    'Intro to Widgets\tDEMO\t2113\t90001\t3\tExample, Pat (Primary)',
+    '1\t',
+    'SMTWTFS 08:00 AM - 10:15 AM Type: Combined Lecture/Lab Building: School of Engineering Tech Room: 11A Start Date: 05/04/2026 End Date: 08/13/2026',
+    'OSUIT-Okmulgee\t3 of 10 seats remain.',
+    'Combined lecture and lab\t\t\t',
+    'Motors &amp; Controls\tDEMO\t1343\t90002\t3\tSample, Sam (Primary)',
+    '1\t',
+    'SMTWTFS 06:00 PM - 09:00 PM Type: Lecture Building: Don W Reynolds Technology Cntr Room: 210 Start Date: 05/04/2026 End Date: 08/13/2026',
+    'OSUIT-Okmulgee\t',
+    'FULL: 0 of 12 seats remain.',
+    'Lecture\tEngineering',
+    '',
+    'Internship Practicum\tDEMO\t4112\t90003\t12\tExample, Pat (Primary)',
+    '1\t',
+    'SMTWTFS Type: Other Building: Off Campus Room: None Start Date: 05/04/2026 End Date: 08/13/2026',
+    'OSUIT-Tulsa\t9 of 21 seats remain.',
+    'Internship\tEngineering'
+  ].join('\n');
+  assert.ok(C.looksLikeBannerSearch(text));
+  const p = C.parsePaste(text);
+  assert.strictEqual(p.source, 'banner-search');
+  assert.strictEqual(p.rows, 3);
+  assert.ok(p.smtwtfs);
+  assert.ok(/pick MW\/TR days/.test(p.message));
+  const row = (crn) => p.model.rows.find(r => String(C.get(p.model, r, 'COURSE_REFERENCE_NUMBER')) === crn);
+  const a = row('90001'), m = C.meetingOf(p.model, a);
+  assert.strictEqual(C.courseName(p.model, a), 'DEMO 2113');
+  assert.strictEqual(C.get(p.model, a, 'TITLE_SHORT_DESC'), 'Intro to Widgets');
+  assert.strictEqual(m.instName, 'Pat Example');
+  assert.strictEqual(m.bld, 'SET'); assert.strictEqual(m.room, '11A');
+  assert.strictEqual(m.b, 8 * 60); assert.strictEqual(m.e, 10 * 60 + 15);
+  assert.deepStrictEqual(m.days, []);
+  assert.strictEqual(C.get(p.model, a, 'CAMPUS_DESC'), 'OSUIT-Okmulgee');
+  assert.strictEqual(C.get(p.model, a, 'MAXIMUM_ENROLLMENT'), 10);
+  assert.strictEqual(C.get(p.model, a, 'SCHEDULE_DESC'), 'Combined lecture and lab');
+  assert.strictEqual(C.get(p.model, a, 'START_DATE'), '2026-05-04');
+  assert.strictEqual(C.get(p.model, a, 'END_DATE'), '2026-08-13');
+  assert.strictEqual(C.get(p.model, a, 'ACADEMIC_PERIOD'), '202640');
+  const b = row('90002'), mb = C.meetingOf(p.model, b);
+  assert.strictEqual(C.get(p.model, b, 'TITLE_SHORT_DESC'), 'Motors & Controls');
+  assert.strictEqual(mb.instName, 'Sam Sample');
+  assert.strictEqual(mb.bld, 'REYN'); assert.strictEqual(mb.room, '210');
+  assert.strictEqual(mb.b, 18 * 60); assert.strictEqual(mb.e, 21 * 60);
+  assert.strictEqual(C.get(p.model, b, 'MAXIMUM_ENROLLMENT'), 12);
+  const c = row('90003'), mc = C.meetingOf(p.model, c);
+  assert.strictEqual(C.get(p.model, c, 'MAXIMUM_ENROLLMENT'), 21);
+  assert.strictEqual(mc.bld, 'Off Campus'); assert.strictEqual(mc.room, 'TBA');
+  assert.strictEqual(mc.b, null); assert.strictEqual(C.get(p.model, c, 'CAMPUS_DESC'), 'OSUIT-Tulsa');
+  assert.strictEqual(C.get(p.model, c, 'MEETING_TYPE'), 'INT');
+  assert.strictEqual(p.credits['DEMO 4112'], 12);
+  assert.strictEqual(p.credits['DEMO 2113'], 3);
+});
+t('snap daytime starts to nearest anchor, leave evening classes alone', () => {
+  const anchors = C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT);
+  // 8:00 AM (480) is 30 min from 7:30 and 45 from 8:45 → 7:30; 135 min length stays 135
+  const d = C.snapTimes(8 * 60, 8 * 60 + 135, anchors);
+  assert.strictEqual(d.b, 7 * 60 + 30);
+  assert.strictEqual(d.e, 9 * 60 + 45);
+  assert.strictEqual(d.e - d.b, 135);
+  // 9:30 AM → 9:25 (5 min earlier), 85 min length preserved
+  const e = C.snapTimes(9 * 60 + 30, 9 * 60 + 30 + 85, anchors);
+  assert.strictEqual(e.b, 9 * 60 + 25);
+  assert.strictEqual(e.e, 9 * 60 + 25 + 85);
+  assert.ok(C.needsAnchorSnap(8 * 60, anchors));
+  assert.ok(!C.needsAnchorSnap(7 * 60 + 30, anchors));
+  assert.ok(!C.needsAnchorSnap(18 * 60, anchors)); // 6:00 PM evening — do not snap
+  assert.ok(!C.needsAnchorSnap(17 * 60, anchors)); // 5:00 PM cutoff
+  // A 6:00–9:00 PM class must be left untouched by a bulk-style filter
+  const eve = { b: 18 * 60, e: 21 * 60 };
+  if (C.needsAnchorSnap(eve.b, anchors)) { const s = C.snapTimes(eve.b, eve.e, anchors); eve.b = s.b; eve.e = s.e; }
+  assert.strictEqual(eve.b, 18 * 60); assert.strictEqual(eve.e, 21 * 60);
 });
 
 console.log(n + ' tests passed');

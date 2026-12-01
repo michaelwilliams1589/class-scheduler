@@ -326,8 +326,9 @@
     var ns = (row || []).map(norm);
     return ns.indexOf('COURSE_REFERENCE_NUMBER') >= 0 || (ns.indexOf('SUBJECT') >= 0 && ns.indexOf('COURSE_NUMBER') >= 0);
   }
-  /** Parse pasted Excel/CSV text into a Banner model. Does not mutate anything. */
+  /** Parse pasted Excel/CSV text, or Banner Class Search plain text, into a Banner model. Does not mutate anything. */
   function parsePaste(text) {
+    if (looksLikeBannerSearch(text)) return parseBannerSearch(text);
     var parsed = parseDelimited(text), aoa = parsed.rows;
     if (!aoa.length) return { error: 'Nothing to import. Paste rows from Excel first.', rows: 0, cols: 0, hasHeader: false, delim: parsed.delim, warnings: [], aoa: [], model: null };
     var hasHeader = looksLikeHeader(aoa[0]);
@@ -336,8 +337,181 @@
     return {
       error: model.rows.length ? null : 'No data rows were found.',
       rows: model.rows.length, cols: model.headers.length, hasHeader: hasHeader, delim: parsed.delim,
-      warnings: model.warnings.slice(), aoa: aoa, model: model
+      warnings: model.warnings.slice(), aoa: aoa, model: model, source: 'excel'
     };
+  }
+
+  // ---------- Banner Class Search paste ----------
+  var EVENING_START = 17 * 60; // 5:00 PM — evening classes are never auto-snapped
+  var BUILDING_CODES = {
+    'school of engineering tech': 'SET',
+    'school of engineering technology': 'SET',
+    'don w reynolds technology cntr': 'REYN',
+    'don w reynolds technology center': 'REYN',
+    'tulsa main hall': 'TMH',
+    'off campus': 'Off Campus'
+  };
+  function decodeHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+      .replace(/&nbsp;/g, ' ').replace(/&#39;|&apos;/g, "'").replace(/&quot;/g, '"');
+  }
+  function shortBuilding(name) {
+    var raw = decodeHtml(name).trim(); if (!raw) return '';
+    var k = raw.toLowerCase().replace(/[.,]/g, '').replace(/\s+/g, ' ');
+    if (BUILDING_CODES[k]) return BUILDING_CODES[k];
+    if (/^[A-Z]{2,8}$/.test(raw)) return raw;
+    return raw;
+  }
+  function shortRoom(room) {
+    var r = decodeHtml(room).trim();
+    if (!r || /^none$/i.test(r)) return 'TBA';
+    return r;
+  }
+  function parseBannerInstructor(s) {
+    s = decodeHtml(s).replace(/\s*\((?:Primary|primary)\)\s*$/, '').trim();
+    if (!s || /^tba$/i.test(s) || /^staff$/i.test(s)) return { first: '', last: '' };
+    if (s.indexOf(',') >= 0) {
+      var last = s.split(',')[0].trim(), first = s.split(',').slice(1).join(' ').trim();
+      return { first: first, last: last };
+    }
+    var w = s.split(/\s+/).filter(Boolean);
+    return { first: w.slice(0, -1).join(' '), last: w.length ? w[w.length - 1] : '' };
+  }
+  function inferPeriod(iso) {
+    var p = parseDate(iso); if (!p) return '';
+    var y = +p.slice(0, 4), m = +p.slice(5, 7);
+    if (m >= 5 && m <= 7) return y + '40';           // Summer (matches 202640)
+    if (m >= 8) return (y + 1) + '10';               // Fall (Fall 2026 → 202710)
+    return y + '20';                                 // Spring
+  }
+  function looksLikeBannerSearch(text) {
+    var t = String(text || '');
+    if (/Class search results/i.test(t)) return true;
+    if (/Title\s+Subject\s+Course Number\s+CRN\s+Hours\s+Instructor/i.test(t)) return true;
+    if (/SMTWTFS\b/.test(t) && /\bType:\s*.+\bBuilding:\s*.+\bStart Date:/i.test(t)) return true;
+    return false;
+  }
+  var MEET_RE = /^SMTWTFS(?:\s+(\d{1,2}:\d{2}\s*[AP]M)\s*[-–]\s*(\d{1,2}:\d{2}\s*[AP]M))?\s*Type:\s*(.*?)\s+Building:\s*(.*?)\s+Room:\s*(.*?)\s+Start Date:\s*(\S+)\s+End Date:\s*(\S+)\s*$/i;
+  function isBannerTitleLine(line) {
+    var p = line.split('\t');
+    if (p.length < 6) return false;
+    var subj = p[1].trim(), num = p[2].trim(), crn = p[3].trim();
+    return /^[A-Z]{2,5}$/i.test(subj) && /^\d{3,4}[A-Z]?$/i.test(num) && /^\d{4,6}$/.test(crn);
+  }
+  function parseBannerSearch(text) {
+    var raw = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    var lines = raw.split('\n').map(function (l) { return decodeHtml(l).replace(/\s+$/, ''); });
+    var recs = [], i = 0, warnings = [], credits = {};
+    function skipNoise() {
+      while (i < lines.length) {
+        var L = lines[i].trim();
+        if (!L || /^Class search results$/i.test(L) || /^Show\/hide columns$/i.test(L) ||
+            /^Title\tSubject\tCourse Number\tCRN/i.test(L)) { i++; continue; }
+        break;
+      }
+    }
+    while (i < lines.length) {
+      skipNoise();
+      if (i >= lines.length) break;
+      if (!isBannerTitleLine(lines[i])) { i++; continue; }
+      var p = lines[i].split('\t');
+      var title = p[0].trim(), subj = p[1].trim().toUpperCase(), num = p[2].trim();
+      var crn = p[3].trim(), hours = p[4].trim(), inst = parseBannerInstructor(p[5] || '');
+      i++;
+      var pot = '';
+      if (i < lines.length && /^\d+[A-Z]?\t?$/.test(lines[i].trim())) { pot = lines[i].trim().replace(/\t/g, ''); i++; }
+      var meetings = [];
+      while (i < lines.length && /^SMTWTFS\b/.test(lines[i].trim())) {
+        var mm = MEET_RE.exec(lines[i].trim());
+        if (mm) {
+          meetings.push({ begin: mm[1] ? parseTime(mm[1]) : null, end: mm[2] ? parseTime(mm[2]) : null,
+            typ: (mm[3] || '').trim(), bld: shortBuilding(mm[4]), room: shortRoom(mm[5]),
+            sd: parseDate(mm[6]), ed: parseDate(mm[7]) });
+        } else warnings.push('Could not read a meeting line for CRN ' + crn + '.');
+        i++;
+      }
+      var campus = '', maxEnr = '';
+      if (i < lines.length && /^(OSUIT-|OSU[\s-])/i.test(lines[i].trim())) {
+        var campParts = lines[i].split('\t'), seatLine = '';
+        campus = campParts[0].trim();
+        seatLine = (campParts.slice(1).join('\t') || '').trim();
+        i++;
+        if (!seatLine && i < lines.length && /seats remain/i.test(lines[i])) { seatLine = lines[i].trim(); i++; }
+        var sm = /(\d+)\s+of\s+(\d+)\s+seats/i.exec(seatLine);
+        if (sm) maxEnr = +sm[2];
+      }
+      var sched = '', attr = '';
+      if (i < lines.length && !isBannerTitleLine(lines[i]) && !/^SMTWTFS\b/.test(lines[i].trim()) &&
+          !/^(OSUIT-|OSU[\s-])/i.test(lines[i].trim()) && !/^FULL:/i.test(lines[i].trim()) &&
+          !/^Class search results$/i.test(lines[i].trim()) && !/^Show\/hide columns$/i.test(lines[i].trim())) {
+        var sp = lines[i].split('\t');
+        sched = (sp[0] || '').trim();
+        attr = (sp[1] || '').trim();
+        i++;
+      }
+      if (!meetings.length) meetings.push({ begin: null, end: null, typ: '', bld: '', room: '', sd: '', ed: '' });
+      var hr = hours !== '' && !isNaN(+hours) ? +hours : null;
+      if (hr != null) credits[courseKey(subj, num)] = hr;
+      var typ0 = (meetings[0].typ || '').toLowerCase();
+      var mtg = /intern/.test((sched + ' ' + typ0).toLowerCase()) ? 'INT' : /^lab$/.test(typ0) ? 'LAB' : meetings[0].begin != null ? 'CLAS' : '';
+      meetings.forEach(function (m, mi) {
+        recs.push({
+          title: title, subj: subj, num: num, crn: crn, hours: hr, inst: inst, pot: pot,
+          campus: campus, maxEnr: maxEnr, sched: sched, attr: attr, mtg: mtg,
+          begin: m.begin, end: m.end, typ: m.typ, bld: m.bld, room: m.room, sd: m.sd, ed: m.ed,
+          extraMeeting: mi > 0
+        });
+      });
+    }
+    if (!recs.length) {
+      return { error: 'No Banner Class Search sections were found in the pasted text.', rows: 0, cols: 0, hasHeader: true, delim: '\t', warnings: warnings, aoa: [], model: null, source: 'banner-search', smtwtfs: true };
+    }
+    var model = modelFromAOA([HEADERS.slice()]);
+    model.sheetName = 'Sheet1';
+    recs.forEach(function (r) {
+      var fields = {
+        TITLE_SHORT_DESC: r.title, SUBJECT: r.subj, COURSE_NUMBER: r.num, COURSE_REFERENCE_NUMBER: r.crn,
+        PRIMARY_INSTRUCTOR_FIRST_NAME: r.inst.first, PRIMARY_INSTRUCTOR_LAST_NAME: r.inst.last,
+        CAMPUS_DESC: r.campus, MAXIMUM_ENROLLMENT: r.maxEnr === '' ? '' : r.maxEnr,
+        SCHEDULE_DESC: r.sched, MEETING_TYPE: r.mtg,
+        BUILDING: r.bld, ROOM: r.room,
+        BEGIN_TIME: r.begin != null ? toHHMM(r.begin) : '',
+        END_TIME: r.end != null ? toHHMM(r.end) : '',
+        START_DATE: r.sd || '', END_DATE: r.ed || '',
+        SUB_ACADEMIC_PERIOD: r.pot || '',
+        SUB_ACADEMIC_PERIOD_DESC: r.pot === '1' ? 'Full Term' : '',
+        ACADEMIC_PERIOD: inferPeriod(r.sd),
+        STATUS_DESC: 'Active',
+        PERCENTAGE_OF_RESPONSIBILITY: (r.inst.first || r.inst.last) ? 100 : ''
+      };
+      addRow(model, fields);
+    });
+    model.rows.forEach(function (r) { r.isNew = false; });
+    model.ext = model.ext || {};
+    model.ext.credits = credits;
+    var n = recs.length;
+    var msg = 'Detected ' + n + ' Banner Class Search section' + (n === 1 ? '' : 's') +
+      ' (times, rooms, instructors & dates loaded; pick MW/TR days on each card since Banner plain-text doesn\'t include highlighted days).';
+    return {
+      error: null, rows: n, cols: HEADERS.length, hasHeader: true, delim: '\t',
+      warnings: warnings, aoa: modelToAOA(model, { timeFormat: 'HHMM', dateFormat: 'YYYY-MM-DD' }),
+      model: model, source: 'banner-search', smtwtfs: true, message: msg, credits: credits
+    };
+  }
+
+  /** True when a start time is before 5:00 PM and is not already an anchor. Evening classes are left alone. */
+  function needsAnchorSnap(min, anchors) {
+    return min != null && min < EVENING_START && !isAnchor(min, anchors || []);
+  }
+  /** Move start to the nearest anchor and shift end by the same delta (keeps duration). */
+  function snapTimes(b, e, anchors) {
+    if (b == null || !anchors || !anchors.length) return { b: b, e: e, delta: 0 };
+    var best = anchors[0], bd = Math.abs(anchors[0] - b), i, d;
+    for (i = 1; i < anchors.length; i++) { d = Math.abs(anchors[i] - b); if (d < bd) { bd = d; best = anchors[i]; } }
+    var delta = best - b, ne = e != null ? e + delta : e;
+    if (ne != null) ne = Math.max(best + 1, Math.min(ne, 24 * 60 - 1));
+    return { b: best, e: ne, delta: delta };
   }
   function modelToTSV(model, opts) {
     return modelToAOA(model, opts).map(function (row) {
@@ -418,7 +592,7 @@
     'ETDE 3143': { t: 'PLC Applications' }, 'ETDE 3213': { t: 'Project Management & Engineering Economics' },
     'ETDE 3223': { t: 'Industrial Networks' }, 'ETDE 3233': { t: 'Liquid & Gas Flow Measurement' },
     'ETDE 3313': { t: 'Heat Transfer & Fluid Mechanics' }, 'ETDE 3513': { t: 'Programming for Instrumentation' },
-    'ETDE 4112': { t: 'Electrical/Electronics Instrumentation Internship', intern: 1 }, 'ETDE 4133': { t: 'Process Measurement & Control' },
+    'ETDE 4112': { t: 'Electrical/Electronics Instrumentation Internship', intern: 1, cr: 12 }, 'ETDE 4133': { t: 'Process Measurement & Control' },
     'ETDE 4313': { t: 'Process Management' }, 'ETDE 4813': { t: 'Instrumentation Capstone' },
     'ETDG 1143': { t: 'Introduction to Design/Drafting' }
   };
@@ -430,7 +604,7 @@
   function catalogInfo(subj, num, sched, ov) {
     var key = courseKey(subj, num), c = CATALOG[key] || null, n = String(num || '').trim();
     var digit = /^\d{4}$/.test(n) ? +n.charAt(3) : null;
-    var cr = digit, sd = String(sched || '').toLowerCase(), kind;
+    var cr = (c && c.cr != null) ? c.cr : digit, sd = String(sched || '').toLowerCase(), kind;
     if ((c && c.intern) || /intern|practicum|independent|clinical/.test(sd)) kind = 'internship';
     else if (/lec.*lab|lab.*lec|combined|theory\/lab/.test(sd) || (!sd && c && c.tl)) kind = 'lecture+lab';
     else if (/^lab/.test(sd)) kind = 'lab';
@@ -542,6 +716,8 @@
     modelFromAOA: modelFromAOA, normalizeRow: normalizeRow, get: get, set: set, meetingOf: meetingOf, courseName: courseName,
     findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,
     parseDelimited: parseDelimited, looksLikeHeader: looksLikeHeader, parsePaste: parsePaste, modelToTSV: modelToTSV,
+    looksLikeBannerSearch: looksLikeBannerSearch, parseBannerSearch: parseBannerSearch, shortBuilding: shortBuilding, decodeHtml: decodeHtml,
+    EVENING_START: EVENING_START, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,
     appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow,
     CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare,
     seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals

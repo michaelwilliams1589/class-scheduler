@@ -21,7 +21,7 @@
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
-    <button class="btn" id="btnPaste" title="Paste rows copied from Excel">📋 Paste from Excel</button>
+    <button class="btn" id="btnPaste" title="Paste rows copied from Excel or Banner Class Search">📋 Paste from Excel / Banner</button>
     <button class="btn" id="btnDemo" title="Load fake demo courses">Load demo</button>
     <button class="btn primary" id="btnExport" title="Download the Banner .xlsx">⬇ Export Banner .xlsx</button>
     <button class="btn" id="btnPrint" title="Print or send off the complete course schedule">🖨 Print / Send schedule</button>
@@ -72,6 +72,7 @@
         <select id="fCampus" title="Campus"><option value="">All campuses</option></select>
         <select id="fSubject" title="Subject"><option value="">All subjects</option></select>
       </div>
+      <div id="snapBar" class="snap-bar" hidden></div>
       <div class="list" id="sectionList"></div>
       <div class="sidebar-foot">Drag a card onto a slot (or drag it back here to unschedule). Click to edit.</div>
     </section>
@@ -104,6 +105,7 @@
       <label class="check"><input type="checkbox" id="showWeekend"> Sat / Sun</label>
       <label class="zoom only-week">Zoom <input type="range" id="zoom" min="0.7" max="2" step="0.05" value="1.15"></label>
       <button class="btn small" id="btnClearFilters" hidden>Clear filters</button>
+      <button class="btn small" id="btnSnapAnchors" hidden title="Move daytime start times to the nearest 9/9/26 anchor, keeping each class the same length. Evening classes stay put.">Snap daytime to anchors</button>
     </div>
 
     <div class="print-head" id="printHead"></div>
@@ -119,7 +121,7 @@
           <div class="muted">or</div>
           <div class="welcome-actions">
             <button class="btn primary" id="welcomeImport">Choose a file…</button>
-            <button class="btn" id="welcomePaste">Paste from Excel</button>
+            <button class="btn" id="welcomePaste">Paste from Excel / Banner</button>
             <button class="btn" id="welcomeDemo">Try the demo</button>
           </div>
         </div>
@@ -271,14 +273,15 @@
 <!-- Paste from Excel -->
 <dialog id="pasteDialog" class="no-print">
   <form method="dialog" id="pasteForm">
-    <h2>Paste from Excel</h2>
-    <p class="muted small">In Excel, select the rows (with or without the header row), press <kbd>Ctrl</kbd>+<kbd>C</kbd>, click in the box, and press <kbd>Ctrl</kbd>+<kbd>V</kbd>.</p>
+    <h2>Paste from Excel / Banner</h2>
+    <p class="muted small">Paste a Banner template from Excel (with or without the header row), or paste text copied from Banner <b>Class Search</b>. Press <kbd>Ctrl</kbd>+<kbd>V</kbd> in the box.</p>
     <textarea id="pasteText" rows="10" placeholder="Paste your Banner schedule here…" spellcheck="false"></textarea>
     <div id="pastePreview" class="export-summary"><div class="note muted">Waiting for a paste…</div></div>
     <div class="field" id="pasteModeBox">
       <span>What should happen</span>
       <label class="radio"><input type="radio" name="pasteMode" value="replace" checked> Replace the current schedule</label>
       <label class="radio"><input type="radio" name="pasteMode" value="append"> Append to the current schedule</label>
+      <label class="radio" id="pasteSnapBox"><input type="checkbox" id="pasteSnap"> Snap daytime start times to nearest 9/9/26 anchor <span class="muted">(leaves 5:00 PM and later alone; you can also snap later)</span></label>
     </div>
     <div class="dialog-actions">
       <button class="btn" value="cancel" formnovalidate>Cancel</button>

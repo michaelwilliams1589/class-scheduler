@@ -399,3 +399,12 @@ dialog .dialog-actions { flex-wrap: wrap; }
   .pp-gridh { display: none; }
   .hours-strip { display: none !important; }
 }
+
+/* ===== Banner paste: quick-place days + snap to anchors ===== */
+.place-days { display: inline-flex; flex-wrap: wrap; gap: 3px; align-items: center; }
+.place-days .act, .act.snap { font-size: 11px; padding: 1px 6px; border-radius: 99px; border: 1px solid var(--border); background: var(--panel); cursor: pointer; font-weight: 700; }
+.place-days .act:hover, .act.snap:hover { border-color: var(--accent); background: var(--accent); color: #fff; }
+.act.snap { background: rgba(37,99,235,.1); color: var(--accent); border-color: var(--accent); }
+.snap-bar { margin: 4px 0 6px; }
+.snap-bar .note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+#btnSnapAnchors { white-space: nowrap; }

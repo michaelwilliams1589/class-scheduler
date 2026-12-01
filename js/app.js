@@ -69,7 +69,9 @@
   function ext() { if (!model.ext) model.ext = { f2f: {} }; if (!model.ext.f2f) model.ext.f2f = {}; return model.ext; }
   function infoOf(row) {
     var key = C.courseKey(g(row, 'SUBJECT'), g(row, 'COURSE_NUMBER'));
-    return C.catalogInfo(g(row, 'SUBJECT'), g(row, 'COURSE_NUMBER'), g(row, 'SCHEDULE_DESC'), settings.catOverrides[key]);
+    var ov = Object.assign({}, settings.catOverrides[key] || {});
+    if (ov.cr == null && model.ext && model.ext.credits && model.ext.credits[key] != null) ov.cr = model.ext.credits[key];
+    return C.catalogInfo(g(row, 'SUBJECT'), g(row, 'COURSE_NUMBER'), g(row, 'SCHEDULE_DESC'), Object.keys(ov).length ? ov : null);
   }
   function crnGroup(row) {
     var crn = String(g(row, 'COURSE_REFERENCE_NUMBER')).trim();
@@ -221,7 +223,7 @@
     $('btnExport').disabled = !has; $('btnPrint').disabled = !has;
     $('btnUndo').disabled = !undoStack.length; $('btnRedo').disabled = !redoStack.length;
     renderHeader(has);
-    renderFilters(); renderTrays(); renderHoursStrip();
+    renderFilters(); renderTrays(); renderHoursStrip(); renderSnapBar();
     if (has) {
       renderViews(); renderPrintBits();
       if (o.editor) renderEditor(); else updateEditorLive();
@@ -292,13 +294,19 @@
     el.innerHTML = rows.map(function (r) {
       var m = mt(r), cf = conflictIdx[r.id], off = m.scheduled && isOffAnchor(m);
       var cls = 'sec ' + (cf ? 's-bad' : m.scheduled ? 's-done' : 's-todo') + (r.id === ui.selected ? ' selected' : '');
-      var pills = [];
+      var pills = [], snapBtn = snapButtonHTML(r, m);
       if (m.scheduled) pills.push('<span class="pill ok">' + esc(dayStr(m)) + ' ' + esc(timeRange(m)) + '</span>');
-      else pills.push('<span class="pill warn">Not scheduled</span>');
+      else if (m.b != null && m.e != null) {
+        pills.push('<span class="pill ok" title="Times are loaded — pick days to place this on the board">' + esc(timeRange(m)) + '</span>');
+        pills.push('<span class="place-days">' + ['MW', 'TR', 'M', 'T', 'W', 'R', 'F'].map(function (pat) {
+          return '<button type="button" class="act" data-pat="' + pat + '" title="Place on ' + pat + ' at ' + esc(timeRange(m)) + '">' + pat + '</button>';
+        }).join('') + '</span>');
+      } else pills.push('<span class="pill warn">Not scheduled</span>');
       if (m.bld || m.room) pills.push('<span class="pill">' + esc((m.bld + ' ' + m.room).trim()) + '</span>');
       if (m.instName) pills.push('<span class="pill">' + esc(m.instName) + '</span>');
       if (cf) pills.push('<span class="pill bad">⚠ conflict</span>');
       if (off) pills.push('<span class="pill warn" title="Starts off an anchor time">off-anchor</span>');
+      if (snapBtn) pills.push(snapBtn);
       if (m.scheduled && seatProblem(r)) pills.push('<span class="pill bad">⏱ short ' + seatOf(r).chk.short + ' min/wk</span>');
       pills.push('<span class="pill hrs" title="OSUIT catalog hours">' + esc(C.plainHours(infoOf(r))) + '</span>');
       if (r.isNew) pills.push('<span class="pill">new</span>');
@@ -547,7 +555,8 @@
     html += '<div class="ed-sec"><h4>Length</h4><div class="chips">' + C.DURATION_PRESETS.map(function (p) { return '<button class="chip' + (dur === p.min ? ' on' : '') + '" data-dur="' + p.min + '">' + p.label + '</button>'; }).join('') + '</div>' +
       '<div class="two" style="margin-top:8px"><label class="f">End time<input type="time" data-time="end" value="' + (m.end != null ? C.toColon(m.end) : '') + '"></label>' +
       '<label class="f">Minutes<input type="number" min="5" step="5" data-minutes value="' + (dur || '') + '"></label></div>' +
-      '<div class="time-readout">' + (m.scheduled ? esc(dayStr(m)) + ' · ' + esc(timeRange(m)) + ' (' + C.fmtDur(dur) + ')' : '<span class="muted">Pick days and a start time</span>') + '</div>' +
+      '<div class="time-readout">' + (m.scheduled || (m.b != null && m.e != null) ? esc(dayStr(m) || 'no days yet') + ' · ' + esc(timeRange(m)) + ' (' + C.fmtDur(dur) + ')' : '<span class="muted">Pick days and a start time</span>') + '</div>' +
+      '<div id="edSnap">' + (C.needsAnchorSnap(m.b, settings.anchors) ? '<div class="note warn">Start is not a 9/9/26 anchor. ' + snapButtonHTML(row, m) + '</div>' : '') + '</div>' +
       '<div id="edOff"></div></div>';
 
     html += '<div class="ed-sec seat-sec"><h4>⏱ Seat time &amp; hours <span class="muted small" style="font-weight:400">automatic</span></h4><div id="edSeat">' + seatPanelHTML(row) + '</div>' + seatInputsHTML(row) + '</div>';
@@ -629,7 +638,9 @@
     var m = mt(row);
     if (!cfs.length && m.scheduled) parts.push('<div class="note ok">✓ No room or instructor conflicts</div>');
     box.innerHTML = parts.join('');
-    var off = $('edOff'); if (off) off.innerHTML = (m.scheduled || m.b != null) && isOffAnchor(m) ? '<div class="note warn">Heads up: ' + C.fmt12(m.b) + ' is not an anchor time. That is fine for evening or special classes.</div>' : '';
+    var es = $('edSnap');
+    if (es) es.innerHTML = C.needsAnchorSnap(m.b, settings.anchors) ? '<div class="note warn">Start is not a 9/9/26 anchor. ' + snapButtonHTML(row, m) + '</div>' : '';
+    var off = $('edOff'); if (off) off.innerHTML = (m.scheduled || m.b != null) && isOffAnchor(m) && !C.needsAnchorSnap(m.b, settings.anchors) ? '<div class="note warn">Heads up: ' + C.fmt12(m.b) + ' is not an anchor time. That is fine for evening or special classes.</div>' : '';
     var sp = $('edSeat'); if (sp) sp.innerHTML = seatPanelHTML(row);
     var rc = $('roomChips'), ic = $('instChips'); if (rc) rc.innerHTML = roomChipsHTML(row); if (ic) ic.innerHTML = instChipsHTML(row);
     var tr = document.querySelector('#editor .time-readout');
@@ -699,6 +710,42 @@
     mutate(function () { setv(row, 'END_TIME', C.toHHMM(e)); ensureDefaults(row); }, { editor: ui.selected === id });
     var m = mt(row), so = seatOf(row); toast(cname(row) + ' now ends ' + C.fmt12(m.e) + ' — seat time ' + so.weekly + '/' + so.req.weekly + ' min/wk', { undo: true });
     reportConflicts(id);
+  }
+  function snapButtonHTML(row, m) {
+    m = m || mt(row);
+    if (!C.needsAnchorSnap(m.b, settings.anchors)) return '';
+    var s = C.snapTimes(m.b, m.e, settings.anchors);
+    return '<button type="button" class="act snap" data-bact="snap" data-snap="' + row.id + '" title="Move the start to the nearest 9/9/26 anchor and keep the same length. Evening classes are not changed.">&rarr; ' + C.fmt12(s.b) + '</button>';
+  }
+  function applySnap(row) {
+    var m = mt(row);
+    if (!C.needsAnchorSnap(m.b, settings.anchors)) return false;
+    var s = C.snapTimes(m.b, m.e, settings.anchors);
+    setTimes(row, s.b, s.e);
+    return true;
+  }
+  function snapClass(id) {
+    var row = rowById(id); if (!row) return;
+    var ok = false;
+    mutate(function () { ok = applySnap(row); }, { editor: ui.selected === id });
+    if (!ok) return toast('This class is already on an anchor, or it starts at 5:00 PM or later.');
+    var m = mt(row);
+    toast(cname(row) + ' \u2192 ' + C.fmt12(m.b) + '\u2013' + (m.e != null ? C.fmt12(m.e) : '') + ' (kept ' + C.fmtDur(m.e - m.b) + ')', { undo: true });
+    reportConflicts(id);
+  }
+  function snapDaytimeAll() {
+    var n = 0;
+    mutate(function () { rowsOf().forEach(function (r) { if (applySnap(r)) n++; }); }, { editor: true });
+    toast(n ? 'Snapped ' + n + ' daytime class' + (n === 1 ? '' : 'es') + ' to the nearest 9/9/26 anchor. Evening classes were left alone.' : 'No daytime off-anchor starts to snap.', { undo: !!n });
+  }
+  function offAnchorDaytimeCount() { return rowsOf().filter(function (r) { return C.needsAnchorSnap(mt(r).b, settings.anchors); }).length; }
+  function renderSnapBar() {
+    var n = model ? offAnchorDaytimeCount() : 0, btn = $('btnSnapAnchors'), bar = $('snapBar');
+    if (btn) { btn.hidden = !n; btn.textContent = n ? 'Snap daytime to anchors (' + n + ')' : 'Snap daytime to anchors'; }
+    if (bar) {
+      bar.hidden = !n;
+      if (n) bar.innerHTML = '<div class="note warn">' + n + ' daytime class' + (n === 1 ? ' has a start time that is not' : 'es have start times that are not') + ' a 9/9/26 anchor. <button type="button" class="btn small" data-act="snapall">Snap daytime to anchors</button></div>';
+    }
   }
   function unschedule(id) {
     var row = rowById(id); if (!row) return;
@@ -933,12 +980,12 @@
       ((m.bld || m.room) ? '<span class="tag' + (cr ? ' bad' : '') + '">🏫 ' + esc((m.bld + ' ' + m.room).trim()) + (cr ? ' ⚠' : '') + '</span>' : '<span class="tag empty">🏫 drop room</span>') + '</div>' +
       '<div class="c4"><span class="tm" title="Start – end">' + esc(C.fmt12(m.b)) + ' → ' + esc(C.fmt12(m.e)) + ' <span class="muted">(' + C.fmtDur(dur) + ')</span></span>' +
       '<button class="act' + (pat === 'MW' ? ' on' : '') + '" data-bact="MW" title="Meet Mon + Wed">MW</button><button class="act' + (pat === 'TR' ? ' on' : '') + '" data-bact="TR" title="Meet Tue + Thu">TR</button><button class="act" data-bact="edit" title="Open the editor">✎</button></div>' +
-      '<div class="c5">' + seatBadge(r, true) + (seatProblem(r) ? '<button class="act fix" data-bact="autoend" title="Set the end time so this class meets its required seat time">Auto-fill end</button>' : '') + '<span class="hrs" title="Catalog credit hours">' + esc(C.plainHours(infoOf(r))) + '</span></div></div>';
+      '<div class="c5">' + seatBadge(r, true) + (seatProblem(r) ? '<button class="act fix" data-bact="autoend" title="Set the end time so this class meets its required seat time">Auto-fill end</button>' : '') + (snapButtonHTML(r, m) || '') + '<span class="hrs" title="Catalog credit hours">' + esc(C.plainHours(infoOf(r))) + '</span></div></div>';
   }
   function boardAction(btn) {
     var card = btn.closest('.card'); if (!card) return;
     var id = +card.dataset.id, a = btn.dataset.bact;
-    if (a === 'x') unschedule(id); else if (a === 'edit') select(id); else if (a === 'autoend') autoFillEnd(id); else setPattern(id, a);
+    if (a === 'x') unschedule(id); else if (a === 'edit') select(id); else if (a === 'autoend') autoFillEnd(id); else if (a === 'snap') snapClass(id); else setPattern(id, a);
   }
 
   // ---------- drag and drop (classes, instructors, rooms) ----------
@@ -1109,10 +1156,16 @@
     $('sectionList').onclick = function (e) {
       var del = e.target.closest('[data-del]');
       if (del) { e.preventDefault(); e.stopPropagation(); deleteClass(+del.dataset.del); return; }
+      var snap = e.target.closest('[data-snap]');
+      if (snap) { e.preventDefault(); e.stopPropagation(); snapClass(+snap.dataset.snap); return; }
+      var pat = e.target.closest('[data-pat]');
+      if (pat) { e.preventDefault(); e.stopPropagation(); setPattern(+pat.closest('.sec').dataset.id, pat.dataset.pat); return; }
       if (tryApplyArmed(e)) return;
       var s = e.target.closest('.sec'); if (s) select(+s.dataset.id, { scroll: false });
     };
-    $('sectionList').addEventListener('mousedown', function (e) { if (e.target.closest('[data-del]')) e.stopPropagation(); });
+    $('sectionList').addEventListener('mousedown', function (e) { if (e.target.closest('[data-del], [data-pat], [data-snap], .act')) e.stopPropagation(); });
+    if ($('snapBar')) $('snapBar').addEventListener('click', function (e) { if (e.target.closest('[data-act="snapall"]')) snapDaytimeAll(); });
+    if ($('btnSnapAnchors')) $('btnSnapAnchors').onclick = snapDaytimeAll;
     $('formInst').onsubmit = function (e) { e.preventDefault(); addInstructor($('addInst').value); $('addInst').value = ''; };
     $('formRoom').onsubmit = function (e) { e.preventDefault(); addRoom($('addRoom').value); $('addRoom').value = ''; };
     $('formClass').onsubmit = function (e) { e.preventDefault(); var v = $('addClass').value.trim(); if (!v) return; addClassFlow(v); $('addClass').value = ''; $('addClass').focus(); };
@@ -1271,6 +1324,7 @@
     }
     if (ds.act === 'delete') return deleteClass(row.id);
     if (ds.act === 'autoend') return autoFillEnd(row.id);
+    if (ds.act === 'snap' || ds.bact === 'snap') return snapClass(row.id);
     if (ds.act === 'catreset') { delete settings.catOverrides[infoOf(row).key]; saveSettings(); refresh({ editor: true }); return toast('Back to catalog hours.'); }
   }
   function onEditorInput(e) {
@@ -1396,9 +1450,12 @@
     var box = $('pastePreview'), go = $('pasteGo'), text = $('pasteText').value, p = C.parsePaste(text);
     if (!text.trim()) { box.innerHTML = '<div class="note muted">Waiting for a paste…</div>'; go.disabled = true; return; }
     if (p.error) { box.innerHTML = '<div class="note bad">' + esc(p.error) + '</div>'; go.disabled = true; return; }
-    var bits = ['<div class="note ok">Detected <b>' + p.rows + '</b> section' + (p.rows === 1 ? '' : 's') + ', <b>' + p.cols + '</b> column' + (p.cols === 1 ? '' : 's') +
-      (p.hasHeader ? ' (header row found)' : ' (no header row — using the 34-column Banner order)') +
-      (p.delim === '	' ? '' : ' · read as CSV') + '</div>'];
+    var bits = p.source === 'banner-search' && p.message
+      ? ['<div class="note ok">' + esc(p.message) + '</div>']
+      : ['<div class="note ok">Detected <b>' + p.rows + '</b> section' + (p.rows === 1 ? '' : 's') + ', <b>' + p.cols + '</b> column' + (p.cols === 1 ? '' : 's') +
+        (p.hasHeader ? ' (header row found)' : ' (no header row — using the 34-column Banner order)') +
+        (p.delim === '\t' ? '' : ' · read as CSV') + '</div>'];
+    var snapBox = $('pasteSnapBox'); if (snapBox) snapBox.hidden = !(p.source === 'banner-search' || (p.model && p.model.rows.some(function (r) { return C.needsAnchorSnap(C.meetingOf(p.model, r).b, settings.anchors); })));
     var names = p.model.rows.slice(0, 4).map(function (r) { return C.courseName(p.model, r); }).filter(Boolean);
     if (names.length) bits.push('<div class="muted small">Including ' + esc(names.join(', ')) + (p.rows > 4 ? '…' : '') + '</div>');
     var mode = (document.querySelector('input[name=pasteMode]:checked') || {}).value || 'replace';
@@ -1420,16 +1477,35 @@
     var p = C.parsePaste($('pasteText').value);
     if (p.error || !p.model) return toast(p.error || 'Nothing to import.', { err: true });
     var mode = (document.querySelector('input[name=pasteMode]:checked') || {}).value || 'replace';
+    var doSnap = $('pasteSnap') && $('pasteSnap').checked, snapped = 0;
+    if (doSnap) {
+      p.model.rows.forEach(function (r) {
+        var m = C.meetingOf(p.model, r);
+        if (!C.needsAnchorSnap(m.b, settings.anchors)) return;
+        var s = C.snapTimes(m.b, m.e, settings.anchors);
+        C.set(p.model, r, 'BEGIN_TIME', C.toHHMM(s.b));
+        if (s.e != null) C.set(p.model, r, 'END_TIME', C.toHHMM(s.e));
+        snapped++;
+      });
+    }
     p.model.sheetName = (model && model.sheetName) || 'Sheet1';
+    var from = p.source === 'banner-search' ? 'Banner Class Search' : 'the paste';
+    var snapNote = snapped ? ' · snapped ' + snapped + ' daytime start' + (snapped === 1 ? '' : 's') + ' to the nearest anchor' : '';
     if (mode === 'append' && model && model.rows.length) {
-      mutate(function () { C.appendModel(model, p.model); }, { editor: true });
-      toast('Added ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from the paste. Total is now ' + model.rows.length + '.', { undo: true });
+      mutate(function () {
+        C.appendModel(model, p.model);
+        if (p.model.ext && p.model.ext.credits) {
+          model.ext = model.ext || {};
+          model.ext.credits = Object.assign({}, model.ext.credits || {}, p.model.ext.credits);
+        }
+      }, { editor: true });
+      toast('Added ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + '. Total is now ' + model.rows.length + '.', { undo: true });
     } else {
       var prev = model ? snapshot() : null;
-      p.model.fileName = 'pasted from Excel';
+      p.model.fileName = p.source === 'banner-search' ? 'pasted from Banner Class Search' : 'pasted from Excel';
       setModel(p.model);
       if (prev) { undoStack.push(prev); refresh(); }
-      toast('Imported ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from the paste.');
+      toast('Imported ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + '.' + (p.smtwtfs ? ' Pick MW/TR on each card to place it.' : ''));
     }
   }
   function copyForExcel() {
