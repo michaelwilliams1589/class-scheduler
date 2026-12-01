@@ -232,9 +232,46 @@ t('instructor load hours: % responsibility, lab weight, totals, status', () => {
   add('4', '4112', 'Internship', 'Sam', 'Sample', 100);
   const tot = C.instructorTotals(m);
   assert.strictEqual(tot['example|pat'].hours, 4.5); assert.strictEqual(tot['example|pat'].sections, 2);
-  assert.strictEqual(tot['sample|sam'].hours, 13.5);
+  assert.strictEqual(tot['sample|sam'].hours, 1.5); // 50% of 3223; internship defaults to 0 load hours (not 12)
+  assert.strictEqual(tot['sample|sam'].internCount, 1);
+  assert.strictEqual(C.formatLoadBreakdown(tot['sample|sam']), 'ETDE 3223 (1.5h); 1 internship not counted');
+  const tot3 = C.instructorTotals(m, { rules: { internshipLoadHours: 3 } });
+  assert.strictEqual(tot3['sample|sam'].hours, 4.5); // 1.5 + 3 internship load
+  assert.ok(C.formatLoadBreakdown(tot3['sample|sam'], { internshipLoadHours: 3 }).includes('1h intern') || C.formatLoadBreakdown(tot3['sample|sam'], { internshipLoadHours: 3 }).includes('3h intern'));
+  assert.strictEqual(C.loadHours(C.catalogInfo('ETDE', '4112', 'Internship'), 100), 0);
+  assert.strictEqual(C.loadHours(C.catalogInfo('ETDE', '4112'), 100, { internshipLoadHours: 1.5 }), 1.5);
+  assert.strictEqual(C.loadHours(C.catalogInfo('ETDE', '2809'), 100), 0);
   assert.strictEqual(C.loadStatus(12), 'under'); assert.strictEqual(C.loadStatus(15), 'at'); assert.strictEqual(C.loadStatus(16.5), 'over'); assert.strictEqual(C.loadStatus(21), 'overload');
   assert.strictEqual(C.plainHours(tl, C.seatTime(tl, { weeks: 16 })), '3 cr · 2 lec + 1 lab · needs 250 min/wk (~4.2 hrs/wk)');
+});
+
+t('internship teaching load is 0 by default and breakdown lists each class', () => {
+  const intern = C.catalogInfo('ETDE', '4112', 'Internship');
+  assert.ok(intern.isInternship);
+  assert.strictEqual(C.loadHours(intern, 100), 0);
+  assert.strictEqual(C.loadHours(intern, 100, { internshipLoadHours: 1 }), 1);
+  assert.strictEqual(C.loadHours(intern, 50, { internshipLoadHours: 3 }), 1.5);
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (crn, num, sched, first, last) => C.addRow(m, { COURSE_REFERENCE_NUMBER: crn, SUBJECT: 'ETDE', COURSE_NUMBER: num, SCHEDULE_DESC: sched, PRIMARY_INSTRUCTOR_FIRST_NAME: first, PRIMARY_INSTRUCTOR_LAST_NAME: last, PERCENTAGE_OF_RESPONSIBILITY: 100 });
+  add('101', '1363', 'Lecture', 'Amanda', 'Cullum');
+  add('102', '1363', 'Lecture', 'Amanda', 'Cullum');
+  add('201', '4112', 'Internship', 'Amanda', 'Cullum');
+  add('202', '4112', 'Internship', 'Amanda', 'Cullum');
+  add('301', '2113', 'Combined lecture and lab', 'Darrel', 'Cunningham');
+  add('302', '2133', 'Lecture', 'Darrel', 'Cunningham');
+  add('303', '2223', 'Lecture', 'Darrel', 'Cunningham');
+  add('304', '2273', 'Lecture', 'Darrel', 'Cunningham');
+  add('401', '2809', 'Internship', 'Darrel', 'Cunningham');
+  const tot = C.instructorTotals(m);
+  assert.strictEqual(tot['cullum|amanda'].hours, 6);
+  assert.strictEqual(tot['cullum|amanda'].internCount, 2);
+  assert.strictEqual(C.formatLoadBreakdown(tot['cullum|amanda']), 'ETDE 1363 (3h), ETDE 1363 (3h); 2 internships not counted');
+  assert.strictEqual(tot['cunningham|darrel'].hours, 12);
+  assert.strictEqual(tot['cunningham|darrel'].internCount, 1);
+  assert.strictEqual(C.formatLoadBreakdown(tot['cunningham|darrel']), 'ETDE 2113 (3h), ETDE 2133 (3h), ETDE 2223 (3h), ETDE 2273 (3h); 1 internship not counted');
+  const tot1 = C.instructorTotals(m, { rules: { internshipLoadHours: 1 } });
+  assert.strictEqual(tot1['cullum|amanda'].hours, 8); // 6 + 1 + 1
+  assert.strictEqual(tot1['cunningham|darrel'].hours, 13);
 });
 
 t('ETDE 4112 is 12 credit hours (internship, confirmed in Banner)', () => {

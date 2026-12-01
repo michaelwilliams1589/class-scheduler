@@ -598,7 +598,7 @@
   };
   /** Seat-time and load rules. Defaults follow the OSU credit-hour rule (1 lecture credit = 50 min/wk for 16 weeks;
    *  1 lab credit = 3 contact hrs of 50 min). All values are editable in Settings. */
-  var SEAT_DEFAULTS = { weeks: 16, lecMin: 50, labMin: 150, blendedPct: 50, labLoad: 1, target: 15, overload: 18 };
+  var SEAT_DEFAULTS = { weeks: 16, lecMin: 50, labMin: 150, blendedPct: 50, labLoad: 1, internshipLoadHours: 0, target: 15, overload: 18 };
   function courseKey(subj, num) { return (String(subj || '').trim().toUpperCase() + ' ' + String(num || '').trim()).trim(); }
   /** Catalog info for a course: {key,title,cr,lec,lab,kind,source}. `sched` = SCHEDULE_DESC text; `ov` = {cr,lec,lab} override. */
   function catalogInfo(subj, num, sched, ov) {
@@ -622,7 +622,7 @@
       if (ov.lab != null && ov.lab !== '') lab = +ov.lab;
       if (ov.lec != null || ov.lab != null || ov.cr != null) src = 'override';
     }
-    return { key: key, title: c ? c.t : '', cr: cr, lec: lec, lab: lab, kind: kind, source: src, known: !!c, variable: digit === 0 };
+    return { key: key, title: c ? c.t : '', cr: cr, lec: lec, lab: lab, kind: kind, isInternship: kind === 'internship', source: src, known: !!c, variable: digit === 0 };
   }
   function termWeeks(sd, ed, def) {
     var a = parseDate(sd), b = parseDate(ed); def = def || 16;
@@ -669,11 +669,18 @@
     var per = Math.ceil(weekly / ndays / 5) * 5;
     return Math.min(start + per, 24 * 60 - 1);
   }
-  /** Teaching load for a section: credits × (% responsibility / 100); lab credits weighted by rules.labLoad. */
+  /** Teaching load for a section: credits × (% responsibility / 100); lab credits weighted by rules.labLoad.
+   *  Internships count as rules.internshipLoadHours (default 0), not the student credit hours (9 or 12). */
   function loadHours(info, pct, rules) {
     var r = Object.assign({}, SEAT_DEFAULTS, rules || {});
-    if (!info || info.cr == null) return 0;
+    var intern = !!(info && (info.kind === 'internship' || info.isInternship));
+    if (!info || (info.cr == null && !intern)) return 0;
     var p = (pct === '' || pct == null || isNaN(+pct)) ? 100 : +pct;
+    if (intern) {
+      var ih = r.internshipLoadHours != null ? +r.internshipLoadHours : 0;
+      if (!isFinite(ih)) ih = 0;
+      return Math.round(ih * p / 100 * 100) / 100;
+    }
     var base = (info.lec + info.lab) === info.cr ? info.lec + info.lab * r.labLoad : info.cr;
     return Math.round(base * p / 100 * 100) / 100;
   }
@@ -692,7 +699,7 @@
     if (req && !req.exempt) s += ' · needs ' + req.weekly + ' min/wk (~' + (Math.round(req.weekly / 6) / 10) + ' hrs/wk)';
     return s;
   }
-  /** Instructor totals: [{key, first, last, hours, sections, crns}] — counts each CRN once per instructor. */
+  /** Instructor totals: {key, first, last, hours, sections, crns, internCount, items[]} — counts each CRN once per instructor. */
   function instructorTotals(model, opts) {
     opts = opts || {}; var out = {}, seen = {};
     (model ? model.rows : []).forEach(function (row) {
@@ -700,13 +707,42 @@
       if (!f && !l) return;
       var k = (l + '|' + f).toLowerCase(), crn = String(get(model, row, 'COURSE_REFERENCE_NUMBER')).trim();
       var dedupe = k + '#' + (crn || 'row' + row.id);
-      var e = out[k] || (out[k] = { key: k, first: f, last: l, hours: 0, sections: 0, crns: [] });
+      var e = out[k] || (out[k] = { key: k, first: f, last: l, hours: 0, sections: 0, crns: [], internCount: 0, items: [] });
       if (seen[dedupe]) return; seen[dedupe] = 1;
-      var info = opts.infoFor ? opts.infoFor(row) : catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'), get(model, row, 'SCHEDULE_DESC'));
-      e.hours = Math.round((e.hours + loadHours(info, get(model, row, 'PERCENTAGE_OF_RESPONSIBILITY'), opts.rules)) * 100) / 100;
+      var subj = get(model, row, 'SUBJECT'), num = get(model, row, 'COURSE_NUMBER'), sched = get(model, row, 'SCHEDULE_DESC');
+      var info = opts.infoFor ? opts.infoFor(row) : catalogInfo(subj, num, sched);
+      if (!(info && (info.kind === 'internship' || info.isInternship)) && isInternshipRow(model, row)) {
+        info = Object.assign({}, info || {}, { kind: 'internship', isInternship: true });
+      }
+      var hrs = loadHours(info, get(model, row, 'PERCENTAGE_OF_RESPONSIBILITY'), opts.rules);
+      var intern = !!(info && (info.kind === 'internship' || info.isInternship));
+      e.hours = Math.round((e.hours + hrs) * 100) / 100;
       e.sections++; if (crn) e.crns.push(crn);
+      if (intern) e.internCount++;
+      e.items.push({ course: courseName(model, row) || courseKey(subj, num), hours: hrs, intern: intern, crn: crn });
     });
     return out;
+  }
+  /** Human-readable load breakdown, e.g. "ETDE 1363 (3h), ETDE 1363 (3h); 2 internships not counted". */
+  function formatLoadBreakdown(e, rules) {
+    var r = Object.assign({}, SEAT_DEFAULTS, rules || {});
+    e = e || {};
+    var parts = [], internParts = [];
+    (e.items || []).forEach(function (it) {
+      var label = String(it.course || '').trim() || 'Section';
+      if (it.intern) internParts.push(it.hours ? (label + ' (' + it.hours + 'h intern)') : label);
+      else parts.push(label + ' (' + it.hours + 'h)');
+    });
+    var s = parts.join(', ') || (e.sections && !e.internCount ? 'No hours' : '');
+    var n = e.internCount || internParts.length;
+    if (n) {
+      if (!s) s = '';
+      var internBit = ((r.internshipLoadHours || 0) === 0)
+        ? (n + ' internship' + (n === 1 ? '' : 's') + ' not counted')
+        : internParts.join(', ');
+      s = s ? (s + '; ' + internBit) : internBit;
+    }
+    return s || 'No sections';
   }
 
 
@@ -844,7 +880,7 @@
     EVENING_START: EVENING_START, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,
     appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow,
     CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare,
-    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals,
+    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown,
     daysOf: daysOf, applyDays: applyDays, isInternshipRow: isInternshipRow, placementConflicts: placementConflicts,
     slotOccupancy: slotOccupancy, pickPattern: pickPattern, placeableBlank: placeableBlank, placeableTimed: placeableTimed,
     durationFor: durationFor, autoPlace: autoPlace

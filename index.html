@@ -6,7 +6,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=6">
+  <link rel="stylesheet" href="css/styles.css?v=7">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -87,6 +87,8 @@
         <button data-view="week" title="Proportional time grid">Timeline</button>
         <button data-view="table">Table</button>
       </div>
+      <button class="btn" id="btnWholeCal" title="Hide the sidebar and fit the whole week on one screen">⛶ Whole calendar</button>
+      <label class="check whole-only" id="hideEmptyWrap" hidden><input type="checkbox" id="hideEmptySlots"> Hide empty slots</label>
       <div class="only-drop mode-box" title="Where a dropped class lands">
         <span class="muted small">Drop mode</span>
         <div class="seg" id="modeSeg">
@@ -167,13 +169,14 @@
     </section>
     <section>
       <h3>Seat time &amp; teaching load</h3>
-      <p class="muted small">Required seat time = (lecture credits × lecture minutes + lab credits × lab minutes) × standard weeks, spread over the class's own term weeks and multiplied by the face-to-face share. Teaching load = credit hours × % responsibility.</p>
+      <p class="muted small">Required seat time = (lecture credits × lecture minutes + lab credits × lab minutes) × standard weeks, spread over the class's own term weeks and multiplied by the face-to-face share. Teaching load = credit hours × % responsibility. Internships count as the Internship load hours setting (default 0), not their 9 or 12 student credit hours.</p>
       <div class="two">
         <label class="field"><span>Standard term (weeks)</span><input type="number" id="setWeeks" min="1" max="20"></label>
         <label class="field"><span>Minutes / week per lecture credit</span><input type="number" id="setLecMin" min="0" max="300" step="5"></label>
         <label class="field"><span>Minutes / week per lab credit</span><input type="number" id="setLabMin" min="0" max="600" step="5"></label>
         <label class="field"><span>Blended: % face-to-face</span><input type="number" id="setBlended" min="0" max="100" step="5"></label>
         <label class="field"><span>Lab credit counts as (load hrs)</span><input type="number" id="setLabLoad" min="0" max="3" step="0.25"></label>
+        <label class="field"><span>Internship load hours (per section)</span><input type="number" id="setInternLoad" min="0" max="12" step="0.5" title="How many teaching-load hours an internship counts for. Default 0 (internships do not add to the instructor hour total)."></label>
         <label class="field"><span>Full load target (hrs)</span><input type="number" id="setTarget" min="0" max="40" step="0.5"></label>
         <label class="field"><span>Overload above (hrs)</span><input type="number" id="setOverload" min="0" max="40" step="0.5"></label>
       </div>
@@ -301,8 +304,8 @@
 <input type="file" id="restoreInput" accept=".json,application/json" hidden>
 
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script src="js/core.js?v=6"></script>
-<script src="js/demo.js?v=6"></script>
-<script src="js/app.js?v=6"></script>
+<script src="js/core.js?v=7"></script>
+<script src="js/demo.js?v=7"></script>
+<script src="js/app.js?v=7"></script>
 </body>
 </html>

@@ -17,7 +17,7 @@
   var model = null;     // {headers,map,rows,nextId,sheetName,fileName}
   var settings = loadSettings();
   var palette = loadPalette();   // hand-added instructor names and rooms (saved in localStorage)
-  var ui = { selected: null, view: 'board', armed: null, flashId: null, status: 'unscheduled', q: '', campus: '', subject: '', gRoom: '', gInst: '', gCampus: '', hInst: '' };
+  var ui = { selected: null, view: 'board', armed: null, flashId: null, status: 'unscheduled', q: '', campus: '', subject: '', gRoom: '', gInst: '', gCampus: '', hInst: '', wholeCal: false, hideEmpty: false };
   var undoStack = [], redoStack = [], lastCoalesce = { key: null, t: 0 };
   var conflicts = [], conflictIdx = {};
   var dragState = null, lastDown = { t: 0, target: null }, lastPasteSource = '';
@@ -99,7 +99,10 @@
   function instTotals() { return C.instructorTotals(model, { infoFor: infoOf, rules: settings.seat }); }
   function hoursList() {
     var tot = model ? instTotals() : {};
-    return paletteInstructors().map(function (e) { var t = tot[e.key] || { hours: 0, sections: 0, crns: [] }; return { key: e.key, first: e.first, last: e.last, hours: t.hours, sections: t.sections }; });
+    return paletteInstructors().map(function (e) {
+      var t = tot[e.key] || { hours: 0, sections: 0, crns: [], internCount: 0, items: [] };
+      return { key: e.key, first: e.first, last: e.last, hours: t.hours, sections: t.sections, internCount: t.internCount || 0, items: t.items || [], breakdown: C.formatLoadBreakdown(t, settings.seat) };
+    });
   }
   function fmtH(h) { return (Math.round(h * 100) / 100).toString(); }
   function loadLabel(h) {
@@ -109,10 +112,12 @@
   function renderHoursStrip() {
     var el = $('hoursStrip'); if (!el) return;
     var list = hoursList(), r = settings.seat;
-    el.innerHTML = '<span class="hs-title" title="Teaching load = credit hours × % responsibility. Target and overload are in Settings.">Instructor hours <small>target ' + r.target + '</small></span>' + list.map(function (e) {
+    el.innerHTML = '<span class="hs-title" title="Teaching load = credit hours × % responsibility. Internships count as the Internship load hours setting (default 0). Target and overload are in Settings.">Instructor hours <small>target ' + r.target + '</small></span>' + list.map(function (e) {
       var st = C.loadStatus(e.hours, r), pct = Math.min(100, r.overload ? 100 * e.hours / r.overload : 0);
-      return '<button type="button" class="hs ' + st + (ui.hInst === e.key ? ' on' : '') + '" data-hinst="' + esc(e.key) + '" title="' + esc(instLabel(e)) + ': ' + fmtH(e.hours) + ' hrs in ' + e.sections + ' section' + (e.sections === 1 ? '' : 's') + '. Click to show only their classes.">' +
-        '<span class="hs-n">' + esc(instLabel(e)) + '</span><span class="hs-h">' + fmtH(e.hours) + '</span><span class="hs-bar"><i style="width:' + pct + '%"></i></span><span class="hs-s">' + esc(loadLabel(e.hours)) + '</span></button>';
+      var tip = instLabel(e) + ': ' + fmtH(e.hours) + ' hrs. ' + (e.breakdown ? e.breakdown + '. ' : '') + 'Click to show only their classes.';
+      var internTag = e.internCount ? '<span class="hs-intern" title="' + esc(e.breakdown) + '">+' + e.internCount + ' intern</span>' : '';
+      return '<button type="button" class="hs ' + st + (ui.hInst === e.key ? ' on' : '') + '" data-hinst="' + esc(e.key) + '" title="' + esc(tip) + '">' +
+        '<span class="hs-n">' + esc(instLabel(e)) + internTag + '</span><span class="hs-h">' + fmtH(e.hours) + '</span><span class="hs-bar"><i style="width:' + pct + '%"></i></span><span class="hs-s">' + esc(loadLabel(e.hours)) + '</span></button>';
     }).join('') + (ui.hInst ? '<button type="button" class="btn small" data-hinst="">Show all</button>' : '');
   }
   function timeRange(m) { return m.b != null ? C.fmt12(m.b) + (m.e != null ? '–' + C.fmt12(m.e) : '') : ''; }
@@ -224,6 +229,7 @@
     $('btnUndo').disabled = !undoStack.length; $('btnRedo').disabled = !redoStack.length;
     renderHeader(has);
     renderFilters(); renderTrays(); renderHoursStrip(); renderSnapBar(); renderAutoPlaceBtn();
+    applyWholeCal();
     if (has) {
       renderViews(); renderPrintBits();
       if (o.editor) renderEditor(); else updateEditorLive();
@@ -232,6 +238,25 @@
     }
   }
   function renderViews() { renderBoard(); renderGrid(); renderTable(); }
+  function setWholeCal(on) {
+    ui.wholeCal = !!on;
+    if (!ui.wholeCal) document.body.classList.remove('hide-empty');
+    applyWholeCal();
+  }
+  function applyWholeCal() {
+    document.body.classList.toggle('whole-cal', !!ui.wholeCal);
+    document.body.classList.toggle('hide-empty', !!(ui.wholeCal && ui.hideEmpty));
+    var btn = $('btnWholeCal');
+    if (btn) {
+      btn.textContent = ui.wholeCal ? '✕ Exit whole calendar' : '⛶ Whole calendar';
+      btn.title = ui.wholeCal ? 'Return to the editing layout (Esc also works)' : 'Hide the sidebar and fit the whole week on one screen';
+      btn.setAttribute('aria-pressed', ui.wholeCal ? 'true' : 'false');
+      btn.classList.toggle('primary', !!ui.wholeCal);
+    }
+    var wrap = $('hideEmptyWrap');
+    if (wrap) wrap.hidden = !ui.wholeCal;
+    if ($('hideEmptySlots')) $('hideEmptySlots').checked = !!ui.hideEmpty;
+  }
 
   function renderHeader(has) {
     var b = $('conflictBadge');
@@ -1021,9 +1046,11 @@
     }
     var html = '<table class="board"><thead><tr><th class="rowh">Start</th>' + days.map(function (d) { return '<th>' + C.DAY_NAMES[d] + '</th>'; }).join('') + '</tr></thead><tbody>';
     anchors.forEach(function (a) {
-      html += '<tr class="anchor-row"><th class="rowh">' + C.fmt12(a) + '</th>' + days.map(function (d) { return cell(d, a); }).join('') + '</tr>';
+      var filled = days.some(function (d) { return (by[d + '|' + a] || []).length; });
+      html += '<tr class="anchor-row' + (filled ? '' : ' empty-row') + '"><th class="rowh">' + C.fmt12(a) + '</th>' + days.map(function (d) { return cell(d, a); }).join('') + '</tr>';
     });
-    html += '<tr class="custom-row"><th class="rowh">Evening / Custom<small>any other start time</small></th>' + days.map(function (d) { return cell(d, 'custom'); }).join('') + '</tr></tbody></table>';
+    var customFilled = days.some(function (d) { return (by[d + '|custom'] || []).length; });
+    html += '<tr class="custom-row' + (customFilled ? '' : ' empty-row') + '"><th class="rowh">Evening / Custom<small>any other start time</small></th>' + days.map(function (d) { return cell(d, 'custom'); }).join('') + '</tr></tbody></table>';
     if (!rows.length) {
       var nPlace = placeableCount();
       html += nPlace
@@ -1254,6 +1281,8 @@
 
     // toolbar
     $('viewSeg').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; ui.view = b.dataset.view; settings.view = ui.view; saveSettings(); refresh(); };
+    if ($('btnWholeCal')) $('btnWholeCal').onclick = function () { setWholeCal(!ui.wholeCal); };
+    if ($('hideEmptySlots')) $('hideEmptySlots').onchange = function (e) { ui.hideEmpty = e.target.checked; applyWholeCal(); };
     $('modeSeg').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; settings.dropMode = b.dataset.mode; saveSettings(); renderFilters(); };
     $('gRoom').onchange = function (e) { ui.gRoom = e.target.value; refresh(); };
     $('gInstructor').onchange = function (e) { ui.gInst = e.target.value; refresh(); };
@@ -1328,6 +1357,7 @@
         else if (!$('settingsDrawer').hidden) closeDrawers();
         else if (!$('conflictPop').hidden) $('conflictPop').hidden = true;
         else if (ui.selected) closeEditor();
+        else if (ui.wholeCal) setWholeCal(false);
       }
     });
     // file drag & drop anywhere
@@ -1645,7 +1675,7 @@
   function fmtAnchorsText(list) { return list.map(C.fmt12).join(', '); }
   function openSettings() {
     $('anchorText').value = fmtAnchorsText(settings.anchors); $('anchorLabel').value = settings.anchorLabel;
-    var sr = settings.seat; $('setWeeks').value = sr.weeks; $('setLecMin').value = sr.lecMin; $('setLabMin').value = sr.labMin; $('setBlended').value = sr.blendedPct; $('setLabLoad').value = sr.labLoad; $('setTarget').value = sr.target; $('setOverload').value = sr.overload; $('setAutoEnd').checked = !!settings.autoEnd;
+    var sr = settings.seat; $('setWeeks').value = sr.weeks; $('setLecMin').value = sr.lecMin; $('setLabMin').value = sr.labMin; $('setBlended').value = sr.blendedPct; $('setLabLoad').value = sr.labLoad; $('setInternLoad').value = sr.internshipLoadHours != null ? sr.internshipLoadHours : 0; $('setTarget').value = sr.target; $('setOverload').value = sr.overload; $('setAutoEnd').checked = !!settings.autoEnd;
     previewAnchors(); $('setDuration').value = settings.defaultDuration; $('setBuilding').value = settings.defaultBuilding; $('setCampus').value = settings.defaultCampus || ''; $('setSnap').value = settings.snap;
     document.querySelectorAll('input[name=setTimeFmt]').forEach(function (r) { r.checked = r.value === settings.timeFormat; });
     $('setDateFmt').value = settings.dateFormat; $('setTheme').value = settings.theme;
@@ -1668,7 +1698,7 @@
       settings.anchors = C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT); settings.anchorLabel = '9/9/26'; saveSettings(); openSettings();
       if (model) refresh({ editor: true }); toast('Anchors reset to the 9/9/26 list.');
     };
-    [['setWeeks', 'weeks'], ['setLecMin', 'lecMin'], ['setLabMin', 'labMin'], ['setBlended', 'blendedPct'], ['setLabLoad', 'labLoad'], ['setTarget', 'target'], ['setOverload', 'overload']].forEach(function (p) {
+    [['setWeeks', 'weeks'], ['setLecMin', 'lecMin'], ['setLabMin', 'labMin'], ['setBlended', 'blendedPct'], ['setLabLoad', 'labLoad'], ['setInternLoad', 'internshipLoadHours'], ['setTarget', 'target'], ['setOverload', 'overload']].forEach(function (p) {
       $(p[0]).onchange = function (e) { var v = parseFloat(e.target.value); if (isNaN(v) || v < 0) { e.target.value = settings.seat[p[1]]; return; } settings.seat[p[1]] = v; saveSettings(); refresh({ editor: true }); };
     });
     $('setAutoEnd').onchange = function (e) { settings.autoEnd = e.target.checked; saveSettings(); };
