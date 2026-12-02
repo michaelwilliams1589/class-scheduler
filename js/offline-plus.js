@@ -164,10 +164,59 @@ function askRemoval(model, question, opts, out) {
  return result;
 }
 
+function askCompoundAssignment(model, question, opts, out) {
+ const next = opts.compoundAssignment;
+ const parts = next ? null : question.match(/^(.+?)\s+and\s+((?:give|assign|transfer)\b.+)$/i);
+ if (!next && (!parts || !/\bgive\b/i.test(parts[1]))) return null;
+ const facts = {localCompound: true};
+ const getCourse = text => C.matchCourses(text, model).find(course => course.score >= 80);
+ const getPerson = text => {
+  const hits = C.matchInstructors(text, model, opts.instructors);
+  return hits.length === 1 ? hits[0] : null;
+ };
+ const codeFor = row => C.courseKey(C.get(model, row, 'SUBJECT'), C.get(model, row, 'COURSE_NUMBER'));
+ const belongsTo = (row, person) => C.instKeysMatch(C.meetingOf(model, row).instKey, person.instKey,
+  C.get(model, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), C.get(model, row, 'PRIMARY_INSTRUCTOR_LAST_NAME'));
+ const preview = text => C.askSchedule(model, text, {...opts, autoPlace: false, lastAskRowId: null, lastAskSection: null, askHistory: []});
+
+ if (next) {
+  const rows = model.rows.filter(row => codeFor(row) === next.course && belongsTo(row, next.from));
+  if (!rows.length) return out(next.from.label + ' has no ' + next.course + ' section in the current schedule to give to ' + next.to.label + '.', facts);
+  const result = preview('Give one of ' + next.from.label + '’s ' + next.course + ' classes to ' + next.to.label);
+  const valid = action => action?.type === 'reassign_section' && rows.some(row => row.id === action.rowId)
+   && action.first === next.to.first && action.last === next.to.last;
+  if (!valid(result.action)) return out('I couldn’t find an eligible ' + next.course + ' section to move from ' + next.from.label + ' to ' + next.to.label + '.', facts);
+  return {...result, autoApply: false, options: result.options.filter(option => valid(option.action)), facts};
+ }
+
+ if (!/\b(?:his|her|their)\b/i.test(parts[2])) return null;
+ const firstCourse = getCourse(parts[1]), secondCourse = getCourse(parts[2]);
+ const firstPerson = getPerson(parts[1]), secondPerson = getPerson(parts[2]);
+ if (!firstCourse || !secondCourse || !firstPerson || !secondPerson) {
+  return out('I found two changes. Please include the course code and instructor name for each one so I can preview them.', facts);
+ }
+ facts.nextAssignment = {course: secondCourse.key, from: firstPerson, to: secondPerson};
+ const firstRows = model.rows.filter(row => codeFor(row) === firstCourse.key);
+ if (firstRows.some(row => belongsTo(row, firstPerson))) {
+  return out(firstPerson.label + ' already has a ' + firstCourse.key + ' section. Review the second change when you’re ready.', facts);
+ }
+ const result = preview(firstRows.length
+  ? 'Reassign ' + firstCourse.key + ' to ' + firstPerson.label
+  : 'Add ' + firstCourse.key + ' for ' + firstPerson.label);
+ const valid = action => action?.first === firstPerson.first && action.last === firstPerson.last &&
+  (firstRows.length ? action.type === 'reassign_section' && firstRows.some(row => row.id === action.rowId)
+   : action.type === 'add_section' && C.courseKey(action.subject, action.number) === firstCourse.key);
+ if (!valid(result.action)) return out(result.answer + ' You can still review the second change.', facts);
+ return {...result, answer: 'First change: ' + result.answer, autoApply: false,
+  options: result.options.filter(option => valid(option.action)), facts};
+}
+
 function ask(model,q,opts={}){
  if(!model)return null;
  const s=opts.settings||{}, rules=opts.rules||s.seat||{}, people=opts.instructors||[], rows=model.rows||[], target=Number(rules.target)||15;
  const text=String(q).trim().toLowerCase(), out=(answer,facts={})=>({engine:'offline',intent:'analysis',answer,facts,options:[],action:null,autoApply:false});
+ const assignment = askCompoundAssignment(model, String(q).trim(), opts, out);
+ if (assignment) return assignment;
  const removal = askRemoval(model, String(q).trim(), opts, out);
  if (removal) return removal;
  const details = askScheduleDetails(model, String(q).trim(), opts, out);
