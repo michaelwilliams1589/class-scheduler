@@ -2095,4 +2095,53 @@ t('multi-space master schedule rows still parse when tabs became spaces', () => 
   assert.strictEqual(C.get(p.model, inst, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), 'Riley');
 });
 
+t('import exclusions match Tulsa and Tadd without mutating the source rows', () => {
+  const headers = ['SUBJECT', 'COURSE_NUMBER', 'CAMPUS_DESC', 'PRIMARY_INSTRUCTOR_FIRST_NAME', 'PRIMARY_INSTRUCTOR_LAST_NAME'];
+  const rows = [headers, ['DEMO', '1001', 'Tulsa Campus', 'Pat', 'Example'],
+    ['DEMO', '1002', 'Okmulgee', 'Tadd A.', 'Schowengerdt'], ['DEMO', '1003', 'Okmulgee', '', 'SCHOWENGERT, TADD'],
+    ['DEMO', '1004', 'Okmulgee', 'Pat', 'Schowengerdt'], ['DEMO', '1005', 'Okmulgee', 'Tadd', 'Example']];
+  const before = JSON.stringify(rows);
+  const model = C.modelFromAOA(rows);
+  assert.deepStrictEqual(C.excludeImportedRows(model), { skippedTulsa: 1, skippedInstructor: 2 });
+  assert.deepStrictEqual(model.rows.map(row => C.get(model, row, 'COURSE_NUMBER')), ['1004', '1005']);
+  assert.strictEqual(JSON.stringify(rows), before);
+});
+
+t('Carlos keeps a 9 AM minimum even with missing or earlier settings', () => {
+  assert.strictEqual(C.availabilityConflictN({ instructorRules: [] }, 'Carlos', 'Ize', 539), 1);
+  const settings = { instructorRules: [{ name: 'Carlos Ize', earliestStart: '08:00' }] };
+  assert.strictEqual(C.availabilityConflictN(settings, 'Carlos', 'Ize', 539), 1);
+  assert.strictEqual(C.availabilityConflictN(settings, 'Carlos', 'Ize', 540), 0);
+});
+
+t('a blocked Ask move offers alternatives that update the original row and preserve enrollment', () => {
+  const model = C.modelFromAOA([[...C.HEADERS, 'ACTUAL_ENROLLMENT']]);
+  const add = (number, first, start, end) => C.addRow(model, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: number, BUILDING: 'SET', ROOM: '101', M: 'M', W: 'W', F: 'F',
+    BEGIN_TIME: start, END_TIME: end, PRIMARY_INSTRUCTOR_FIRST_NAME: first, ACTUAL_ENROLLMENT: 7
+  }).row;
+  const row = add('2113', 'Ada', '0900', '0950');
+  add('1293', 'Pat', '1000', '1100');
+  const result = C.askSchedule(model, 'Move it to MWF 10:00 AM', {
+    lastAskRowId: row.id, anchors: [540, 600, 750], autoPlace: false
+  });
+  assert.ok(result.action.conflicts);
+  assert.ok(result.options.length);
+  const alternative = result.options[0].action;
+  assert.strictEqual(alternative.type, 'move_section');
+  assert.strictEqual(alternative.rowId, row.id);
+  assert.ok(C.applyScheduleAction(model, alternative).ok);
+  assert.strictEqual(model.rows.length, 2);
+  assert.strictEqual(C.get(model, row, 'ACTUAL_ENROLLMENT'), 7);
+  assert.strictEqual(C.findConflicts(model, {}).length, 0);
+});
+
+t('Ask offers an unassigned room when the schedule has no known rooms', () => {
+  const model = C.modelFromAOA([C.HEADERS]);
+  const result = C.askSchedule(model, 'Where can Fiber Optics fit?', {autoPlace: false});
+  assert.ok(result.options.length);
+  assert.strictEqual(result.options[0].room, '');
+  assert.strictEqual(result.autoApply, false);
+});
+
 console.log(n + ' tests passed');

@@ -609,8 +609,8 @@ body[data-drag="course"] td.cell.hot .cell-in::after, body[data-drag="course"] .
 /* Ask Schedule drawer */
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
 .btn-link { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; padding: 0; text-decoration: underline; }
-.ask-drawer { width: min(420px, 100vw); z-index: 65; }
-.ask-drawer .drawer-head { align-items: flex-start; gap: 8px; }
+.ask-drawer { width: min(420px, 100vw); z-index: 65; overflow: hidden; }
+.ask-drawer .drawer-head { align-items: flex-start; gap: 8px; flex-shrink: 0; }
 .ask-mode { display: flex; align-items: center; gap: 8px; margin-top: 4px; flex-wrap: wrap; }
 .ask-badge { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 99px; padding: 2px 8px; }
 .ask-badge.offline { background: var(--ok-soft); color: var(--ok); }
@@ -619,14 +619,14 @@ body[data-drag="course"] td.cell.hot .cell-in::after, body[data-drag="course"] .
 .ask-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px; border-bottom: 1px solid var(--border); }
 .ask-chips .chip { font-size: 12px; cursor: pointer; background: var(--panel2); border: 1px solid var(--border); border-radius: 99px; padding: 4px 9px; color: var(--text); }
 .ask-chips .chip:hover { border-color: var(--accent); color: var(--accent); }
-.ask-log { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.ask-log { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
 .ask-msg { max-width: 100%; border-radius: 12px; padding: 8px 10px; font-size: 13.5px; line-height: 1.45; }
 .ask-msg.user { align-self: flex-end; background: var(--accent); color: #fff; }
 .ask-msg.bot { align-self: stretch; background: var(--panel2); border: 1px solid var(--border); color: var(--text); }
 .ask-msg.bot .ask-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .ask-msg.bot .ask-opt { display: flex; justify-content: space-between; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font-size: 12.5px; }
-.ask-compose { display: flex; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--border); align-items: flex-end; }
-.ask-compose textarea { flex: 1; resize: none; min-height: 44px; max-height: 120px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font: inherit; background: var(--panel); color: var(--text); }
+.ask-compose { display: flex; flex-shrink: 0; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); align-items: flex-end; }
+.ask-compose textarea { flex: 1; min-width: 0; resize: none; min-height: 44px; max-height: 120px; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font: inherit; background: var(--panel); color: var(--text); }
 body.ask-open .app { margin-right: min(420px, 100vw); }
 @media (max-width: 820px) {
   body.ask-open .app { margin-right: 0; }
@@ -694,11 +694,15 @@ body.ask-open .app { margin-right: min(420px, 100vw); }
 .ask-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* v32 — Ask Schedule task row, inline AI setup, faculty rebalance grid */
-#askGeminiSetup {max-height:55vh;overflow:auto;padding:10px;border:1px solid var(--border,#888);border-radius:8px}
-#askGeminiSetup summary{cursor:pointer;font-weight:700}
+.ask-gemini-setup:not([open]) { display: none; }
+.ask-gemini-setup, .ask-examples { max-height: 45%; overflow: auto; flex: 0 1 auto; }
+.ask-gemini-setup { padding: 10px; border: 1px solid var(--border); border-radius: 8px; }
+.ask-examples { border-bottom: 1px solid var(--border); }
+.ask-gemini-setup summary, .ask-examples summary { cursor: pointer; font-weight: 700; }
+.ask-examples summary { padding: 8px 16px; }
+.ask-gemini-setup { margin-top: 8px; }
 #askAiMount section{padding:8px 0}
 #askAiMount .ai-key-row{flex-wrap:wrap}
-#askDrawer .ask-log{min-height:65px}
 .ask-start{padding:12px;border-bottom:1px solid var(--line,#aaa);font-size:.9rem}
 .ask-start p{margin:6px 0}
 .ask-task-row{display:flex;gap:6px;flex-wrap:wrap}
