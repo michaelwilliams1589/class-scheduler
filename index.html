@@ -765,9 +765,9 @@
       <label class="field"><span>Instructor</span><select id="wbInstructor"></select></label>
       <div id="wbInternshipLoadField" hidden>
         <div id="wbInternshipCalculator" hidden>
-          <label class="field"><span>Students enrolled in this section</span><input id="wbInternshipEnrollment" type="number" min="1" step="1" inputmode="numeric"></label>
+          <label class="field"><span>Students enrolled (for workload calculation)</span><input id="wbInternshipEnrollment" type="number" step="any" inputmode="numeric"></label>
           <button class="btn" id="wbCalculateInternshipLoad" type="button">Calculate base hours</button>
-          <p class="muted small">The OSUIT revised draft gives 1 base hour per 5 students, rounded up to the next whole hour and capped at the course credits. Enter any approved additional hours in the teaching-load field.</p>
+          <p class="muted small">The OSUIT revised draft gives 1 base hour per 5 students, rounded up to the next whole hour and capped at the course credits. Hours recalculate as you type. Save to update the instructor total. Enter approved additional hours in the teaching-load field.</p>
         </div>
         <label class="field"><span>Internship teaching-load hours</span><input id="wbInternshipLoad" type="number" min="0" step="any" inputmode="decimal"></label>
         <p id="wbInternshipLoadHint" class="muted small">Enter hours for 100% instructor responsibility. Leave blank to use the default in Settings. Catalog credits stay the same.</p>
@@ -818,6 +818,6 @@
 <script src="js/rebalance.js?v=33.2"></script>
 <script src="js/offline-plus.js?v=33.8"></script>
 <script src="js/planner.js?v=33.2"></script>
-<script src="js/app.js?v=33.22"></script>
+<script src="js/app.js?v=33.23"></script>
 </body>
 </html>
