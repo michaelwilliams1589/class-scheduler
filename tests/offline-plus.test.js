@@ -48,3 +48,31 @@ assert.equal(O.ask(calendar, 'What about Monday?', {askContext: roomConflict.fac
 assert.equal(O.ask(calendar, "Don't move Ada's class").action, null);
 assert.equal(O.ask(calendar, 'Why is the sky blue?'), null);
 console.log('Offline schedule details, real enrollment checks, and scoped conflict follow-ups passed.');
+
+const internships = C.modelFromAOA([C.HEADERS]);
+const internship = (crn, first = 'Amanda', course = '4112') => C.addRow(internships, {
+  SUBJECT: 'ETDE', COURSE_NUMBER: course, COURSE_REFERENCE_NUMBER: crn,
+  PRIMARY_INSTRUCTOR_FIRST_NAME: first, PRIMARY_INSTRUCTOR_LAST_NAME: 'Example',
+  TITLE_SHORT_DESC: 'Instrumentation Internship', SCHEDULE_DESC: 'Internship'
+}).row;
+const firstInternship = internship('90001');
+const secondMeeting = internship('90001');
+internship('90002');
+internship('90003', 'Pat');
+const originalInternships = JSON.stringify(internships);
+let removal = O.ask(internships, 'I need to take away one of Amandas internship classes');
+assert.match(removal.answer, /2 matching sections/);
+assert.equal(removal.action, null);
+removal = O.ask(internships, 'I just need to delete one whole class', {askContext: removal.facts.askContext});
+assert.match(removal.answer, /2 matching sections/);
+removal = O.ask(internships, 'delete one of Amandas capstone classes', {askContext: removal.facts.askContext});
+removal = O.ask(internships, '4112', {askContext: removal.facts.askContext});
+assert.match(removal.answer, /90001.*90002/);
+assert.doesNotMatch(removal.answer, /90003/);
+removal = O.ask(internships, '90001', {askContext: removal.facts.askContext});
+assert.deepEqual(removal.action.rowIds, [firstInternship.id, secondMeeting.id]);
+assert.equal(removal.autoApply, false);
+assert.equal(JSON.stringify(internships), originalInternships);
+secondMeeting.locked = true;
+assert.equal(O.ask(internships, 'Delete CRN 90001').action, null);
+console.log('Whole-section removal conversation and locked meeting checks passed.');

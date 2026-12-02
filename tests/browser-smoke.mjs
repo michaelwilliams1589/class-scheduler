@@ -132,7 +132,7 @@ try {
     const link = await evaluate("document.querySelector('#askAiMount .ai-setup a').href");
     assert.equal(link, 'https://aistudio.google.com/app/apikey');
     assert.equal(await evaluate(visible), true);
-    assert.equal(await evaluate("document.querySelector('#askOpenAiSettings').getAttribute('aria-expanded')"), 'true');
+    assert.equal(await evaluate("new Promise(resolve => setTimeout(() => resolve(document.querySelector('#askOpenAiSettings').getAttribute('aria-expanded')), 30))"), 'true');
     await click('askOpenAiSettings');
     assert.equal(await evaluate("document.querySelector('#askGeminiSetup').open"), false);
     await command('Emulation.setDeviceMetricsOverride', {width: 768, height: 1024, deviceScaleFactor: 1, mobile: true});
@@ -171,6 +171,32 @@ try {
     await click('btnRebalance');
     assert.equal(await evaluate("document.querySelector('#rbFrom').value"), '');
     assert.match(await evaluate("document.querySelector('#rbResult').textContent"), /target/);
+    await evaluate(`{
+      const schedule = ${current};
+      for (const crn of ['90001', '90001', '90002']) {
+        Core.addRow(schedule, {SUBJECT: 'ETDE', COURSE_NUMBER: '4112', COURSE_REFERENCE_NUMBER: crn,
+          PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum',
+          TITLE_SHORT_DESC: 'Synthetic Internship', SCHEDULE_DESC: 'Internship'});
+      }
+      window.addEventListener('beforeunload', event => {
+        event.stopImmediatePropagation();
+        localStorage.setItem('class_scheduler_state_v1', JSON.stringify(schedule));
+      }, {capture: true, once: true});
+    }`);
+    await loaded('Page.reload', {ignoreCache: true});
+    await click('btnAsk');
+    const countBeforeRemoval = await evaluate(current + '.rows.length');
+    for (const question of ['I need to take away one of Amandas internship classes',
+      'I just need to delete one whole class', 'delete one of Amandas capstone classes', '4112', '90001']) {
+      await evaluate(`document.querySelector('#askInput').value = ${JSON.stringify(question)}; document.querySelector('#askForm').requestSubmit()`);
+    }
+    assert.equal(await evaluate(current + '.rows.length'), countBeforeRemoval);
+    assert.equal(await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-apply]').textContent"), 'Remove this section');
+    await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-apply]').click()");
+    assert.equal(await evaluate(current + '.rows.length'), countBeforeRemoval - 2);
+    assert.equal(await evaluate(current + ".rows.filter(row => row.v.COURSE_REFERENCE_NUMBER === '90002').length"), 1);
+    await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-undo]').click()");
+    assert.equal(await evaluate(current + '.rows.length'), countBeforeRemoval);
     console.log('Passed tablet-sized Chromium checks for ' + url + ': paste, undo, drag/drop, Carlos availability, Excel import/export, offline Ask follow-up, setup link, reload, rebalance.');
   }
 } finally {
