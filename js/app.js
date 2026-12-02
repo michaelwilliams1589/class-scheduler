@@ -59,6 +59,10 @@
     var out = Object.assign({}, DEFAULT_SETTINGS, s);
     if (!Array.isArray(out.anchors) || !out.anchors.length) out.anchors = DEFAULT_SETTINGS.anchors.slice();
     out.seat = Object.assign({}, C.SEAT_DEFAULTS, out.seat || {}); out.catOverrides = out.catOverrides || {};
+    var internMig = C.migrateInternCatalogLoad(out);
+    out.seat = Object.assign({}, out.seat, internMig.seat || {});
+    out._migratedInternCatalog = internMig._migratedInternCatalog;
+    var internMigrated = !!internMig.changed;
     out.cohortMap = (out.cohortMap && typeof out.cohortMap === 'object') ? out.cohortMap : {};
     out.cohorts = Array.isArray(out.cohorts) ? out.cohorts : [];
     var wasEmpty = C.isEmptyCohortMap(out.cohortMap) && out.cohortsCleared !== true;
@@ -73,7 +77,7 @@
       out.aiModel = geminiMig.aiModel;
       try { localStorage.removeItem('class_scheduler_ai_meta'); } catch (e) {}
     }
-    if (wasEmpty || geminiMig.changed || seedChanged) {
+    if (wasEmpty || geminiMig.changed || seedChanged || internMigrated) {
       try { localStorage.setItem(SET_KEY, JSON.stringify(out)); } catch (e) {}
     }
     return out;
@@ -214,10 +218,10 @@
   function renderHoursStrip() {
     var el = $('hoursStrip'); if (!el) return;
     var list = hoursList(), r = settings.seat;
-    el.innerHTML = '<span class="hs-title" title="Teaching load = credit hours × % responsibility. Internships count as the Internship load hours setting (default 0). Target and overload are in Settings.">Instructor hours <small>target ' + r.target + '</small></span>' + list.map(function (e) {
+    el.innerHTML = '<span class="hs-title" title="Teaching load = credit hours × % responsibility. Internships count catalog credit hours by default (ETDE 2809 = 9h, ETDE 4112 = 12h). Target and overload are in Settings.">Instructor hours <small>target ' + r.target + '</small></span>' + list.map(function (e) {
       var st = C.loadStatus(e.hours, r), pct = Math.min(100, r.overload ? 100 * e.hours / r.overload : 0);
       var tip = instLabel(e) + ': ' + fmtH(e.hours) + ' hrs. ' + (e.breakdown ? e.breakdown + '. ' : '') + 'Click to show only their classes.';
-      var internLabel = C.formatInternTag(e);
+      var internLabel = C.formatInternTag(e, settings.seat);
       var internTag = internLabel ? '<span class="hs-intern" title="' + esc(e.breakdown) + '">' + esc(internLabel) + '</span>' : '';
       return '<button type="button" class="hs ' + st + (ui.hInst === e.key ? ' on' : '') + '" data-hinst="' + esc(e.key) + '" title="' + esc(tip) + '">' +
         '<span class="hs-n">' + esc(instLabel(e)) + internTag + '</span><span class="hs-h">' + fmtH(e.hours) + '</span><span class="hs-bar"><i style="width:' + pct + '%"></i></span><span class="hs-s">' + esc(loadLabel(e.hours)) + '</span></button>';
@@ -650,7 +654,7 @@
       Object.keys(tot).forEach(function (k) { if (!list.some(function (x) { return x.key === k; })) list.push({ key: k, first: tot[k].first, last: tot[k].last, hours: tot[k].hours, sections: tot[k].sections }); });
       h += '<h2>Instructor workload</h2><table class="pp-tbl"><thead><tr><th>Instructor</th><th>Sections</th><th>Teaching hours</th><th>Target</th><th>Status</th></tr></thead><tbody>' +
         list.map(function (e) { return '<tr><td>' + esc(instLabel(e)) + '</td><td>' + e.sections + '</td><td><b>' + fmtH(e.hours) + '</b></td><td>' + r.target + '</td><td>' + esc(loadLabel(e.hours)) + '</td></tr>'; }).join('') + '</tbody></table>' +
-        '<p class="pp-note">Teaching hours = catalog credit hours × % responsibility (each CRN counted once). Internships use the Internship load hours setting (default 0).</p>';
+        '<p class="pp-note">Teaching hours = catalog credit hours × % responsibility (each CRN counted once). Internships use catalog credit hours by default (ETDE 2809 = 9h, ETDE 4112 = 12h), or a flat override in Settings.</p>';
     }
     if (o.counts) {
       var cc = C.courseCounts(model);
@@ -2574,7 +2578,7 @@
   function fmtAnchorsText(list) { return list.map(C.fmt12).join(', '); }
   function openSettings() {
     $('anchorText').value = fmtAnchorsText(settings.anchors); $('anchorLabel').value = settings.anchorLabel;
-    var sr = settings.seat; $('setWeeks').value = sr.weeks; $('setLecMin').value = sr.lecMin; $('setLabMin').value = sr.labMin; $('setBlended').value = sr.blendedPct; $('setLabLoad').value = sr.labLoad; $('setInternLoad').value = sr.internshipLoadHours != null ? sr.internshipLoadHours : 0; $('setTarget').value = sr.target; $('setOverload').value = sr.overload; $('setAutoEnd').checked = !!settings.autoEnd; if ($('setClearCrns')) $('setClearCrns').checked = settings.clearCrnsOnImport !== false;
+    var sr = settings.seat; $('setWeeks').value = sr.weeks; $('setLecMin').value = sr.lecMin; $('setLabMin').value = sr.labMin; $('setBlended').value = sr.blendedPct; $('setLabLoad').value = sr.labLoad; $('setInternLoad').value = (sr.internshipLoadHours != null && sr.internshipLoadHours !== '') ? sr.internshipLoadHours : ''; $('setTarget').value = sr.target; $('setOverload').value = sr.overload; $('setAutoEnd').checked = !!settings.autoEnd; if ($('setClearCrns')) $('setClearCrns').checked = settings.clearCrnsOnImport !== false;
     previewAnchors(); $('setDuration').value = settings.defaultDuration; $('setBuilding').value = settings.defaultBuilding; $('setCampus').value = settings.defaultCampus || ''; $('setSnap').value = settings.snap;
     document.querySelectorAll('input[name=setTimeFmt]').forEach(function (r) { r.checked = r.value === settings.timeFormat; });
     $('setDateFmt').value = settings.dateFormat; $('setTheme').value = settings.theme;
@@ -2653,9 +2657,17 @@
       settings.anchors = C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT); settings.anchorLabel = '9/9/26'; saveSettings(); openSettings();
       if (model) refresh({ editor: true }); toast('Anchors reset to the 9/9/26 list.');
     };
-    [['setWeeks', 'weeks'], ['setLecMin', 'lecMin'], ['setLabMin', 'labMin'], ['setBlended', 'blendedPct'], ['setLabLoad', 'labLoad'], ['setInternLoad', 'internshipLoadHours'], ['setTarget', 'target'], ['setOverload', 'overload']].forEach(function (p) {
+    [['setWeeks', 'weeks'], ['setLecMin', 'lecMin'], ['setLabMin', 'labMin'], ['setBlended', 'blendedPct'], ['setLabLoad', 'labLoad'], ['setTarget', 'target'], ['setOverload', 'overload']].forEach(function (p) {
       $(p[0]).onchange = function (e) { var v = parseFloat(e.target.value); if (isNaN(v) || v < 0) { e.target.value = settings.seat[p[1]]; return; } settings.seat[p[1]] = v; saveSettings(); refresh({ editor: true }); };
     });
+    if ($('setInternLoad')) $('setInternLoad').onchange = function (e) {
+      var raw = String(e.target.value || '').trim();
+      if (raw === '') { settings.seat.internshipLoadHours = null; saveSettings(); refresh({ editor: true }); return; }
+      var v = parseFloat(raw);
+      if (isNaN(v) || v < 0) { e.target.value = (settings.seat.internshipLoadHours != null && settings.seat.internshipLoadHours !== '') ? settings.seat.internshipLoadHours : ''; return; }
+      settings.seat.internshipLoadHours = v;
+      saveSettings(); refresh({ editor: true });
+    };
     $('setAutoEnd').onchange = function (e) { settings.autoEnd = e.target.checked; saveSettings(); };
     if ($('setClearCrns')) $('setClearCrns').onchange = function (e) { settings.clearCrnsOnImport = e.target.checked; saveSettings(); };
     if ($('btnClearCrns')) $('btnClearCrns').onclick = clearAllCrns;

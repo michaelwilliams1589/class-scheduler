@@ -841,7 +841,7 @@
   };
   /** Seat-time and load rules. Defaults follow the OSU credit-hour rule (1 lecture credit = 50 min/wk for 16 weeks;
    *  1 lab credit = 3 contact hrs of 50 min). All values are editable in Settings. */
-  var SEAT_DEFAULTS = { weeks: 16, lecMin: 50, labMin: 150, blendedPct: 50, labLoad: 1, internshipLoadHours: 0, target: 15, overload: 18 };
+  var SEAT_DEFAULTS = { weeks: 16, lecMin: 50, labMin: 150, blendedPct: 50, labLoad: 1, internshipLoadHours: null, target: 15, overload: 18 };
   function courseKey(subj, num) { return (String(subj || '').trim().toUpperCase() + ' ' + String(num || '').trim()).trim(); }
   /** Catalog info for a course: {key,title,cr,lec,lab,kind,source}. `sched` = SCHEDULE_DESC text; `ov` = {cr,lec,lab} override. */
   function catalogInfo(subj, num, sched, ov) {
@@ -913,15 +913,38 @@
     var per = Math.ceil(weekly / ndays / 5) * 5;
     return clampMin(start + per);
   }
+  function usesCatalogInternLoad(rules) {
+    var r = rules || {};
+    return r.internshipLoadHours == null || r.internshipLoadHours === '';
+  }
+  function internLoadIsExcluded(rules) {
+    return !usesCatalogInternLoad(rules) && +rules.internshipLoadHours === 0;
+  }
+  /** One-time v20 migration: old default internshipLoadHours 0 → null (use catalog 9/12 cr). */
+  function migrateInternCatalogLoad(s) {
+    s = s || {};
+    var seat = Object.assign({}, s.seat || {});
+    var out = { seat: seat, _migratedInternCatalog: s._migratedInternCatalog, changed: false };
+    if (out._migratedInternCatalog === true) return out;
+    var v = seat.internshipLoadHours;
+    if (v === 0 || v === '0') {
+      seat.internshipLoadHours = null;
+    }
+    out._migratedInternCatalog = true;
+    out.changed = true;
+    return out;
+  }
   /** Teaching load for a section: credits × (% responsibility / 100); lab credits weighted by rules.labLoad.
-   *  Internships count as rules.internshipLoadHours (default 0), not the student credit hours (9 or 12). */
+   *  Internships default to catalog credit hours (ETDE 2809 = 9, ETDE 4112 = 12) × % responsibility.
+   *  A numeric rules.internshipLoadHours value (including 0) overrides that. */
   function loadHours(info, pct, rules) {
     var r = Object.assign({}, SEAT_DEFAULTS, rules || {});
     var intern = !!(info && (info.kind === 'internship' || info.isInternship));
     if (!info || (info.cr == null && !intern)) return 0;
     var p = (pct === '' || pct == null || isNaN(+pct)) ? 100 : +pct;
     if (intern) {
-      var ih = r.internshipLoadHours != null ? +r.internshipLoadHours : 0;
+      var useOverride = r.internshipLoadHours != null && r.internshipLoadHours !== '';
+      var ih = useOverride ? +r.internshipLoadHours : (info.cr != null ? +info.cr : 0);
       if (!isFinite(ih)) ih = 0;
       return Math.round(ih * p / 100 * 100) / 100;
     }
@@ -975,14 +998,14 @@
     });
     return Math.round(h * 100) / 100;
   }
-  /** Strip badge text, e.g. "2 interns (0h)" or "1 intern (2h)" — never a leading plus sign. */
-  function formatInternTag(e) {
+  /** Badge only when internships are explicitly excluded (override 0). Empty when catalog 9h/12h are in the total. Never a leading plus. */
+  function formatInternTag(e, rules) {
     var n = (e && e.internCount) || 0;
     if (!n && e && e.items) {
       n = 0;
       e.items.forEach(function (it) { if (it && it.intern) n++; });
     }
-    if (!n) return '';
+    if (!n || !internLoadIsExcluded(rules || {})) return '';
     var h = internLoadHoursOf(e);
     return n + ' intern' + (n === 1 ? '' : 's') + ' (' + (Math.round(h * 100) / 100) + 'h)';
   }
@@ -999,11 +1022,12 @@
     var s = parts.join(', ') || (e.sections && !e.internCount ? 'No hours' : '');
     var n = e.internCount || internParts.length;
     if (n) {
-      if (!s) s = '';
-      var internBit = ((r.internshipLoadHours || 0) === 0)
-        ? (n + ' internship' + (n === 1 ? '' : 's') + ' not counted')
-        : internParts.join(', ');
-      s = s ? (s + '; ' + internBit) : internBit;
+      if (internLoadIsExcluded(r)) {
+        var internBit = n + ' internship' + (n === 1 ? '' : 's') + ' not counted';
+        s = s ? (s + '; ' + internBit) : internBit;
+      } else {
+        s = parts.concat(internParts).join(', ');
+      }
     }
     return s || 'No sections';
   }
@@ -1801,12 +1825,15 @@
       var n = internRows.length;
       var catalogBit = 'In the official OSUIT catalog, ETDE 2809 Electrical/Electronics Internship is 9 credit hours for the AAS Electrical/Electronics Option, and ETDE 4112 Electrical/Electronics Instrumentation Internship is 12 credit hours for BT Semester 9. The AAS Instrumentation & Automation Option has no required internship.';
       var countBit = n ? ('This schedule has ' + n + ' internship section' + (n === 1 ? '' : 's') + ' (' + internNames.join(', ') + ').') : 'There are no internship sections on this schedule right now.';
-      var hoursBit = ih === 0
-        ? 'Those are student credit hours, not teaching-load hours. Internship load hours is set to 0 per section (the default), so internships do not inflate an instructor’s total.'
-        : ('Those are student credit hours, not teaching-load hours. Internships currently count as ' + ih + ' teaching-load hour' + (ih === 1 ? '' : 's') + ' per section — not the 9 or 12 student credit hours.');
+      var useCatalog = usesCatalogInternLoad(rules);
+      var hoursBit = useCatalog
+        ? 'By default those catalog hours count toward an instructor’s teaching load (ETDE 2809 = 9h, ETDE 4112 = 12h, times % responsibility).'
+        : (ih === 0
+          ? 'Internship load hours is currently set to 0, so internships are not counted in teaching-load totals.'
+          : ('Internship load hours is currently overridden to ' + ih + ' teaching-load hour' + (ih === 1 ? '' : 's') + ' per section — not the 9 or 12 catalog credit hours.'));
       result.intent = 'intern_load';
-      result.facts = { internshipLoadHours: ih, internLoadHours: ih, count: n, courses: internNames, etde2809Credits: 9, etde4112Credits: 12, instrumentationAasHasInternship: false };
-      result.answer = catalogBit + ' ' + hoursBit + ' ' + countBit + ' You can change the teaching-load value under ⚙ Settings → Seat time & teaching load → Internship load hours.';
+      result.facts = { internshipLoadHours: useCatalog ? null : ih, internLoadHours: useCatalog ? null : ih, usesCatalogInternLoad: useCatalog, count: n, courses: internNames, etde2809Credits: 9, etde4112Credits: 12, instrumentationAasHasInternship: false };
+      result.answer = catalogBit + ' ' + hoursBit + ' ' + countBit + ' You can override this under ⚙ Settings → Seat time & teaching load → Internship load hours (leave blank for catalog hours, or type 0 to exclude them).';
       return result;
     }
     if (parsed.intent === 'load') {
@@ -2057,7 +2084,7 @@
     EVENING_START: EVENING_START, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,
     appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow,
     CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare, catalogList: catalogList, splitTag: splitTag, methodFromShare: methodFromShare, calcSeatEnd: calcSeatEnd, clearCrns: clearCrns,
-    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown, internLoadHoursOf: internLoadHoursOf, formatInternTag: formatInternTag, courseCounts: courseCounts, formatCourseCountTip: formatCourseCountTip, isMwOnly: isMwOnly, countMwSections: countMwSections, convertMwToMwf: convertMwToMwf,
+    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown, internLoadHoursOf: internLoadHoursOf, formatInternTag: formatInternTag, usesCatalogInternLoad: usesCatalogInternLoad, internLoadIsExcluded: internLoadIsExcluded, migrateInternCatalogLoad: migrateInternCatalogLoad, courseCounts: courseCounts, formatCourseCountTip: formatCourseCountTip, isMwOnly: isMwOnly, countMwSections: countMwSections, convertMwToMwf: convertMwToMwf,
     daysOf: daysOf, applyDays: applyDays, isInternshipRow: isInternshipRow, placementConflicts: placementConflicts,
     slotOccupancy: slotOccupancy, pickPattern: pickPattern, placeableBlank: placeableBlank, placeableTimed: placeableTimed,
     durationFor: durationFor, autoPlace: autoPlace,
