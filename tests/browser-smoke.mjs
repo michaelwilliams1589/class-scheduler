@@ -58,6 +58,34 @@ try {
     assert.equal(await evaluate("getComputedStyle(document.querySelector('#btnAsk')).display"), 'none');
     await click('wbMoreTools');
     assert.notEqual(await evaluate("getComputedStyle(document.querySelector('#btnAsk')).display"), 'none');
+    const scheduleBeforeEstimate = await evaluate(current);
+    await click('btnInternshipCalc');
+    const estimate = "document.querySelector('#icResult').textContent";
+    assert.match(await evaluate(estimate), /positive whole number/);
+    async function setEstimateInput(id, value) {
+      await evaluate(`{ const input = document.getElementById(${JSON.stringify(id)});
+        input[typeof ${JSON.stringify(value)} === 'boolean' ? 'checked' : 'value'] = ${JSON.stringify(value)};
+        input.dispatchEvent(new Event('input', {bubbles: true})); }`);
+    }
+    await setEstimateInput('icEnrollment', '12');
+    assert.match(await evaluate(estimate), /Estimated load: 3 hours/);
+    await setEstimateInput('icExcess', true);
+    await setEstimateInput('icSiteVisit', true);
+    await setEstimateInput('icEnrollment', '45');
+    assert.match(await evaluate(estimate), /Estimated load: 10 hours.*more than 45/);
+    await setEstimateInput('icEnrollment', '46');
+    assert.match(await evaluate(estimate), /Estimated load: 11 hours/);
+    await setEstimateInput('icCourse', '12');
+    assert.match(await evaluate(estimate), /Estimated load: 11 hours.*more than 60/);
+    await setEstimateInput('icEnrollment', '61');
+    assert.match(await evaluate(estimate), /Estimated load: 14 hours/);
+    await setEstimateInput('icEnrollment', '0');
+    assert.match(await evaluate(estimate), /positive whole number/);
+    await setEstimateInput('icEnrollment', '4.5');
+    assert.match(await evaluate(estimate), /positive whole number/);
+    await evaluate("document.querySelector('#internshipCalcDialog button').click()");
+    assert.equal(await evaluate("document.querySelector('#internshipCalcDialog').open"), false);
+    assert.deepEqual(await evaluate(current), scheduleBeforeEstimate);
     await click('wbMoreTools');
     await click('wbCalendar');
     const beforePaste = await evaluate(current + '?.fileName');

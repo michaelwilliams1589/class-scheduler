@@ -2412,6 +2412,30 @@
       var q = parseInstructorText(nv); p.first = q.first; p.last = q.last; savePalette(); renderTrays(); renderHoursStrip(); renderInstLoadPanel();
     });
     $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
+    var internshipDialog = $('internshipCalcDialog');
+    var internshipEnrollment = $('icEnrollment');
+    function updateInternshipEstimate() {
+      var enrollment = internshipEnrollment.valueAsNumber;
+      var result = $('icResult');
+      if (!Number.isSafeInteger(enrollment) || enrollment < 1) {
+        result.textContent = 'Enter a positive whole number of students. The draft does not specify a load for zero enrollment.';
+        return;
+      }
+      var cap = Number($('icCourse').value);
+      var uncapped = Math.ceil(enrollment / 5);
+      var base = Math.min(uncapped, cap);
+      var siteVisit = Number($('icSiteVisit').checked);
+      var excess = Number($('icExcess').checked && uncapped > cap);
+      result.textContent = 'Estimated load: ' + (base + siteVisit + excess) + ' hours (' +
+        base + ' base + ' + siteVisit + ' contractual site visit + ' + excess + ' excess enrollment).' +
+        ($('icExcess').checked && uncapped <= cap ? ' The excess enrollment rider requires more than ' + (cap * 5) + ' students for this course.' : '');
+    }
+    internshipDialog.addEventListener('input', updateInternshipEstimate);
+    $('btnInternshipCalc').onclick = function () {
+      updateInternshipEstimate();
+      internshipDialog.showModal();
+      internshipEnrollment.focus();
+    };
     $('btnSettings').onclick = function () { openSettings(); };
     if ($('btnCohortSizes')) $('btnCohortSizes').onclick = openSizeDrawer;
     if ($('btnCohortSizesBar')) $('btnCohortSizesBar').onclick = openSizeDrawer;
