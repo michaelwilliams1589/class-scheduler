@@ -266,6 +266,13 @@ try {
     await click('btnWhiteboard');
     assert.equal(await evaluate("document.querySelector('#viewWhiteboard').hidden"), false);
     assert.match(await evaluate("document.querySelector('#wbSections').textContent"), /Semester 5.*Fiber Optic/);
+    await evaluate("document.querySelector('#hoursStrip [data-hinst=\"cullum|amanda\"]').click()");
+    assert.equal(await evaluate("document.querySelector('#wbFilterInstructor').value"), 'cullum|amanda');
+    assert.match(await evaluate("document.querySelector('#wbSections').textContent"), /Amanda Cullum/);
+    assert.doesNotMatch(await evaluate("document.querySelector('#wbSections').textContent"), /Darrel Cunningham|Carlos Ize/);
+    await evaluate("const filter = document.querySelector('#wbFilterInstructor'); filter.value = ''; filter.dispatchEvent(new Event('change'))");
+    assert.match(await evaluate("document.querySelector('#wbSections').textContent"), /Darrel Cunningham/);
+
     await evaluate("const wbSearch = document.querySelector('#wbSearch'); wbSearch.value = 'Fiber Optics'; wbSearch.dispatchEvent(new Event('input'))");
     assert.match(await evaluate("document.querySelector('#wbSections').textContent"), /ETDE 2183.*1 section/);
     assert.doesNotMatch(await evaluate("document.querySelector('#wbSections').textContent"), /ETDE 1363/);
@@ -275,8 +282,11 @@ try {
     await evaluate("document.querySelector('#wbSearch').value = ''; document.querySelector('#wbSearch').dispatchEvent(new Event('input'))");
 
     await click('wbAdd');
+    assert.equal(await evaluate("document.querySelector('#wbCourse').tagName"), 'SELECT');
+    assert.ok(await evaluate("document.querySelector('#whiteboardEdit').scrollHeight > document.querySelector('#whiteboardEdit').clientHeight"));
+
     await evaluate(`{
-      document.querySelector('#wbCourse').value = 'Fiber Optics';
+      document.querySelector('#wbCourse').value = 'ETDE 2183 Fiber Optic Fundamentals';
       document.querySelector('#wbDays').value = 'M';
       document.querySelector('#wbStart').value = '08:00';
       document.querySelector('#wbInstructor').value = 'ize|carlos';
@@ -305,7 +315,10 @@ try {
     assert.match(await evaluate("document.querySelector('#wbSeatTime').textContent"), /Seat time met/);
 
     await evaluate(`{
-      document.querySelector('#wbCourse').value = 'DEMO 7773 Whiteboard fixture';
+      const course = document.querySelector('#wbCourse');
+      course.value = 'custom';
+      course.dispatchEvent(new Event('change'));
+      document.querySelector('#wbCustomCourse').value = 'DEMO 7773 Whiteboard fixture';
       document.querySelector('#wbDays').value = 'M';
       document.querySelector('#wbStart').value = '17:10';
       document.querySelector('#wbEnd').value = '18:00';

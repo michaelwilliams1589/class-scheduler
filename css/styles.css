@@ -722,7 +722,9 @@ body.whiteboard-view .sidebar { display: none; }
 .whiteboard-row span { overflow-wrap: anywhere; }
 .whiteboard-row .muted { display: block; }
 .whiteboard-row.conflict { box-shadow: inset 3px 0 var(--danger); }
-#whiteboardEdit { width: min(470px, 94vw); }
+#whiteboardEdit { width: min(510px, 94vw); max-height: calc(100dvh - 24px); overflow: auto; }
+#whiteboardEdit input[type=time] { width: 100%; border: 1px solid var(--border); border-radius: 7px; padding: 6px 8px; background: var(--panel); }
+#whiteboardEdit .dialog-actions { position: sticky; bottom: 0; padding: 8px 0 2px; background: var(--panel); }
 #whiteboardEdit h2 { margin-top: 0; }
 #wbError { color: var(--danger); }
 .calendar-quick-add { border: 1px dashed var(--border); border-radius: 5px; background: var(--panel); color: var(--muted); width: 100%; cursor: pointer; }
