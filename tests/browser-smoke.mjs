@@ -286,13 +286,34 @@ try {
     assert.equal(await evaluate("document.querySelector('#whiteboardEdit').open"), true);
     await evaluate("document.querySelector('#wbInstructor').value = ''");
     await evaluate(`{
+      const days = document.querySelector('#wbDays');
+      days.value = 'MWF';
+      days.dispatchEvent(new Event('change'));
+      const anchors = document.querySelector('#wbAnchor');
+      anchors.selectedIndex = 1;
+      anchors.dispatchEvent(new Event('change'));
+    }`);
+    const fullEnd = await evaluate("document.querySelector('#wbEnd').value");
+    assert.match(fullEnd, /^\d\d:\d\d$/);
+    assert.match(await evaluate("document.querySelector('#wbSeatTime').textContent"), /Seat time met/);
+    await evaluate(`{
+      const percent = document.querySelector('#wbPercent');
+      percent.value = '50';
+      percent.dispatchEvent(new Event('input'));
+    }`);
+    assert.ok(await evaluate("document.querySelector('#wbEnd').value") < fullEnd);
+    assert.match(await evaluate("document.querySelector('#wbSeatTime').textContent"), /Seat time met/);
+
+    await evaluate(`{
       document.querySelector('#wbCourse').value = 'DEMO 7773 Whiteboard fixture';
       document.querySelector('#wbDays').value = 'M';
       document.querySelector('#wbStart').value = '17:10';
       document.querySelector('#wbEnd').value = '18:00';
+      document.querySelector('#wbEnd').dispatchEvent(new Event('input'));
       document.querySelector('#wbForm').requestSubmit();
     }`);
     assert.equal(await evaluate("document.querySelector('#whiteboardEdit').open"), false);
+    assert.equal(await evaluate(current + ".ext.f2f[JSON.parse(localStorage.getItem('class_scheduler_state_v1')).rows.find(row => row.v.COURSE_NUMBER === '7773').id]"), 50);
     const whiteboardId = await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '7773').id");
     await evaluate(`document.querySelector('[data-whiteboard-row="${whiteboardId}"]').click()`);
     await evaluate("document.querySelector('#wbDays').value = 'T'; document.querySelector('#wbForm').requestSubmit()");

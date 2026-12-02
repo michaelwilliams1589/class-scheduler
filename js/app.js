@@ -248,11 +248,14 @@
       row.cohort = val;
     }
   }
-  function infoOf(row) {
-    var key = C.courseKey(g(row, 'SUBJECT'), g(row, 'COURSE_NUMBER'));
+  function courseScheduleInfo(subject, number, schedule) {
+    var key = C.courseKey(subject, number);
     var ov = Object.assign({}, settings.catOverrides[key] || {});
-    if (ov.cr == null && model.ext && model.ext.credits && model.ext.credits[key] != null) ov.cr = model.ext.credits[key];
-    return C.catalogInfo(g(row, 'SUBJECT'), g(row, 'COURSE_NUMBER'), g(row, 'SCHEDULE_DESC'), Object.keys(ov).length ? ov : null);
+    if (ov.cr == null && model?.ext?.credits?.[key] != null) ov.cr = model.ext.credits[key];
+    return C.catalogInfo(subject, number, schedule, Object.keys(ov).length ? ov : null);
+  }
+  function infoOf(row) {
+    return courseScheduleInfo(g(row, 'SUBJECT'), g(row, 'COURSE_NUMBER'), g(row, 'SCHEDULE_DESC'));
   }
   function crnGroup(row) {
     var crn = String(g(row, 'COURSE_REFERENCE_NUMBER')).trim();
@@ -1949,22 +1952,80 @@
       return {v: room.key, l: roomLabel(room)};
     }), meeting ? roomKeyOf(meeting.bld, meeting.room) : '', 'Unassigned');
     $('wbError').hidden = true;
+    $('wbPercent').value = row ? Math.round(seatOf(row).share * 100) : 100;
+    $('wbAutoEnd').checked = !row;
+    fillSelect($('wbAnchor'), settings.anchors.map(function (minute) {
+      return {v: String(minute), l: C.fmt12(minute)};
+    }), '', 'Custom or choose later');
     updateWhiteboardTimeInputs();
     $('whiteboardEdit').showModal();
   }
 
+  function resolveWhiteboardCourse(course) {
+    if (parseClassText(course).subject) return course;
+    var query = courseSearchText(course);
+    var match = catalogEntries().find(function (entry) {
+      return courseSearchText(entry.title) === query || courseSearchText(entry.key) === query;
+    });
+    if (!match) {
+      var candidates = C.matchCourses(course, model).filter(function (entry) { return entry.score >= 90; });
+      if (candidates.length === 1) match = catalogEntry(candidates[0].key);
+    }
+    return match ? courseText(match) : course;
+  }
+
+  function whiteboardScheduleDraft() {
+    var row = whiteboardRowId == null ? null : rowById(whiteboardRowId);
+    var pattern = $('wbDays').value;
+    var share = $('wbPercent').value === '' ? null : Number($('wbPercent').value) / 100;
+    var online = pattern === 'online' || share === 0;
+    var start = online ? null : C.parseHM($('wbStart').value);
+    var days = online ? 0 : pattern.length;
+    var course = row ? '' : resolveWhiteboardCourse($('wbCourse').value.trim());
+    var parsed = parseClassText(course);
+    var info = row ? infoOf(row) : courseScheduleInfo(parsed.subject, parsed.number, '');
+    var dates = row ? {START_DATE: g(row, 'START_DATE'), END_DATE: g(row, 'END_DATE')} : C.termDefaults(model);
+    var weeks = C.termWeeks(dates.START_DATE, dates.END_DATE, settings.seat.weeks);
+    var req = C.seatTime(info, {rules: settings.seat, weeks: weeks, share: online ? 0 : share, days: days});
+    var otherMinutes = row ? crnGroup(row).reduce(function (total, meetingRow) {
+      var meeting = mt(meetingRow);
+      return total + (meetingRow !== row && meeting.scheduled ? meeting.days.length * (meeting.e - meeting.b) : 0);
+    }, 0) : 0;
+    var remaining = Math.max(0, req.weekly - otherMinutes);
+    var calculated = req.exempt ? null : C.endForSeat(start, days, remaining);
+    return {row: row, course: course, pattern: pattern, share: share, online: online, start: start,
+      days: days, req: req, otherMinutes: otherMinutes, calculated: calculated};
+  }
+
   function updateWhiteboardTimeInputs() {
-    var online = $('wbDays').value === 'online';
-    $('wbStart').disabled = $('wbEnd').disabled = online;
+    var draft = whiteboardScheduleDraft();
+    $('wbStart').disabled = $('wbEnd').disabled = $('wbAnchor').disabled = draft.online;
+    $('wbPercent').disabled = draft.pattern === 'online';
+    $('wbAutoEnd').disabled = draft.online;
+    $('wbAnchor').value = settings.anchors.includes(draft.start) ? String(draft.start) : '';
+    if ($('wbAutoEnd').checked && !draft.online) {
+      $('wbEnd').value = draft.calculated == null ? '' : C.toHHMM(draft.calculated).replace(/^(..)/, '$1:');
+    }
+    var end = C.parseHM($('wbEnd').value);
+    var scheduled = draft.days && draft.start != null && end > draft.start ? draft.days * (end - draft.start) : 0;
+    var seat = $('wbSeatTime');
+    if (draft.online || draft.req.exempt) {
+      seat.textContent = draft.online ? 'Online · no classroom seat time' : draft.req.why;
+    } else {
+      var check = C.seatCheck(draft.req, scheduled + draft.otherMinutes);
+      seat.textContent = draft.req.weekly + ' min/week required' +
+        (scheduled ? ' · ' + (end - draft.start) + ' min per meeting' : '') +
+        (check.status === 'met' ? ' · Seat time met' : scheduled ? ' · Short ' + check.short + ' min/week' : '');
+    }
   }
 
   function saveWhiteboardSection(event) {
     event.preventDefault();
-    var row = whiteboardRowId == null ? null : rowById(whiteboardRowId);
-    var course = $('wbCourse').value.trim();
-    var pattern = $('wbDays').value, online = pattern === 'online';
-    var start = online ? null : C.parseHM($('wbStart').value);
-    var end = online ? null : C.parseHM($('wbEnd').value);
+    var draft = whiteboardScheduleDraft();
+    var row = draft.row, course = draft.course, pattern = draft.pattern, online = draft.online;
+    var start = draft.start;
+    var autoEnd = $('wbAutoEnd').checked && !draft.req.exempt && draft.days;
+    var end = online ? null : autoEnd ? draft.calculated : C.parseHM($('wbEnd').value);
     function error(message) {
       $('wbError').textContent = message;
       $('wbError').hidden = false;
@@ -1972,27 +2033,23 @@
     if (whiteboardRowId != null && (!row || row.locked)) return error('That section is unavailable or locked.');
     if (!row && !course) return error('Choose a course or enter a course code and title.');
     if (!online && pattern && start == null) return error('Choose a start time or leave the days unset.');
+    if (!online && (draft.share == null || draft.share < 0 || draft.share > 1)) return error('Enter an in-person percentage from 0 to 100.');
+    if (!online && $('wbAutoEnd').checked && start != null && draft.days && !draft.req.exempt &&
+        (draft.calculated == null || (draft.calculated - start) * draft.days + draft.otherMinutes < draft.req.weekly)) {
+      if (draft.calculated == null) return error('Other meetings already meet the requirement. Enter an end time for this meeting manually.');
+      return error('This start time is too late to meet the weekly seat-time requirement.');
+    }
     if (end != null && (start == null || end <= start)) return error('End time must be after the start time.');
     var instructor = paletteInstructors().find(function (person) { return person.key === $('wbInstructor').value; });
     if (instructor && C.availabilityConflictN(settings, instructor.first, instructor.last, start)) {
       return error(C.availabilityMessage(C.instructorRuleFor(settings, instructor.first, instructor.last)));
     }
     var room = paletteRooms().find(function (entry) { return entry.key === $('wbRoom').value; });
-    if (!row && !parseClassText(course).subject) {
-      var query = courseSearchText(course);
-      var match = catalogEntries().find(function (entry) {
-        return courseSearchText(entry.title) === query || courseSearchText(entry.key) === query;
-      });
-      if (!match) {
-        var candidates = C.matchCourses(course, model).filter(function (entry) { return entry.score >= 90; });
-        if (candidates.length === 1) match = catalogEntry(candidates[0].key);
-      }
-      if (match) course = courseText(match);
-    }
     if (!mutate(function () {
       var target = row || addClassRow(course);
       var wasOnline = C.isOnlineRow(model, target);
-      if (online !== wasOnline) setDelivery(target, online ? 0 : 100);
+      var percent = online ? 0 : Math.round(draft.share * 100);
+      if (Math.round(seatOf(target).share * 100) !== percent) setDelivery(target, percent);
       if (!online || !wasOnline) {
         setDays(target, online ? [] : pattern.split(''));
         if (start != null && end == null) {
@@ -2436,7 +2493,29 @@
     $('wbSemester').onchange = renderWhiteboard;
     $('wbAdd').onclick = function () { openWhiteboardEdit(); };
     $('wbCancel').onclick = function () { $('whiteboardEdit').close(); };
-    $('wbDays').onchange = updateWhiteboardTimeInputs;
+    $('wbDays').onchange = function () {
+      if (this.value === 'online') $('wbPercent').value = 0;
+      else if ($('wbPercent').value === '0') $('wbPercent').value = 100;
+      $('wbAutoEnd').checked = true;
+      updateWhiteboardTimeInputs();
+    };
+    $('wbPercent').oninput = function () {
+      if (this.value && +this.value > 0 && $('wbDays').value === 'online') $('wbDays').value = '';
+      $('wbAutoEnd').checked = true;
+      updateWhiteboardTimeInputs();
+    };
+    $('wbAnchor').onchange = function () {
+      if (!this.value) { $('wbStart').focus(); return; }
+      $('wbStart').value = C.toHHMM(+this.value).replace(/^(..)/, '$1:');
+      $('wbAutoEnd').checked = true;
+      updateWhiteboardTimeInputs();
+    };
+    $('wbStart').oninput = $('wbCourse').oninput = updateWhiteboardTimeInputs;
+    $('wbAutoEnd').onchange = updateWhiteboardTimeInputs;
+    $('wbEnd').oninput = function () {
+      $('wbAutoEnd').checked = false;
+      updateWhiteboardTimeInputs();
+    };
     $('wbForm').onsubmit = saveWhiteboardSection;
     $('wbSections').onclick = function (event) {
       var section = event.target.closest('[data-whiteboard-row]');
@@ -2448,6 +2527,7 @@
         openWhiteboardEdit();
         var code = C.courseKey(g(example, 'SUBJECT'), g(example, 'COURSE_NUMBER'));
         $('wbCourse').value = [code, g(example, 'TITLE_SHORT_DESC')].filter(Boolean).join(' ');
+        updateWhiteboardTimeInputs();
       }
     };
 

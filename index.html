@@ -712,11 +712,17 @@
       <input id="wbCourse" list="wbCatalog" placeholder="Course code or title" autocomplete="off">
       <datalist id="wbCatalog"></datalist>
     </label>
-    <label class="field"><span>Days</span><select id="wbDays"></select></label>
+    <div class="two">
+      <label class="field"><span>Days</span><select id="wbDays"></select></label>
+      <label class="field"><span>In-person %</span><input type="number" id="wbPercent" min="0" max="100" step="1" required></label>
+    </div>
+    <label class="field"><span>Anchor start</span><select id="wbAnchor"></select></label>
     <div class="two">
       <label class="field"><span>Start</span><input type="time" id="wbStart"></label>
-      <label class="field"><span>End (optional)</span><input type="time" id="wbEnd"></label>
+      <label class="field"><span>End</span><input type="time" id="wbEnd"></label>
     </div>
+    <label class="check"><input type="checkbox" id="wbAutoEnd"> Calculate end from seat time</label>
+    <p class="small muted" id="wbSeatTime" aria-live="polite"></p>
     <div class="two">
       <label class="field"><span>Instructor</span><select id="wbInstructor"></select></label>
       <label class="field"><span>Room</span><select id="wbRoom"></select></label>
@@ -762,6 +768,6 @@
 <script src="js/rebalance.js?v=33.2"></script>
 <script src="js/offline-plus.js?v=33.8"></script>
 <script src="js/planner.js?v=33.2"></script>
-<script src="js/app.js?v=33.15"></script>
+<script src="js/app.js?v=33.16"></script>
 </body>
 </html>
