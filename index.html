@@ -39,6 +39,7 @@
     <button class="btn" type="button" id="btnDegreePlan">Degree plan</button>
     <button class="btn" id="btnPlanner" title="Review schedule health and compare three daytime timetable plans">🧭 Smart planner</button>
     <button class="btn" id="btnRebalance" title="Balance workloads or preview assignments when an instructor is leaving">👥 Faculty rebalance</button>
+    <button class="btn" type="button" id="btnInternshipCalc">Internship calculator</button>
     <button class="btn" id="btnSettings">⚙ Settings</button>
     <button class="btn" type="button" id="wbMoreTools" aria-expanded="false">More tools</button>
     <button class="icon-btn" id="btnTheme" title="Toggle light / dark" aria-label="Toggle theme">☾</button>
@@ -301,7 +302,7 @@
     </section>
     <section>
       <h3>Seat time &amp; teaching load</h3>
-      <p class="muted small">Required seat time = (lecture credits × lecture minutes + lab credits × lab minutes) × standard weeks, spread over the class's own term weeks and multiplied by the face-to-face share. Teaching load = credit hours × % responsibility. The provisional internship default is <b>3 teaching-load hours per section</b> at full responsibility. The catalog credits remain 9 for ETDE 2809 and 12 for ETDE 4112. Enter a flat load, leave the field blank to use catalog credits, or enter <b>0</b> to exclude internships. Enrollment-based internship load and hybrid workload rules are pending school guidance. The Instrumentation AAS has no internship.</p>
+      <p class="muted small">Required seat time = (lecture credits × lecture minutes + lab credits × lab minutes) × standard weeks, spread over the class's own term weeks and multiplied by the face-to-face share. Teaching load = credit hours × % responsibility. The provisional internship default is <b>3 teaching-load hours per section</b> at full responsibility. The catalog credits remain 9 for ETDE 2809 and 12 for ETDE 4112. Enter a flat load, leave the field blank to use catalog credits, or enter <b>0</b> to exclude internships. Use the Internship calculator to estimate enrollment-based load under the OSUIT revised draft. Hybrid workload rules are pending school guidance. The Instrumentation AAS has no internship.</p>
       <div class="two">
         <label class="field"><span>Standard term (weeks)</span><input type="number" id="setWeeks" min="1" max="20"></label>
         <label class="field"><span>Minutes / week per lecture credit</span><input type="number" id="setLecMin" min="0" max="300" step="5"></label>
@@ -433,6 +434,28 @@
 </dialog>
 
 <!-- Seat time calculator -->
+<dialog id="internshipCalcDialog" class="no-print" aria-labelledby="internshipCalcTitle">
+  <form method="dialog" novalidate>
+    <h2 id="internshipCalcTitle">Internship workload calculator</h2>
+    <p class="muted small">Estimate teaching load using the OSUIT Policy 2-001 revised draft. Estimates are for planning and do not change the schedule or faculty totals.</p>
+    <div class="two">
+      <label class="field"><span>Internship course</span><select id="icCourse">
+        <option value="9">ETDE 2809 · Associate (9 credits)</option>
+        <option value="12">ETDE 4112 · Bachelor's (12 credits)</option>
+      </select></label>
+      <label class="field"><span>Total students enrolled in this course</span><input id="icEnrollment" type="number" min="1" step="1" inputmode="numeric"></label>
+    </div>
+    <label class="field"><span>Maximum students per section (optional for a one-section estimate)</span><input id="icCapacity" type="number" min="1" step="1" inputmode="numeric"></label>
+    <p class="muted small">Use the section limit approved by your department. The revised draft sets workload rules and leaves section capacity to the department.</p>
+    <p class="muted small">Base load is 1 hour per 5 enrolled students, rounded up and capped at the course credits.</p>
+    <label class="radio"><input type="checkbox" id="icSiteVisit"> Add 1 hour for a contractual site visit required each term with timely documentation</label>
+    <label class="radio"><input type="checkbox" id="icExcess"> Add 1 hour if excess enrollment qualifies for the term rider</label>
+    <output id="icResult" class="field" aria-live="polite"></output>
+    <p class="muted small">Eligible summer coordination may add up to 1 hour separately, once per academic year per instructor or coordinator.</p>
+    <button class="btn" type="submit">Close</button>
+  </form>
+</dialog>
+
 <dialog id="seatDialog" class="no-print">
   <form method="dialog">
     <h2>⏱ Seat time calculator</h2>
@@ -783,6 +806,6 @@
 <script src="js/rebalance.js?v=33.2"></script>
 <script src="js/offline-plus.js?v=33.8"></script>
 <script src="js/planner.js?v=33.2"></script>
-<script src="js/app.js?v=33.19"></script>
+<script src="js/app.js?v=33.21"></script>
 </body>
 </html>
