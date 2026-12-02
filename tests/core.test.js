@@ -970,4 +970,49 @@ t('AI connection state, provider key pages, error messages, and Copy for any AI 
   assert.strictEqual(C.aiKeyFingerprint('abc'), fp1);
 });
 
+
+t('Gemini default migrates off gemini-2.0-flash and parses the suggested replacement model', () => {
+  assert.strictEqual(C.DEFAULT_GEMINI_MODEL, 'gemini-3.8-flash');
+  const msg = 'This model models/gemini-2.0-flash is no longer available. Please update your code to use models/gemini-3.8-flash for the latest features and improvements.';
+  assert.strictEqual(C.extractSuggestedAiModel(msg, 'gemini-2.0-flash'), 'gemini-3.8-flash');
+  assert.strictEqual(C.extractSuggestedAiModel({ status: 404, message: msg }, 'gemini-2.0-flash'), 'gemini-3.8-flash');
+  assert.ok(C.isDeprecatedModelError({ status: 400, message: msg }));
+  const a = C.migrateGeminiModel({ aiProvider: 'gemini', aiModel: 'gemini-2.0-flash' });
+  assert.strictEqual(a.changed, true);
+  assert.strictEqual(a.aiModel, 'gemini-3.8-flash');
+  assert.strictEqual(a.clearMeta, true);
+  const empty = C.migrateGeminiModel({ aiProvider: 'gemini', aiModel: '' });
+  assert.strictEqual(empty.changed, true);
+  assert.strictEqual(empty.aiModel, 'gemini-3.8-flash');
+  const already = C.migrateGeminiModel({ aiProvider: 'gemini', aiModel: 'gemini-3.8-flash' });
+  assert.strictEqual(already.changed, false);
+  const other = C.migrateGeminiModel({ aiProvider: 'openai', aiModel: 'gemini-2.0-flash' });
+  assert.strictEqual(other.changed, false);
+  const custom = C.migrateGeminiModel({ aiProvider: 'gemini', aiModel: 'gemini-1.5-pro' });
+  assert.strictEqual(custom.changed, false);
+});
+
+t('askSchedule: intern classes are not counted in instructor hours by default', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const intern = C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '4112', TITLE_SHORT_DESC: 'Instrumentation Internship', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum' }).row;
+  const intern2 = C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '2809', TITLE_SHORT_DESC: 'Electrical/Electronic Internship', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Carlos', PRIMARY_INSTRUCTOR_LAST_NAME: 'Ize' }).row;
+  const lect = C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '2183', TITLE_SHORT_DESC: 'Fiber Optic Fundamentals', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum' }).row;
+  const parsed = C.parseAsk('are the intern classes not counted in the hours toward the instructors');
+  assert.strictEqual(parsed.intent, 'intern_load');
+  const res = C.askSchedule(m, 'are the intern classes not counted in the hours toward the instructors', { rules: { internshipLoadHours: 0 } });
+  assert.strictEqual(res.intent, 'intern_load');
+  assert.strictEqual(res.facts.internshipLoadHours, 0);
+  assert.strictEqual(res.facts.internLoadHours, 0);
+  assert.strictEqual(res.facts.count, 2);
+  assert.ok(/not counted/i.test(res.answer));
+  assert.ok(/0/.test(res.answer));
+  assert.ok(/ETDE 4112/.test(res.answer) && /ETDE 2809/.test(res.answer));
+  assert.ok(/Settings/.test(res.answer) && /Internship load hours/.test(res.answer));
+  assert.ok(!/ETDE 2183/.test(res.answer));
+  const res2 = C.askSchedule(m, 'do internships count toward teaching load hours?', { rules: { internshipLoadHours: 3 } });
+  assert.strictEqual(res2.facts.internshipLoadHours, 3);
+  assert.ok(/3/.test(res2.answer));
+  assert.ok(/not the 9 or 12/.test(res2.answer));
+});
+
 console.log(n + ' tests passed');

@@ -1450,6 +1450,7 @@
     else if (/\bconflicts?\b/.test(q) && !action) intent = 'conflicts';
     else if (/\bseat\s*time\b|\bshort on minutes\b/.test(q)) intent = 'seat';
     else if (/\b(summary|overview|how many sections)\b/.test(q)) intent = 'summary';
+    else if (/\bintern(?:ship)?s?\b/.test(q) && /\b(hours?|load|counts?|counted|counting)\b/.test(q)) intent = 'intern_load';
     else if ((/\bhow many hours\b|\bhours does\b|\bteaching load\b|\bwho is over\b|\bwho has room\b|\bunder \d+\s*hours\b|\boverloaded\b|\bover 15\b/.test(q)) && !findFit) intent = 'load';
     else if (/\b(show|list|what('s| is))\b/.test(q) && /\bschedule\b/.test(q) && !/\bfiber|plc|class for\b/.test(q)) intent = 'schedule';
     else if (/\brooms? (are )?open\b|\bwhen is\b.*\bfree\b|\bfree in\b|\bopen(?:\s+at)?\b/.test(q) && !/\bwho has room\b/.test(q)) intent = 'rooms';
@@ -1760,6 +1761,30 @@
       result.facts = st;
       return result;
     }
+    if (parsed.intent === 'intern_load') {
+      var ih = rules.internshipLoadHours != null ? +rules.internshipLoadHours : 0;
+      if (!isFinite(ih) || ih < 0) ih = 0;
+      var internRows = [];
+      (model && model.rows ? model.rows : []).forEach(function (row) {
+        var info = catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'), get(model, row, 'SCHEDULE_DESC'));
+        if ((info && (info.kind === 'internship' || info.isInternship)) || isInternshipRow(model, row)) internRows.push({ row: row, info: info, course: courseName(model, row) || courseKey(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER')) });
+      });
+      var internNames = [];
+      internRows.forEach(function (it) {
+        var label = it.course || 'Internship';
+        if (internNames.indexOf(label) < 0) internNames.push(label);
+      });
+      var n = internRows.length;
+      var list = internNames.length ? internNames.join(', ') : 'ETDE 2809 or ETDE 4112';
+      var countBit = n ? ('This schedule has ' + n + ' internship section' + (n === 1 ? '' : 's') + ' (' + internNames.join(', ') + ').') : 'There are no internship sections on this schedule right now.';
+      var hoursBit = ih === 0
+        ? ('Yes — intern classes are not counted in teaching-load hours right now. Internship load hours is set to 0 per section (the default), so ' + list + ' do not inflate an instructor’s total.')
+        : ('Internships currently count as ' + ih + ' teaching-load hour' + (ih === 1 ? '' : 's') + ' per section — not the 9 or 12 student credit hours.');
+      result.intent = 'intern_load';
+      result.facts = { internshipLoadHours: ih, internLoadHours: ih, count: n, courses: internNames };
+      result.answer = hoursBit + ' ' + countBit + ' You can change this under ⚙ Settings → Seat time & teaching load → Internship load hours.';
+      return result;
+    }
     if (parsed.intent === 'load') {
       if (insts.length > 1 && /\bhours does\b|\bhow many hours\b/.test(parsed.q)) {
         result.answer = 'Which instructor did you mean: ' + insts.map(function (p) { return p.label; }).join(' or ') + '?';
@@ -1875,6 +1900,44 @@
 
   // ---------- AI connection status (no secrets stored here) ----------
   var AI_PROVIDER_LABELS = { gemini: 'Google Gemini', openai: 'OpenAI', claude: 'Anthropic Claude', grok: 'xAI Grok' };
+  var DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+  var LEGACY_GEMINI_MODELS = { 'gemini-2.0-flash': 1, 'models/gemini-2.0-flash': 1 };
+  function normalizeAiModelName(name) { return String(name || '').trim().replace(/^models\//, ''); }
+  function extractSuggestedAiModel(err, currentModel) {
+    var raw = '';
+    if (err && typeof err === 'object') raw = String(err.message || err.error || '');
+    else raw = String(err || '');
+    var cur = normalizeAiModelName(currentModel);
+    var prefer = raw.match(/(?:use|update(?: your code)? to use)\s+models\/([a-zA-Z0-9._-]+)/i);
+    if (prefer && prefer[1] && prefer[1] !== cur) return prefer[1];
+    var re = /models\/([a-zA-Z0-9._-]+)/g, m, names = [];
+    while ((m = re.exec(raw))) {
+      if (m[1] && m[1] !== cur && names.indexOf(m[1]) < 0) names.push(m[1]);
+    }
+    return names[0] || '';
+  }
+  function isDeprecatedModelError(err) {
+    var raw = '';
+    if (err && typeof err === 'object') raw = String(err.message || err.error || '');
+    else raw = String(err || '');
+    var status = (err && typeof err === 'object') ? (+err.status || +err.statusCode || 0) : 0;
+    return /no longer available|deprecated|not supported(?: for generateContent)?/i.test(raw) || ((status === 400 || status === 404) && /models\//.test(raw) && /use models\//i.test(raw));
+  }
+  function migrateGeminiModel(s) {
+    s = s || {};
+    var out = { aiProvider: s.aiProvider || 'off', aiModel: s.aiModel, changed: false, clearMeta: false };
+    if ((s.aiProvider || 'off') !== 'gemini') return out;
+    var m = normalizeAiModelName(s.aiModel);
+    if (!m || LEGACY_GEMINI_MODELS[m] || LEGACY_GEMINI_MODELS[String(s.aiModel || '').trim()]) {
+      if (m !== DEFAULT_GEMINI_MODEL) {
+        out.aiModel = DEFAULT_GEMINI_MODEL;
+        out.changed = true;
+        out.clearMeta = true;
+      }
+    }
+    return out;
+  }
+
   var AI_KEY_PAGES = {
     gemini: { id: 'gemini', name: 'Google Gemini', url: 'https://aistudio.google.com/apikey', button: 'Open Google Gemini API Keys ↗', note: 'free tier available' },
     openai: { id: 'openai', name: 'OpenAI', url: 'https://platform.openai.com/api-keys', button: 'Open OpenAI API Keys ↗', note: '' },
@@ -1974,7 +2037,7 @@
     daysOf: daysOf, applyDays: applyDays, isInternshipRow: isInternshipRow, placementConflicts: placementConflicts,
     slotOccupancy: slotOccupancy, pickPattern: pickPattern, placeableBlank: placeableBlank, placeableTimed: placeableTimed,
     durationFor: durationFor, autoPlace: autoPlace,
-    DEFAULT_DEPT_INSTRUCTORS: DEFAULT_DEPT_INSTRUCTORS, parseAsk: parseAsk, matchInstructors: matchInstructors, matchCourses: matchCourses, findPlacements: findPlacements, askSchedule: askSchedule, scheduleSummaryForAI: scheduleSummaryForAI, formatSlot: formatSlot, AI_PROVIDER_LABELS: AI_PROVIDER_LABELS, AI_KEY_PAGES: AI_KEY_PAGES, aiProviderLabel: aiProviderLabel, aiKeyPage: aiKeyPage, aiKeyFingerprint: aiKeyFingerprint, aiMetaValid: aiMetaValid, aiConnectionState: aiConnectionState, explainAiError: explainAiError, formatAskPromptForExternalAI: formatAskPromptForExternalAI, DEFAULT_EXTERNAL_AI_QUESTION: DEFAULT_EXTERNAL_AI_QUESTION
+    DEFAULT_DEPT_INSTRUCTORS: DEFAULT_DEPT_INSTRUCTORS, parseAsk: parseAsk, matchInstructors: matchInstructors, matchCourses: matchCourses, findPlacements: findPlacements, askSchedule: askSchedule, scheduleSummaryForAI: scheduleSummaryForAI, formatSlot: formatSlot, AI_PROVIDER_LABELS: AI_PROVIDER_LABELS, AI_KEY_PAGES: AI_KEY_PAGES, aiProviderLabel: aiProviderLabel, aiKeyPage: aiKeyPage, aiKeyFingerprint: aiKeyFingerprint, aiMetaValid: aiMetaValid, aiConnectionState: aiConnectionState, explainAiError: explainAiError, formatAskPromptForExternalAI: formatAskPromptForExternalAI, DEFAULT_EXTERNAL_AI_QUESTION: DEFAULT_EXTERNAL_AI_QUESTION, DEFAULT_GEMINI_MODEL: DEFAULT_GEMINI_MODEL, extractSuggestedAiModel: extractSuggestedAiModel, isDeprecatedModelError: isDeprecatedModelError, migrateGeminiModel: migrateGeminiModel, normalizeAiModelName: normalizeAiModelName
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof window !== 'undefined' ? window : globalThis);

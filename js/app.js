@@ -24,7 +24,7 @@
 
   var AI_KEY_STORE = 'class_scheduler_ai_key';
   var AI_META_STORE = 'class_scheduler_ai_meta';
-  var AI_MODELS = { gemini: 'gemini-2.0-flash', openai: 'gpt-4o-mini', claude: 'claude-sonnet-4-5', grok: 'grok-4-fast' };
+  var AI_MODELS = { gemini: C.DEFAULT_GEMINI_MODEL || 'gemini-3.8-flash', openai: 'gpt-4o-mini', claude: 'claude-sonnet-4-5', grok: 'grok-4-fast' };
   var aiTestState = { testing: false, error: '' };
   function loadAiKey() { try { return localStorage.getItem(AI_KEY_STORE) || ''; } catch (e) { return ''; } }
   function saveAiKey(k) { try { if (k) localStorage.setItem(AI_KEY_STORE, k); else localStorage.removeItem(AI_KEY_STORE); } catch (e) {} }
@@ -66,7 +66,12 @@
     out.cohorts = seeded.cohorts;
     out.cohortMap = seeded.cohortMap;
     out.cohortsCleared = seeded.cohortsCleared;
-    if (wasEmpty) {
+    var geminiMig = C.migrateGeminiModel(out);
+    if (geminiMig.changed) {
+      out.aiModel = geminiMig.aiModel;
+      try { localStorage.removeItem('class_scheduler_ai_meta'); } catch (e) {}
+    }
+    if (wasEmpty || geminiMig.changed) {
       try { localStorage.setItem(SET_KEY, JSON.stringify(out)); } catch (e) {}
     }
     return out;
@@ -2378,12 +2383,42 @@
       return j;
     });
   }
+  function geminiGenerateContent(key, modelName, text, maxOutputTokens) {
+    return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent?key=' + encodeURIComponent(key), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: text }] }], generationConfig: { temperature: 0, maxOutputTokens: maxOutputTokens || 5 } })
+    }).then(checkAiHttp);
+  }
+  function withGeminiModelFallback(key, modelName, run) {
+    return run(modelName).catch(function (err) {
+      var suggested = C.extractSuggestedAiModel(err, modelName);
+      if (suggested && suggested !== modelName) {
+        return run(suggested).catch(function (err2) {
+          var e = new Error(C.explainAiError(err, 'gemini') + ' Google suggested ' + suggested + ', but that model also failed' + (err2 && err2.message ? ' (' + err2.message + ')' : '') + '.');
+          e.status = err2.status || err.status;
+          e.suggestedModel = suggested;
+          throw e;
+        });
+      }
+      if (C.isDeprecatedModelError(err)) {
+        var msg = suggested
+          ? ('This Gemini model is no longer available. Try ' + suggested + ' in the Model field, then click Test & Connect again.')
+          : C.explainAiError(err, 'gemini');
+        var e2 = new Error(msg);
+        e2.status = err.status;
+        e2.suggestedModel = suggested || '';
+        throw e2;
+      }
+      throw err;
+    });
+  }
   function pingAiProvider(provider, key, modelName) {
+
     var req;
     if (provider === 'gemini') {
-      req = fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + '?key=' + encodeURIComponent(key), { method: 'GET' })
-        .then(checkAiHttp)
-        .then(function (j) { return { model: ((j && j.name) || '').replace(/^models\//, '') || modelName }; });
+      req = withGeminiModelFallback(key, modelName, function (name) {
+        return geminiGenerateContent(key, name, 'Reply OK', 5).then(function () { return { model: name }; });
+      });
     } else if (provider === 'claude') {
       req = fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
@@ -2422,12 +2457,12 @@
     renderAiStatus();
     pingAiProvider(provider, key, modelName).then(function (info) {
       var used = (info && info.model) || modelName;
-      saveAiMeta({ provider: provider, model: used, verifiedAt: Date.now(), keyFp: C.aiKeyFingerprint(key) });
-      if (!typedModel && used) {
+      if (used && settings.aiModel !== used) {
         settings.aiModel = used;
         if ($('setAiModel')) $('setAiModel').value = used;
         saveSettings();
       }
+      saveAiMeta({ provider: provider, model: used, verifiedAt: Date.now(), keyFp: C.aiKeyFingerprint(key) });
       aiTestState = { testing: false, error: '' };
       renderAiStatus();
       toast('Connected to ' + C.aiProviderLabel(provider) + (used ? ' (' + used + ')' : '') + '.');
@@ -2479,12 +2514,18 @@
     var user = 'Question: ' + question + '\n\nSchedule summary (no CRNs or IDs):\n' + JSON.stringify(summary) + (offline && offline.answer ? '\n\nOffline engine suggestion: ' + offline.answer : '');
     var req;
     if (provider === 'gemini') {
-      req = fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(modelName) + ':generateContent?key=' + encodeURIComponent(key), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: system + '\n\n' + user }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 1024 } })
-      }).then(checkAiHttp).then(function (j) {
-        var parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
-        return parts.map(function (x) { return x.text || ''; }).join('');
+      req = withGeminiModelFallback(key, modelName, function (name) {
+        return geminiGenerateContent(key, name, system + '\n\n' + user, 1024).then(function (j) {
+          var parts = (((j.candidates || [])[0] || {}).content || {}).parts || [];
+          return { model: name, text: parts.map(function (x) { return x.text || ''; }).join('') };
+        });
+      }).then(function (out) {
+        if (out && out.model && out.model !== modelName) {
+          settings.aiModel = out.model;
+          saveSettings();
+          if ($('setAiModel')) $('setAiModel').value = out.model;
+        }
+        return out && out.text || '';
       });
     } else if (provider === 'claude') {
       req = fetch('https://api.anthropic.com/v1/messages', {
@@ -2708,6 +2749,11 @@
           if (model && !confirm('Replace your current work with this backup?')) return;
           settings = Object.assign({}, DEFAULT_SETTINGS, d.settings || {});
           delete settings.apiKey; delete settings.aiKey; delete settings.aiApiKey; delete settings.aiMeta; delete settings.aiVerified;
+          var geminiMig = C.migrateGeminiModel(settings);
+          if (geminiMig.changed) {
+            settings.aiModel = geminiMig.aiModel;
+            if (geminiMig.clearMeta) clearAiMeta();
+          }
           saveSettings(); applyTheme();
           if (d.palette && Array.isArray(d.palette.instructors) && Array.isArray(d.palette.rooms)) { palette = d.palette; savePalette(); }
           ui.view = settings.view || 'board'; setModel(d.model); renderAiStatus(); toast('Backup restored.'); closeDrawers();
