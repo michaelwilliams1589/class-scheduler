@@ -1036,7 +1036,10 @@
     var nAdd = (plan.add || []).length, nRem = (plan.remove || []).length;
     if (!nAdd && !nRem) return toast('Nothing to sync — the calendar already matches your cohort sizes. Evening, Online, Internship, and protected instructors are left alone.', { ms: 5000 });
     var out;
-    mutate(function () { out = C.applyCohortSync(model, plan, { settings: settings }); }, { editor: true });
+    if (!mutate(function () { out = C.applyCohortSync(model, plan, { settings: settings }); }, { editor: true })) {
+      updateSizePanels();
+      return;
+    }
     var bits = [];
     if (out && out.addedCount) bits.push('added ' + out.addedCount + ' section' + (out.addedCount === 1 ? '' : 's') + ((plan.add || []).filter(function (a) { return a.placed; }).length ? ' to the calendar' : ''));
     if (out && out.removedCount) bits.push('removed ' + out.removedCount + ' extra daytime section' + (out.removedCount === 1 ? '' : 's'));

@@ -34,3 +34,21 @@ assert.deepEqual(C.degreePlanAudit(degreeSchedule, 'Semester 2 (AAS)').map(cours
 assert.equal(C.degreePlanAudit(degreeSchedule, 'Semester 9 (BT)')[0].status, 'offered');
 assert.ok(C.degreePlanAudit(null, 'Semester 5 (AAS)').some(course => course.key === 'ETDE 2183' && course.elective));
 assert.equal(JSON.stringify(degreeSchedule), degreeBefore);
+
+const trimSchedule = C.modelFromAOA([C.HEADERS]);
+const makeMeeting = (crn, first = 'Pat', last = 'Example') => C.addRow(trimSchedule, {
+  SUBJECT: 'ETDE', COURSE_NUMBER: '1293', COURSE_REFERENCE_NUMBER: crn,
+  PRIMARY_INSTRUCTOR_FIRST_NAME: first, PRIMARY_INSTRUCTOR_LAST_NAME: last,
+  M: 'M', BEGIN_TIME: '1000', END_TIME: '1100'
+}).row;
+makeMeeting('90001');
+makeMeeting('90001').locked = true;
+makeMeeting('90002');
+makeMeeting('90002', 'Carlos', 'Ize');
+const removable = makeMeeting('90003');
+const trimSettings = {cohortMap: C.DEFAULT_COHORT_MAP, cohortStudents: {'Semester 2 (AAS)': 0}};
+const trim = C.planCohortSync(trimSchedule, trimSettings);
+assert.deepEqual(trim.remove.map(section => section.id), [removable.id]);
+assert.equal(trim.skippedProtected.length, 2);
+C.applyCohortSync(trimSchedule, trim, {settings: trimSettings});
+assert.equal(trimSchedule.rows.length, 4);
