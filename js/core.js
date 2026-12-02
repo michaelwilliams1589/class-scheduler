@@ -1588,7 +1588,7 @@
   };
   /** Seat-time and load rules. Defaults follow the OSU credit-hour rule (1 lecture credit = 50 min/wk for 16 weeks;
    *  1 lab credit = 3 contact hrs of 50 min). All values are editable in Settings. */
-  var SEAT_DEFAULTS = { weeks: 16, lecMin: 50, labMin: 150, blendedPct: 50, labLoad: 1, internshipLoadHours: null, target: 15, overload: 18 };
+  var SEAT_DEFAULTS = { weeks: 16, lecMin: 50, labMin: 150, blendedPct: 50, labLoad: 1, internshipLoadHours: 3, target: 15, overload: 18 };
   function normalizeCourseNumber(num) {
     num = String(num == null ? '' : num).trim();
     if (/^\d+\.0+$/.test(num)) num = String(parseInt(num, 10));
@@ -1675,7 +1675,7 @@
     return clampMin(start + per);
   }
   function usesCatalogInternLoad(rules) {
-    var r = rules || {};
+    var r = Object.assign({}, SEAT_DEFAULTS, rules || {});
     return r.internshipLoadHours == null || r.internshipLoadHours === '';
   }
   function internLoadIsExcluded(rules) {
@@ -1696,8 +1696,8 @@
     return out;
   }
   /** Teaching load for a section: credits × (% responsibility / 100); lab credits weighted by rules.labLoad.
-   *  Internships default to catalog credit hours (ETDE 2809 = 9, ETDE 4112 = 12) × % responsibility.
-   *  A numeric rules.internshipLoadHours value (including 0) overrides that. */
+   *  Internships default to 3 teaching-load hours per section × % responsibility.
+   *  A numeric override changes that load; an explicit null uses catalog credit hours. */
   function loadHours(info, pct, rules) {
     var r = Object.assign({}, SEAT_DEFAULTS, rules || {});
     var intern = !!(info && (info.kind === 'internship' || info.isInternship));
@@ -3335,10 +3335,10 @@
       var countBit = n ? ('This schedule has ' + n + ' internship section' + (n === 1 ? '' : 's') + ' (' + internNames.join(', ') + ').') : 'There are no internship sections on this schedule right now.';
       var useCatalog = usesCatalogInternLoad(rules);
       var hoursBit = useCatalog
-        ? 'By default those catalog hours count toward an instructor’s teaching load (ETDE 2809 = 9h, ETDE 4112 = 12h, times % responsibility).'
+        ? 'This schedule’s settings use catalog hours for internship teaching load (ETDE 2809 = 9h, ETDE 4112 = 12h, times % responsibility).'
         : (ih === 0
           ? 'Internship load hours is currently set to 0, so internships are not counted in teaching-load totals.'
-          : ('Internship load hours is currently overridden to ' + ih + ' teaching-load hour' + (ih === 1 ? '' : 's') + ' per section — not the 9 or 12 catalog credit hours.'));
+          : ('The current setting counts ' + ih + ' teaching-load hour' + (ih === 1 ? '' : 's') + ' per section at 100% instructor responsibility.'));
       result.intent = 'intern_load';
       result.facts = { internshipLoadHours: useCatalog ? null : ih, internLoadHours: useCatalog ? null : ih, usesCatalogInternLoad: useCatalog, count: n, courses: internNames, etde2809Credits: 9, etde4112Credits: 12, instrumentationAasHasInternship: false };
       result.answer = catalogBit + ' ' + hoursBit + ' ' + countBit + ' You can override this under ⚙ Settings → Seat time & teaching load → Internship load hours (leave blank for catalog hours, or type 0 to exclude them).';

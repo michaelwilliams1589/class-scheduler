@@ -296,7 +296,7 @@
   function renderHoursStrip() {
     var el = $('hoursStrip'); if (!el) return;
     var list = hoursList(), r = settings.seat;
-    el.innerHTML = '<span class="hs-title" title="Teaching load = credit hours × % responsibility. Internships count catalog credit hours by default (ETDE 2809 = 9h, ETDE 4112 = 12h). Target and overload are in Settings.">Instructor hours <small>target ' + r.target + '</small></span>' + list.map(function (e) {
+    el.innerHTML = '<span class="hs-title" title="Teaching load = credit hours × % responsibility. The provisional internship default is 3 workload hours per section at full responsibility. Target and overload are in Settings.">Instructor hours <small>target ' + r.target + '</small></span>' + list.map(function (e) {
       var st = C.loadStatus(e.hours, r), pct = Math.min(100, r.overload ? 100 * e.hours / r.overload : 0);
       var tip = instLabel(e) + ': ' + fmtH(e.hours) + ' hrs. ' + (e.breakdown ? e.breakdown + '. ' : '') + 'Click to show only their classes.';
       var internLabel = C.formatInternTag(e, settings.seat);
@@ -866,7 +866,7 @@
       Object.keys(tot).forEach(function (k) { if (!list.some(function (x) { return x.key === k; })) list.push({ key: k, first: tot[k].first, last: tot[k].last, hours: tot[k].hours, sections: tot[k].sections }); });
       h += '<h2>Instructor workload</h2><table class="pp-tbl"><thead><tr><th>Instructor</th><th>Sections</th><th>Teaching hours</th><th>Target</th><th>Status</th></tr></thead><tbody>' +
         list.map(function (e) { return '<tr><td>' + esc(instLabel(e)) + '</td><td>' + e.sections + '</td><td><b>' + fmtH(e.hours) + '</b></td><td>' + r.target + '</td><td>' + esc(loadLabel(e.hours)) + '</td></tr>'; }).join('') + '</tbody></table>' +
-        '<p class="pp-note">Teaching hours = catalog credit hours × % responsibility (each CRN counted once). Internships use catalog credit hours by default (ETDE 2809 = 9h, ETDE 4112 = 12h), or a flat override in Settings.</p>';
+        '<p class="pp-note">Teaching hours = catalog credit hours × % responsibility (each CRN counted once). Internship load uses the per-section setting in Settings. The provisional default is 3 hours at full responsibility.</p>';
     }
     if (o.counts) {
       var cc = C.courseCounts(model);
