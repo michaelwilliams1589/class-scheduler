@@ -338,6 +338,42 @@ try {
     assert.ok(await evaluate("document.querySelector('#wbDays').value"));
     assert.match(await evaluate("document.querySelector('#wbStart').value"), /^\d\d:\d\d$/);
     await click('wbCancel');
+    await click('btnWhiteboard');
+    const previousWorkbook = await evaluate(current);
+    await evaluate(`{
+      const book = XLSX.utils.book_new();
+      const row = (code, title, crn) => Core.HEADERS.map(header => ({
+        SUBJECT: 'DEMO', COURSE_NUMBER: code, TITLE_SHORT_DESC: title,
+        COURSE_REFERENCE_NUMBER: crn, M: 'M', BEGIN_TIME: '1000', END_TIME: '1050'
+      })[header] || '');
+      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Notes'], ['Planning draft']]), 'Notes');
+      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([Core.HEADERS, row('8103', 'First sheet', '90011')]), 'First term');
+      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([Core.HEADERS, row('8203', 'Second sheet', '90012'), row('8303', 'Another section', '90013')]), 'Second term');
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([XLSX.write(book, {type: 'array', bookType: 'xlsx'})], 'whiteboard-fixture.xlsx'));
+      const input = document.querySelector('#wbExcelInput');
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change'));
+    }`);
+    await evaluate(`new Promise((resolve, reject) => {
+      let attempts = 50;
+      const timer = setInterval(() => {
+        if (document.querySelector('#wbExcelDialog').open) { clearInterval(timer); resolve(); }
+        else if (!--attempts) { clearInterval(timer); reject(new Error('Worksheet chooser timed out')); }
+      }, 25);
+    })`);
+    assert.deepEqual(await evaluate("[...document.querySelector('#wbExcelSheet').options].map(option => option.textContent)"),
+      ['Choose worksheet', 'First term', 'Second term']);
+    await evaluate("window.confirm = () => true; document.querySelector('#wbExcelSheet').value = '1'; document.querySelector('#wbExcelForm').requestSubmit()");
+    assert.equal(await evaluate(current + '.sheetName'), 'Second term');
+    assert.equal(await evaluate(current + '.rows.length'), 2);
+    assert.match(await evaluate("document.querySelector('#wbSections').textContent"), /8203.*8303/);
+    await evaluate("document.querySelector('[data-whiteboard-row]').click()");
+    assert.equal(await evaluate("document.querySelector('#wbStart').value"), '10:00');
+    await click('wbCancel');
+    assert.equal(await evaluate(current + '.rows[0].v.COURSE_REFERENCE_NUMBER'), '90012');
+    await click('btnUndo');
+    assert.deepEqual(await evaluate(current), previousWorkbook);
     console.log('Passed tablet-sized Chromium checks for ' + url + ': paste, undo, drag/drop, Carlos availability, Excel import/export, offline Ask follow-up, setup link, reload, rebalance.');
   }
 } finally {

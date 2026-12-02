@@ -146,11 +146,7 @@
 
   /** Parse an array-of-arrays (first header row detected) into a model. */
   function modelFromAOA(aoa) {
-    var hi = 0;
-    for (var i = 0; i < Math.min(aoa.length, 15); i++) {
-      var ns = (aoa[i] || []).map(norm);
-      if (ns.indexOf('COURSE_REFERENCE_NUMBER') >= 0 || (ns.indexOf('SUBJECT') >= 0 && ns.indexOf('COURSE_NUMBER') >= 0)) { hi = i; break; }
-    }
+    var hi = Math.max(0, bannerHeaderIndex(aoa));
     var headers = (aoa[hi] || []).map(function (h) { return h == null ? '' : String(h); });
     while (headers.length && headers[headers.length - 1] === '') headers.pop();
     var warnings = [];
@@ -1024,6 +1020,9 @@
   function looksLikeHeader(row) {
     var ns = (row || []).map(norm);
     return ns.indexOf('COURSE_REFERENCE_NUMBER') >= 0 || (ns.indexOf('SUBJECT') >= 0 && ns.indexOf('COURSE_NUMBER') >= 0);
+  }
+  function bannerHeaderIndex(aoa) {
+    return aoa.slice(0, 15).findIndex(looksLikeHeader);
   }
   function isTulsaText(str) {
     return /\bTulsa\b/i.test(String(str == null ? '' : str));
@@ -3789,7 +3788,7 @@
     HEADERS: HEADERS, DAYS: DAYS, DAY_NAMES: DAY_NAMES, DEFAULT_ANCHORS_TEXT: DEFAULT_ANCHORS_TEXT, DURATION_PRESETS: DURATION_PRESETS,
     norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, clampMin: clampMin, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
     parseAnchorList: parseAnchorList, parseDate: parseDate, formatDateOut: formatDateOut, fmtDateShort: fmtDateShort,
-    modelFromAOA: modelFromAOA, normalizeRow: normalizeRow, get: get, set: set, meetingOf: meetingOf, courseName: courseName,
+    modelFromAOA: modelFromAOA, bannerHeaderIndex: bannerHeaderIndex, normalizeRow: normalizeRow, get: get, set: set, meetingOf: meetingOf, courseName: courseName,
     degreePlanAudit: degreePlanAudit, DEFAULT_COHORTS: DEFAULT_COHORTS, DEFAULT_COHORT_MAP: DEFAULT_COHORT_MAP, officialCohortName: officialCohortName, isEmptyCohortMap: isEmptyCohortMap, seedCohortSettings: seedCohortSettings, cohortNameList: cohortNameList, cohortNameOf: cohortNameOf, canonicalCohortName: canonicalCohortName, shortCohort: shortCohort, cohortOf: cohortOf, DEFAULT_COHORT_CAP: DEFAULT_COHORT_CAP, DEFAULT_INSTRUCTOR_RULES: DEFAULT_INSTRUCTOR_RULES, cohortStudentsMap: cohortStudentsMap, studentsInCohort: studentsInCohort, cohortCapOf: cohortCapOf, sectionsNeeded: sectionsNeeded, seedInstructorRules: seedInstructorRules, instructorRulesOf: instructorRulesOf, ruleMatchesInstructor: ruleMatchesInstructor, instructorRuleFor: instructorRuleFor, earliestStartMin: earliestStartMin, availabilityConflictN: availabilityConflictN, availabilityMessage: availabilityMessage, sectionIsProtectedFromTrim: sectionIsProtectedFromTrim, uniqueCourseSections: uniqueCourseSections, cohortSectionNeeds: cohortSectionNeeds, planCohortTrim: planCohortTrim, applyCohortTrim: applyCohortTrim, planCohortSync: planCohortSync, applyCohortSync: applyCohortSync, syncCohortSections: syncCohortSections, rankedInstructorsForCourse: rankedInstructorsForCourse, mergeAskResult: mergeAskResult, applyScheduleAction: applyScheduleAction, isCalendarAskAction: isCalendarAskAction, askActionConflicts: askActionConflicts, askSectionSnapshot: askSectionSnapshot, extractSchedulerAction: extractSchedulerAction, formatHoursDelta: formatHoursDelta, hoursOfTotals: hoursOfTotals, instKeysMatch: instKeysMatch, formatAskActionConfirm: formatAskActionConfirm, isReassignAsk: isReassignAsk, instructorsForReassign: instructorsForReassign, planReassignForInstructor: planReassignForInstructor, combineSections: combineSections, otherSectionsOfCourse: otherSectionsOfCourse, sectionSnapshot: sectionSnapshot, autoCohortForNumber: autoCohortForNumber, autoGroupCohorts: autoGroupCohorts, extractCohortFromQuestion: extractCohortFromQuestion, resolveCohortSettings: resolveCohortSettings, canCohortTakeBoth: canCohortTakeBoth, findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,
     parseDelimited: parseDelimited, looksLikeHeader: looksLikeHeader, parsePaste: parsePaste, modelToTSV: modelToTSV,
     looksLikeBannerSearch: looksLikeBannerSearch, parseBannerSearch: parseBannerSearch, shortBuilding: shortBuilding, decodeHtml: decodeHtml, isTulsaText: isTulsaText, isTulsaRow: isTulsaRow, stripTulsaRows: stripTulsaRows, excludeImportedRows: excludeImportedRows, looksLikeMasterSchedule: looksLikeMasterSchedule, looksLikeMasterScheduleAOA: looksLikeMasterScheduleAOA, parseMasterSchedule: parseMasterSchedule, parseMasterScheduleFromAOA: parseMasterScheduleFromAOA, parseMasterTimeRange: parseMasterTimeRange, catalogCourseFromTitle: catalogCourseFromTitle, assignImportedDays: assignImportedDays,
