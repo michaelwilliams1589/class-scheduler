@@ -521,8 +521,12 @@
     var m = mt(row);
     return [cname(row), g(row, 'TITLE_SHORT_DESC'), g(row, 'COURSE_REFERENCE_NUMBER'), g(row, 'CAMPUS_DESC'), m.bld, m.room, m.instName, g(row, 'SCHEDULE_DESC'), cohortOf(row)].join(' ').toLowerCase();
   }
+  function courseSearchText(value) {
+    return String(value || '').trim().toLowerCase()
+      .replace(/\bfibre\b/g, 'fiber').replace(/\boptics\b/g, 'optic');
+  }
   function sidebarRows() {
-    var q = ui.q.trim().toLowerCase();
+    var q = courseSearchText(ui.q);
     return rowsOf().filter(function (r) {
       var m = mt(r);
       if (ui.status === 'unscheduled' && m.scheduled) return false;
@@ -532,7 +536,7 @@
       if (ui.subject && g(r, 'SUBJECT') !== ui.subject) return false;
       if (ui.gCourse && courseKeyOf(r) !== ui.gCourse) return false;
       if (ui.gCohort && cohortOf(r) !== ui.gCohort) return false;
-      if (q && rowText(r).indexOf(q) < 0) return false;
+      if (q && !courseSearchText(rowText(r)).includes(q)) return false;
       return true;
     });
   }
@@ -1637,10 +1641,10 @@
   }
   function renderCatalogPalette() {
     var box = $('catalogPills'); if (!box) return;
-    var q = (($('catalogSearch') && $('catalogSearch').value) || '').trim().toLowerCase();
+    var q = courseSearchText($('catalogSearch').value);
     var list = catalogEntries().filter(function (c) {
       if (!q) return true;
-      return (c.key + ' ' + (c.title || '') + ' ' + (c.split || '')).toLowerCase().indexOf(q) >= 0;
+      return courseSearchText(c.key + ' ' + (c.title || '') + ' ' + (c.split || '')).includes(q);
     });
     var cc = $('catalogCount'); if (cc) cc.textContent = list.length ? '(' + list.length + ')' : '';
     box.innerHTML = list.length ? list.map(coursePillHTML).join('') : '<span class="none">' + (q ? 'No matching courses.' : 'No catalog courses yet.') + '</span>';
@@ -1665,7 +1669,11 @@
       if (extra && extra.room) applyRoom(row, extra.room);
     }, { editor: false });
     flashLater(id);
-    ui.status = ui.status === 'unscheduled' ? 'all' : ui.status;
+    if (ui.status === 'unscheduled' || ui.status === 'problem') {
+      ui.status = 'all';
+      renderFilters();
+      renderSidebar();
+    }
     toast(placedCourseToast(rowById(id)), { undo: true });
     reportConflicts(id);
     return id;
@@ -3048,7 +3056,11 @@
         else applyCalculatedEnd(row);
       }, { editor: true, preventConflicts: true })) return null;
       flashLater(appliedId);
-      if (ui.status === 'unscheduled') ui.status = 'all';
+      if (ui.status === 'unscheduled' || ui.status === 'problem') {
+        ui.status = 'all';
+        renderFilters();
+        renderSidebar();
+      }
       toastMsg = (action.subject + ' ' + action.number) + ' → ' + action.days + ' ' + C.fmt12(action.begin) + '–' + C.fmt12(action.end) + ((action.building || action.room) ? ' in ' + ((action.building || '') + ' ' + (action.room || '')).trim() : '');
       reportConflicts(appliedId);
       ok = true;

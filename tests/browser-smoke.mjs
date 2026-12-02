@@ -189,6 +189,10 @@ try {
     }`);
     await loaded('Page.reload', {ignoreCache: true});
     await click('btnAsk');
+    await evaluate("document.querySelector('#statusSeg [data-status=unscheduled]').click()");
+    await evaluate("const search = document.querySelector('#search'); search.value = 'Fiber Optics'; search.dispatchEvent(new Event('input'))");
+    await evaluate("const catalog = document.querySelector('#catalogSearch'); catalog.value = 'Fibre Optics'; catalog.dispatchEvent(new Event('input'))");
+    assert.equal(await evaluate("Boolean(document.querySelector('#catalogPills [data-pk=\"ETDE 2183\"]'))"), true);
     const compoundQuestion = 'I need create one fiber optic class for amand and give one of her electronic devices and standards classes to darrel';
     const beforeCompound = await evaluate(current);
     await evaluate(`document.querySelector('#askInput').value = ${JSON.stringify(compoundQuestion)}; document.querySelector('#askForm').requestSubmit()`);
@@ -196,6 +200,8 @@ try {
     assert.match(await evaluate("document.querySelector('#askLog .ask-msg:last-child').textContent"), /First change:.*2183.*Amanda/);
     await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-apply]').click()");
     assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '2183').v.PRIMARY_INSTRUCTOR_FIRST_NAME"), 'Amanda');
+    assert.equal(await evaluate("document.querySelector('#statusSeg .on').dataset.status"), 'all');
+    assert.match(await evaluate("document.querySelector('#sectionList').textContent"), /ETDE 2183.*Fiber Optic Fundamentals/);
     await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-next-assignment]').click()");
     assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '1363').v.PRIMARY_INSTRUCTOR_FIRST_NAME"), 'Amanda');
     await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-apply]').click()");
