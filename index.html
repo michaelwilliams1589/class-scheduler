@@ -33,7 +33,7 @@
     <button class="badge-btn ok" id="conflictBadge" title="Instructor, room, student-cohort, and availability conflicts">✓ No conflicts</button>
     <button class="btn primary" id="btnAsk" title="Ask Schedule (Ctrl+/)">✨ Ask Schedule</button>
     <button class="btn" id="btnHelp" title="Open the How-To Guide">❓ How-To Guide</button>
-    <button class="btn" id="btnRefreshCal" title="Sync cohort sizes to the calendar and refresh instructor hours">🔄 Refresh</button>
+    <button class="btn" id="btnRefreshCal" title="Refresh the calendar display and instructor hours">🔄 Refresh</button>
     <button class="btn" id="btnCohortSizes" title="Enter cohort headcounts, add missing sections or trim extras, and refresh instructor hours">👥 Cohort Sizes</button>
     <button class="btn" type="button" id="btnDegreePlan">Degree plan</button>
     <button class="btn" id="btnPlanner" title="Review schedule health and compare three daytime timetable plans">🧭 Smart planner</button>
@@ -122,7 +122,7 @@
       <label>Campus <select id="gCampus"><option value="">All</option></select></label>
       <label>Cohort <select id="gCohort" title="Show one student cohort’s timetable"><option value="">All</option></select></label>
       <button type="button" class="btn small" id="btnCohortSizesBar" title="Enter cohort headcounts, add missing sections or trim extras, and refresh instructor hours">👥 Cohort Sizes</button>
-      <button type="button" class="btn small" id="btnRefreshCalBar" title="Sync cohort sizes to the calendar and refresh instructor hours">🔄 Refresh</button>
+      <button type="button" class="btn small" id="btnRefreshCalBar" title="Refresh the calendar display and instructor hours">🔄 Refresh</button>
       <label>Color by
         <select id="colorMode">
           <option value="course">Course</option><option value="room">Room</option>
@@ -260,7 +260,7 @@
         <label class="field"><span>Default face-to-face section cap</span><input type="number" id="setCohortCap" min="1" max="200" value="12"></label>
         <label class="check" style="align-self:end"><input type="checkbox" id="setAutoTrim"> Auto-sync sections when student counts change (add missing and trim extras)</label>
       </div>
-      <p class="muted small"><b>Online and Internship classes are uncapped</b> and are never auto-trimmed for headcount. When a student count changes, missing face-to-face sections are <b>added and placed</b> on the calendar and extra latest daytime sections are trimmed — instructor hours update immediately. Evening 6:00–9:00 PM classes and protected instructors (Carlos can only work after 9:00 AM) are left alone. You can Undo. Use <b>🔄 Apply &amp; Refresh Calendar</b> in <b>👥 Cohort Sizes</b> or <b>🔄 Refresh</b> in the toolbar anytime.</p>
+      <p class="muted small"><b>Online and Internship classes are uncapped</b> and are never auto-trimmed for headcount. When a student count changes, missing face-to-face sections are <b>added and placed</b> on the calendar and extra latest daytime sections are trimmed — instructor hours update immediately. Evening 6:00–9:00 PM classes and protected instructors (Carlos can only work after 9:00 AM) are left alone. You can Undo. Use <b>🔄 Apply &amp; Refresh Calendar</b> in <b>👥 Cohort Sizes</b> to apply pending section changes.</p>
       <h4>Students in each cohort</h4>
       <div id="cohortStudentBox" class="cohort-students"></div>
       <div class="row-gap">
@@ -588,7 +588,7 @@
       </ul>
       <p><b>Edit or reset the map.</b> Open <b>⚙ Settings → Student Cohorts</b> for a course-by-course table. Change any dropdown, add a custom name such as “Summer Cohort”, or open a class and use the <b>Student Cohort</b> box in the Quick Editor (you can apply it to every section of that course). If an older saved map in this browser is empty, the official plan is loaded automatically. Click <b>Reset to OSUIT 2026–27 degree plan</b> any time to restore the nine official semesters in one step. Cohort assignments stay in this browser and in JSON backups; they are <b>not</b> written into the 34 Banner .xlsx columns.</p>
       <p><b>Cohort sizes &amp; how many sections you need.</b> Open <b>👥 Cohort Sizes</b> (in the header or next to the Cohort filter) or use the student-count boxes in <b>⚙ Settings → Student Cohorts</b>. Enter the headcount for each semester (for example 20 students in Semester 2). Face-to-face classes default to a cap of <b>12</b>, so 20 students need 2 sections of Motors &amp; Controls and 2 of Hydraulics &amp; Pneumatics (30 students need 3). <b>Online and Internship classes are uncapped</b> — they stay as a single section and are never auto-trimmed for headcount. A live table shows needed vs. current sections for each course.</p>
-      <p><b>Auto-sync both ways (add and trim).</b> When a student count (or the cap) changes, the calendar updates immediately and so do everyone’s teaching hours. If the cohort is <i>short</i> sections, the app <b>creates and places</b> the missing face-to-face classes on a conflict-free daytime <b>MWF</b> or <b>TR</b> slot (CRN left blank, copying course details from an existing section or the catalog, preferring an instructor who already teaches that course or has the most room under the hour target, and never starting Carlos before 9:00 AM). If the cohort has <i>extra</i> sections, the latest unprotected daytime section is removed first. <b>Evening classes (6:00–9:00 PM)</b>, <b>Online / Internships</b>, and <b>protected instructors</b> are never auto-removed. <b>Carlos</b> can only work after 9:00 AM and is protected from auto-trim by default — edit that under <b>⚙ Settings → Instructor availability &amp; protection</b>. Every sync has 1-click <b>Undo</b>. Auto-sync is on by default; you can also press <b>🔄 Apply &amp; Refresh Calendar</b> in Cohort Sizes or <b>🔄 Refresh</b> in the toolbar to apply pending adds/trims (it first saves any number you just typed) and redraw the grid, instructor hours, load breakdown, course counts, and conflicts. New sections are placed in a conflict-free slot and will not be stacked on top of another class in the same cohort (for example two Semester 2 classes at 7:30 AM). Try asking Ask Schedule “How many sections do we need for 20 students?” or “When can Carlos work?”</p>
+      <p><b>Auto-sync both ways (add and trim).</b> When a student count (or the cap) changes, the calendar updates immediately and so do everyone’s teaching hours. If the cohort is <i>short</i> sections, the app <b>creates and places</b> the missing face-to-face classes on a conflict-free daytime <b>MWF</b> or <b>TR</b> slot (CRN left blank, copying course details from an existing section or the catalog, preferring an instructor who already teaches that course or has the most room under the hour target, and never starting Carlos before 9:00 AM). If the cohort has <i>extra</i> sections, the latest unprotected daytime section is removed first. <b>Evening classes (6:00–9:00 PM)</b>, <b>Online / Internships</b>, and <b>protected instructors</b> are never auto-removed. <b>Carlos</b> can only work after 9:00 AM and is protected from auto-trim by default — edit that under <b>⚙ Settings → Instructor availability &amp; protection</b>. Every sync has 1-click <b>Undo</b>. Auto-sync is on by default; you can also press <b>🔄 Apply &amp; Refresh Calendar</b> in Cohort Sizes to apply pending adds/trims (it first saves any number you just typed) and redraw the grid, instructor hours, load breakdown, course counts, and conflicts. New sections are placed in a conflict-free slot and will not be stacked on top of another class in the same cohort (for example two Semester 2 classes at 7:30 AM). Try asking Ask Schedule “How many sections do we need for 20 students?” or “When can Carlos work?”</p>
       <p><b>✨ Ask Schedule can add (or remove) a class on the calendar.</b> Say “add a Circuits I class”, “add ETDE 2113”, “schedule another PLC class”, or “add a section of Hydraulics for Darrel.” With <b>Auto-place best match</b> on (the default), the Offline Smart Engine creates the section, places it in the best conflict-free slot, flashes the new card, and refreshes instructor hours — even if Google Gemini or another AI is connected. If Auto-place is off, use the <b>✅ Add &amp; Refresh Calendar</b> button. You can also say “drop a section of Motors and Controls” (evening classes and Carlos’s protected sections stay). Every add or remove has <b>Undo</b> and, for placements, <b>Swap slot</b> chips.</p>
       <p><b>Combine sections</b> if an instructor quits or is fired last minute (or you simply want two sections of the same course merged). Open the section you want to <i>keep</i> in the Quick Editor and use <b>🔗 Combine with another section…</b> (it lists the other sections of that course with instructor, day/time, and room), then <b>Combine into this section</b>. The surviving section keeps its days, time, room, instructor, and CRN; enrollment caps and headcounts are added together; the absorbed section is removed so that instructor’s hours and the room/time slot are freed. You can also click the departing instructor in the Instructor hours strip and use <b>🔗 Combine this section into</b> on their class list to fold it into a colleague’s section. Every combine has 1-click <b>Undo</b>.</p>
       <div class="help-tip"><b>Tip:</b> <b>ETDE 2183 Fiber Optic Fundamentals</b> is already the Associate-level technical elective in Semester 5. You can still add another elective and pick a semester in Settings or the editor so student conflicts are checked for that class too.</div>
@@ -651,7 +651,7 @@
           <tr><td>Assign a class (or elective) to a student cohort</td><td>The Student Cohort box in the editor, or ask “Assign ETDE 2183 to Semester 5”</td></tr>
           <tr><td>Give a class to another instructor or move it</td><td>Ask “give it to Matthew”, “move it to TR 10:00”, or “remove it” (it remembers the last class)</td></tr>
           <tr><td>Enter cohort headcounts and see how many sections you need</td><td><b>👥 Cohort Sizes</b>, or <b>⚙ Settings → Student Cohorts</b> (default cap 12; Online / Internships uncapped)</td></tr>
-          <tr><td>Add or trim sections from a cohort headcount</td><td>Enter counts in <b>👥 Cohort Sizes</b> (auto-sync is on), or press <b>🔄 Apply &amp; Refresh Calendar</b> / toolbar <b>🔄 Refresh</b></td></tr>
+          <tr><td>Add or trim sections from a cohort headcount</td><td>Enter counts in <b>👥 Cohort Sizes</b> (auto-sync is on), or press <b>🔄 Apply &amp; Refresh Calendar</b> in Cohort Sizes</td></tr>
           <tr><td>Add a class from Ask Schedule (offline or Gemini)</td><td>Ask “add a Circuits I class” or “add ETDE 2113” — it is placed on the calendar and hours update (or tap <b>✅ Add &amp; Refresh Calendar</b>)</td></tr>
           <tr><td>Drop a section from Ask Schedule</td><td>Ask “drop a section of Motors and Controls” (evening / Carlos stay). Undo is offered.</td></tr>
           <tr><td>Combine two sections (e.g. an instructor leaves last minute)</td><td>Quick Editor → <b>🔗 Combine with another section…</b>, or click the instructor’s name and use <b>🔗 Combine</b></td></tr>
@@ -718,11 +718,11 @@
   <button class="btn" id="rbApply">Apply assignments</button>
   <button class="btn" type="button" onclick="this.closest('dialog').close()">Close</button>
 </dialog>
-<script src="js/core.js?v=33.6"></script>
+<script src="js/core.js?v=33.12"></script>
 <script src="js/demo.js?v=33.2"></script>
 <script src="js/rebalance.js?v=33.2"></script>
 <script src="js/offline-plus.js?v=33.8"></script>
 <script src="js/planner.js?v=33.2"></script>
-<script src="js/app.js?v=33.11"></script>
+<script src="js/app.js?v=33.13"></script>
 </body>
 </html>

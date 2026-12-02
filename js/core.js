@@ -394,6 +394,7 @@
     };
   }
   function sectionIsProtectedFromTrim(model, row, settings, m) {
+    if (row.locked) return { protected: true, reason: 'locked section' };
     m = m || meetingOf(model, row);
     if (isInternshipRow(model, row)) return { protected: true, reason: 'internship' };
     if (isOnlineRow(model, row, { rules: (settings && settings.seat) || {} })) return { protected: true, reason: 'online' };
@@ -412,6 +413,7 @@
       if (seen[dedupe]) {
         seen[dedupe].ids.push(row.id);
         var m2 = meetingOf(model, row);
+        if (!seen[dedupe].protection.protected) seen[dedupe].protection = sectionIsProtectedFromTrim(model, row, settings, m2);
         if (m2.scheduled && !seen[dedupe].m.scheduled) { seen[dedupe].m = m2; seen[dedupe].row = row; }
         return;
       }
@@ -423,6 +425,7 @@
       var nm = rowInstructorNames(model, row);
       var e = {
         key: key, code: key, title: title, row: row, ids: [row.id], crn: crn, m: m,
+        protection: sectionIsProtectedFromTrim(model, row, settings, m),
         intern: intern, online: online, evening: !!(m.b != null && isEveningStart(m.b)),
         scheduled: !!m.scheduled, first: nm.first, last: nm.last,
         instructor: (nm.first + ' ' + nm.last).trim(),
@@ -530,7 +533,7 @@
           protectedSecs.push({ id: s.row.id, ids: s.ids.slice(), course: c.key, title: c.title, reason: s.intern ? 'internship' : 'online', label: sectionTrimLabel(s) });
           return;
         }
-        var prot = sectionIsProtectedFromTrim(model, s.row, settings, s.m);
+        var prot = s.protection;
         if (prot.protected) {
           protectedSecs.push({ id: s.row.id, ids: s.ids.slice(), course: c.key, title: c.title, reason: prot.reason, label: sectionTrimLabel(s) });
           return;

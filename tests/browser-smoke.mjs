@@ -179,6 +179,7 @@ try {
           TITLE_SHORT_DESC: 'Synthetic Internship', SCHEDULE_DESC: 'Internship'});
       }
       schedule.rows = schedule.rows.filter(row => row.v.COURSE_NUMBER !== '2183');
+      schedule.ext = {...schedule.ext, cohortStudents: {'Semester 5 (AAS)': 0}};
       Core.addRow(schedule, {SUBJECT: 'ETDE', COURSE_NUMBER: '1363', TITLE_SHORT_DESC: 'Electronic Devices & Standards',
         PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum',
         M: 'M', BEGIN_TIME: '1030', END_TIME: '1130'});
@@ -207,11 +208,20 @@ try {
     assert.equal(await evaluate("Boolean(document.querySelector('[data-show-matching-classes]'))"), true);
     await evaluate("document.querySelector('[data-show-matching-classes]').click()");
     assert.match(await evaluate("document.querySelector('#sectionList').textContent"), /ETDE 2183.*Fiber Optic Fundamentals/);
-
     await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-next-assignment]').click()");
     assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '1363').v.PRIMARY_INSTRUCTOR_FIRST_NAME"), 'Amanda');
     await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-apply]').click()");
     assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '1363').v.PRIMARY_INSTRUCTOR_FIRST_NAME"), 'Darrel');
+    const beforeRefresh = await evaluate(current);
+    assert.ok(await evaluate(current + ".ext.cohortStudents['Semester 5 (AAS)'] === 0"));
+    await click('btnRefreshCal');
+    await click('btnRefreshCalBar');
+    assert.deepEqual((await evaluate(current)).rows, beforeRefresh.rows);
+    await loaded('Page.reload', {ignoreCache: true});
+    assert.deepEqual((await evaluate(current)).rows, beforeRefresh.rows);
+    await click('btnAsk');
+
+
     const countBeforeRemoval = await evaluate(current + '.rows.length');
     for (const question of ['I need to take away one of Amandas internship classes',
       'I just need to delete one whole class', 'delete one of Amandas capstone classes', '4112', '90001']) {
