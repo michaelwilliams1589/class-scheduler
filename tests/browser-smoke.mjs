@@ -115,9 +115,20 @@ try {
     const link = await evaluate("document.querySelector('#askAiMount .ai-setup a').href");
     assert.equal(link, 'https://aistudio.google.com/app/apikey');
     await evaluate("document.querySelector('#askGeminiSetup').open=false");
-    for (const question of ['When can Carlos work?', 'Add a Circuits I class', 'can you give it to Matthew']) {
+    const beforePreview = await evaluate(current + '.rows.length');
+    await evaluate("document.querySelector('#askInput').value = 'Add a Circuits I class'; document.querySelector('#askForm').requestSubmit()");
+    assert.equal(await evaluate(current + '.rows.length'), beforePreview);
+    await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-apply]').click()");
+    assert.equal(await evaluate(current + '.rows.length'), beforePreview + 1);
+    for (const question of ['When can Carlos work?', 'can you give it to Matthew']) {
       await evaluate(`document.querySelector('#askInput').value = ${JSON.stringify(question)}; document.querySelector('#askForm').requestSubmit()`);
     }
+    assert.equal(await evaluate(current + ".rows.some(row=>row.v.PRIMARY_INSTRUCTOR_FIRST_NAME==='Matthew')"), false);
+    await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-apply]').click()");
+    for (const question of ['What does Pat teach on Monday?', 'What about Tuesday?']) {
+      await evaluate(`document.querySelector('#askInput').value = ${JSON.stringify(question)}; document.querySelector('#askForm').requestSubmit()`);
+    }
+    assert.match(await evaluate("document.querySelector('#askLog .ask-msg:last-child').textContent"), /Tuesday/);
     assert.equal(await evaluate("document.querySelector('#askUseCloud').checked"), false);
     for (const question of ['Can you balance faculty workloads?', 'How about 12 hours?']) {
       await evaluate(`document.querySelector('#askInput').value = ${JSON.stringify(question)}; document.querySelector('#askForm').requestSubmit()`);
@@ -127,6 +138,13 @@ try {
     assert.match(log, /Matthew/);
     assert.match(log, /Target 12h/);
     assert.equal(await evaluate(current + ".rows.some(row=>row.v.PRIMARY_INSTRUCTOR_FIRST_NAME==='Matthew')"), true);
+    const beforeSwap = await evaluate(current + '.rows.length');
+    await evaluate("document.querySelector('#askAutoPlace').checked = true; document.querySelector('#askInput').value = 'Add a Fiber Optics class'; document.querySelector('#askForm').requestSubmit()");
+    assert.equal(await evaluate(current + '.rows.length'), beforeSwap + 1);
+    const selected = await evaluate("document.querySelector('#askLog .ask-msg:last-child')._askOptions[0].action");
+    await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-place]').click()");
+    assert.equal(await evaluate(current + '.rows.length'), beforeSwap + 1);
+    assert.equal(await evaluate(current + '.rows.at(-1).v.BEGIN_TIME'), selected.beginHHMM);
     await loaded('Page.reload', {ignoreCache: true});
     assert.ok((await evaluate(courseNumbers)).includes('1004'));
     await click('btnRebalance');

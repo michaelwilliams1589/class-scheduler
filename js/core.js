@@ -2629,7 +2629,7 @@
   }
   function isEligibleAutoReassign(model, row, settings) {
     var prot = sectionIsProtectedFromTrim(model, row, settings || {});
-    if (prot.protected) return false;
+    if (row.locked || prot.protected) return false;
     if (isInternshipRow(model, row) || isOnlineOrTbaRow(model, row) || isEveningMeeting(model, row)) return false;
     return true;
   }
@@ -2668,6 +2668,7 @@
     if (!rows.length && lastRow) addRowCand(lastRow);
     var scored = [];
     rows.forEach(function (row) {
+      if (row.locked) return;
       if (toInst) { var owner = instructorNameOf(model, row); if (instKeysMatch(owner.instKey, toInst.instKey, owner.first, owner.last)) return; }
       if ((fitBest || rows.length > 1) && !isEligibleAutoReassign(model, row, settings) && row !== lastRow) return;
       var same = candidateSlotConflicts(model, row, toInst, settings);
@@ -2818,7 +2819,7 @@
     var list = (rows || []).slice(), removable = [], protectedRows = [];
     list.forEach(function (row) {
       var prot = sectionIsProtectedFromTrim(model, row, settings || {});
-      if (prot.protected) protectedRows.push({ row: row, reason: prot.reason });
+      if (row.locked || prot.protected) protectedRows.push({ row: row, reason: row.locked ? 'locked section' : prot.reason });
       else removable.push(row);
     });
     removable.sort(function (a, b) {
@@ -2956,7 +2957,6 @@
       var w = (k === courseKeyStr) ? 5 : (/^ETDE\b/i.test(k) ? 1 : 0);
       if (w) counts[rk] = (counts[rk] || 0) + w;
     });
-    if (!counts['REYN|210']) counts['REYN|210'] = 1;
     return counts;
   }
   function loadOf(model, first, last, rules) {
@@ -2969,7 +2969,8 @@
     var anchors = (req.anchors && req.anchors.length) ? req.anchors.slice() : parseAnchorList(DEFAULT_ANCHORS_TEXT);
     var rules = Object.assign({}, SEAT_DEFAULTS, req.rules || {});
     var info = req.info || catalogInfo(req.subj, req.num);
-    var sd, ed, src = (model && model.rows || []).find(function (r) { return parseDate(get(model, r, 'START_DATE')) && parseDate(get(model, r, 'END_DATE')); });
+    var sd, ed, src = req.exceptId != null ? rowByIdOf(model, req.exceptId) :
+      (model && model.rows || []).find(function (r) { return parseDate(get(model, r, 'START_DATE')) && parseDate(get(model, r, 'END_DATE')); });
     if (src) { sd = get(model, src, 'START_DATE'); ed = get(model, src, 'END_DATE'); }
     var weeks = termWeeks(sd, ed, rules.weeks);
     var share = req.share != null ? req.share : 1;
@@ -2995,7 +2996,7 @@
         var parts = k.split('|'); rooms.push({ bld: parts[0], room: parts[1] || '', key: k }); seen[k] = 1;
       });
       used.forEach(function (r) { if (!seen[r.key]) { rooms.push(r); seen[r.key] = 1; } });
-      if (!rooms.length) rooms.push({ bld: 'REYN', room: '210', key: 'REYN|210' });
+      if (!rooms.length) rooms.push({ bld: '', room: '', key: '' });
     }
     var addLoad = loadHours(info, 100, rules);
     var loadBefore = loadOf(model, req.first, req.last, rules);
@@ -3052,7 +3053,7 @@
     return uniq;
   }
   function formatSlot(o) {
-    return o.days + ' ' + fmt12(o.start) + '–' + fmt12(o.end) + (o.building || o.room ? ' in ' + (o.building ? o.building + ' ' : '') + (o.room || '') : '');
+    return o.days + ' ' + fmt12(o.start) + '–' + fmt12(o.end) + (o.building || o.room ? ' in ' + (o.building ? o.building + ' ' : '') + (o.room || '') : ' (room unassigned)');
   }
   function findExistingSections(model, courseKeyStr, inst) {
     var out = [];
@@ -3096,20 +3097,20 @@
     var pat = parsed.pattern || 'TR';
     var days = daysOf(pat);
     var rooms = knownRooms(model);
-    if (!rooms.length) rooms = [{ bld: 'REYN', room: '210', key: 'REYN|210' }];
+    if (!rooms.length) return { answer: 'The loaded schedule has no named classrooms to check.', facts: { open: [] } };
     if (parsed.building || parsed.room) {
       var want = roomKeyOf(parsed.building, parsed.room);
       var rm = rooms.filter(function (r) { return r.key === want; });
-      if (!rm.length) rm = [{ bld: parsed.building, room: parsed.room, key: want }];
-      var list = (anchors && anchors.length ? anchors : parseAnchorList(DEFAULT_ANCHORS_TEXT)).filter(function (a) { return a < EVENING_START; });
+      var label = (parsed.building ? parsed.building + ' ' : '') + (parsed.room || '');
+      if (!rm.length) return { answer: label + ' is missing from the loaded schedule. I cannot verify its availability.', facts: { free: [], room: label } };
+      var list = start != null ? [start] : (anchors && anchors.length ? anchors : parseAnchorList(DEFAULT_ANCHORS_TEXT)).filter(function (a) { return a < EVENING_START; });
       var free = [];
       list.forEach(function (st) {
         var en = st + 90;
         var cf = slotConflicts(model, { days: days, b: st, e: en, roomKey: want });
         if (!cf.room) free.push(pat + ' ' + fmt12(st));
       });
-      var label = (parsed.building ? parsed.building + ' ' : '') + (parsed.room || '');
-      return { answer: free.length ? label + ' is free on ' + pat + ' at: ' + free.join(', ') + '.' : label + ' has no open ' + pat + ' daytime anchors (using a 90-minute window).', facts: { free: free, room: label } };
+      return { answer: free.length ? label + ' is free on ' + pat + ' at: ' + free.join(', ') + '.' : label + ' has no open ' + pat + ' slots in the requested times (using a 90-minute window).', facts: { free: free, room: label } };
     }
     if (start == null) return { answer: 'Tell me a time, for example “What rooms are open TR 9:15?”', facts: {} };
     var open = [];
@@ -3147,7 +3148,7 @@
     opts = opts || {};
     var rules = Object.assign({}, SEAT_DEFAULTS, opts.rules || {});
     var parsed = parseAsk(question, opts.settings || opts, model);
-    if (opts.autoPlace) parsed.autoApply = true;
+    if (opts.autoPlace === false) parsed.autoApply = false;
     var insts = matchInstructors(question, model, opts.instructors);
     var courses = matchCourses(question, model);
     var course = courses[0] || null;
@@ -3337,8 +3338,14 @@
           first: toInst.first, last: toInst.last, anchors: opts.anchors, rules: rules,
           settings: opts.settings || opts, exceptId: conflictRow.id, share: 1
         }).filter(function (p) { return p.conflicts === 0; }).slice(0, 5);
-        result.options = alts;
-        result.answer = courseName(model, conflictRow) + ' overlaps ' + toInst.label + '’s schedule at its current time. I can move it to a free slot — pick one below, or turn Auto-place on and ask again.';
+        result.options = alts.map(function (slot) {
+          return Object.assign({}, slot, { action: Object.assign({}, result.action, {
+            days: slot.action.days, begin: slot.action.begin, end: slot.action.end,
+            beginHHMM: slot.action.beginHHMM, endHHMM: slot.action.endHHMM,
+            building: slot.action.building, room: slot.action.room, moved: true, conflicts: 0
+          }) });
+        });
+        result.answer = courseName(model, conflictRow) + ' overlaps ' + toInst.label + '’s schedule at its current time. I can move it to a free slot — review an available option below.';
         return result;
       }
       result.autoApply = true;
@@ -3365,6 +3372,14 @@
         return result;
       }
       var row = rows[0], m = meetingOf(model, row);
+      if (parsed.intent !== 'delete' && rows.length > 1 && !(parsed.itRef && lastRow && row.id === lastRow.id)) {
+        result.answer = 'I found ' + rows.length + ' matching meetings. Name the instructor or select the exact section in the calendar before changing it.';
+        return result;
+      }
+      if (row.locked && parsed.intent !== 'delete') {
+        result.answer = 'This section is locked. Review it in the calendar before making changes.';
+        return result;
+      }
       if (parsed.intent === 'delete') {
         var pick = pickDeletableSection(model, rows, opts.settings || opts);
         if (!pick.row) {
@@ -3416,11 +3431,17 @@
         result.autoApply = false;
         var openM = findPlacements(model, {
           key: courseKeyOfRow(model, row), subj: get(model, row, 'SUBJECT'), num: get(model, row, 'COURSE_NUMBER'),
-          info: infoM, first: instM.first, last: instM.last, pattern: parsed.pattern, start: parsed.start,
-          building: parsed.building, room: parsed.room, anchors: opts.anchors, rules: rules,
+          info: infoM, first: instM.first, last: instM.last, pattern: daysPat,
+          building: bldM, room: roomM, anchors: opts.anchors, rules: rules,
           settings: opts.settings || opts, exceptId: row.id, share: shareM
         }).filter(function (p) { return p.conflicts === 0; }).slice(0, 5);
-        result.options = openM;
+        result.options = openM.map(function (slot) {
+          return Object.assign({}, slot, { action: Object.assign({}, result.action, {
+            days: slot.action.days, begin: slot.action.begin, end: slot.action.end,
+            beginHHMM: slot.action.beginHHMM, endHHMM: slot.action.endHHMM,
+            building: slot.action.building, room: slot.action.room, conflicts: 0
+          }) });
+        });
         result.answer = 'That time has ' + cfM.n + ' conflict' + (cfM.n === 1 ? '' : 's') + ' for ' + courseName(model, row) + '. Pick a free slot below, or I can leave it where it is.';
         return result;
       }
@@ -3485,7 +3506,7 @@
     result.action = best.action;
     result.autoApply = !!parsed.autoApply;
     if (parsed.autoApply) {
-      result.answer = 'Placed ' + course.key + (course.title ? ' ' + course.title : '') + (inst ? ' for ' + inst.label : '') + ' on ' + formatSlot(best) + ' (0 instructor, room, or ' + (best.cohort ? best.cohort + ' student' : 'student-cohort') + ' conflicts' + loadNote + ').' + (inst && best.addLoad ? ' ' + inst.label + ': ' + best.loadBefore + 'h → ' + best.loadAfter + 'h.' : '');
+      result.answer = 'Suggested placement for ' + course.key + (course.title ? ' ' + course.title : '') + (inst ? ' for ' + inst.label : '') + ' on ' + formatSlot(best) + ' (0 instructor, room, or ' + (best.cohort ? best.cohort + ' student' : 'student-cohort') + ' conflicts' + loadNote + ').' + (inst && best.addLoad ? ' ' + inst.label + ': ' + best.loadBefore + 'h → ' + best.loadAfter + 'h.' : '');
     } else {
       var alts = top.slice(0, 5).map(function (o, i) { return (i + 1) + '. ' + formatSlot(o) + (o.share < 1 ? ' · Hybrid ' + Math.round(o.share * 100) + '%' : ''); });
       result.answer = 'Best fit for ' + course.key + (course.title ? ' (' + course.title + ')' : '') + (inst ? ' with ' + inst.label : '') + ' is ' + formatSlot(best) + ' (0 instructor, room, or ' + (best.cohort ? best.cohort + ' student' : 'student-cohort') + ' conflicts' + loadNote + '). Other open slots: ' + alts.join('; ') + '.';

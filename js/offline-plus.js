@@ -2,15 +2,102 @@
 'use strict';
 const C=typeof module==='object'&&module.exports?require('./core.js'):root.Core;
 const R=typeof module==='object'&&module.exports?require('./rebalance.js'):root.Rebalance;
+function askScheduleDetails(model, q, opts, out) {
+ const text = q.toLowerCase().replace(/[’‘]/g, "'");
+ const context = opts.askContext || {};
+ const dayMatch = text.match(/\b(?:mon(?:days?)?|tue(?:sdays?)?|wed(?:nesdays?)?|thu(?:rsdays?)?|fri(?:days?)?|sat(?:urdays?)?|sun(?:days?)?)\b/);
+ const dayCodes = {mon: 'M', tue: 'T', wed: 'W', thu: 'R', fri: 'F', sat: 'S', sun: 'U'};
+ const day = dayMatch && dayCodes[dayMatch[0].slice(0, 3)];
+ const dayNames = {M: 'Monday', T: 'Tuesday', W: 'Wednesday', R: 'Thursday', F: 'Friday', S: 'Saturday', U: 'Sunday'};
+ const followUp = /^(?:what about|how about|and|what if|just|only)\b/.test(text);
+ const question = /^(?:please\s+)?(?:show|list|tell|what|when|where|which|who|how|does|is|are|any)\b/.test(text);
+ if (/\b(?:do not|don't|never)\s+(?:add|delete|reassign|remove|move|cancel|change|switch|convert)\b/.test(text)) {
+  return out('I will leave the schedule as it is. Ask for a timetable, a conflict check, or a preview if you want to compare options.');
+ }
+ const edit = /\b(?:add|delete|reassign|remove|move|cancel|change|switch|convert|fix|resolve)\b/.test(text);
+ if (edit) return null;
+
+ const conflictTypes = [
+  ['instructor', /\b(?:instructor|faculty|teacher)\b/],
+  ['room', /\b(?:rooms?|classrooms?)\b/],
+  ['cohort', /\b(?:cohorts?|students?)\b/],
+  ['availability', /\b(?:availability|early starts?)\b/]
+ ];
+ const conflictType = conflictTypes.find(([, pattern]) => pattern.test(text));
+ if ((question && /\b(?:conflicts?|overlaps?|double[- ]book(?:ed|ings?))\b/.test(text)) ||
+     (context.kind === 'conflicts' && followUp && (conflictType || day))) {
+  const type = conflictType?.[0] || (followUp && context.type) || '';
+  const selectedDay = day || (followUp && context.day);
+  const byId = new Map(model.rows.map(row => [row.id, row]));
+  const warnings = C.findConflicts(model, opts.settings).filter(warning =>
+   (!type || warning.type === type) && (!selectedDay || (warning.days || []).includes(selectedDay)));
+  const scope = (type ? type + ' ' : '') + 'conflicts' + (selectedDay ? ' on ' + dayNames[selectedDay] : '');
+  const names = warning => [...new Set([warning.a, warning.b])].map(id => {
+   const row = byId.get(id);
+   const section = row && C.sectionSnapshot(model, row);
+   return section ? section.course + (section.crn ? ' (CRN ' + section.crn + ')' : ' (section ' + section.id + ')') : 'section ' + id;
+  }).join(' and ');
+  const details = warnings.slice(0, 8).map(warning => names(warning) + ' — ' + (warning.message || warning.label || warning.type)
+   + ((warning.days || []).length ? ' on ' + warning.days.map(d => C.DAY_NAMES[d]).join(', ') : ''));
+  return out(warnings.length ? warnings.length + ' ' + scope + ': ' + details.join('; ')
+   + (warnings.length > details.length ? '; showing the first ' + details.length : '') + '.'
+   : 'I found no ' + scope + '.', { askContext: {kind: 'conflicts', type, day: selectedDay}, count: warnings.length });
+ }
+
+ const scheduleQuery = question && /\b(?:schedule|timetable|teaches|teaching|teach|classes|sections|crn|enrollment|enrolled|students)\b/.test(text)
+  && !/\b(?:fit|needed|headcount|combine|capacity|workload|teaching load|hours|internship)\b/.test(text);
+ const continuing = context.kind === 'sections' && (followUp || context.clarify);
+ if (!scheduleQuery && !continuing) return null;
+
+ const instructorHits = C.matchInstructors(q, model, opts.instructors);
+ if (instructorHits.length > 1) {
+  return out('Which instructor did you mean: ' + instructorHits.map(person => person.label).join(' or ') + '?',
+   {askContext: Object.assign({}, context, {kind: 'sections', day: day || context.day, clarify: true})});
+ }
+ const crnMatch = text.match(/\bcrn\s*#?\s*(\d{4,8})\b/);
+ const courseMatch = text.replace(crnMatch?.[0] || '', '').match(/\b([a-z]{2,6})\s*(\d{4}[a-z]?)\b/);
+ const titleMatch = !courseMatch && C.matchCourses(q, model).find(hit => hit.score >= 90);
+ const enrollment = /\b(?:enrollment|enrolled|how many students)\b/.test(text) || (continuing && context.enrollment);
+ const instructor = instructorHits[0] || (continuing && context.instructor) || null;
+ const crn = crnMatch ? crnMatch[1] : (continuing && context.crn) || '';
+ const course = courseMatch ? C.courseKey(courseMatch[1], courseMatch[2]) : titleMatch?.key || (continuing && context.course) || '';
+ if (!instructor && !crn && !course && !(day && scheduleQuery)) return null;
+ if (continuing && !day && !instructorHits.length && !crnMatch && !courseMatch && !titleMatch && !enrollment) return null;
+ const selectedDay = day || (continuing && context.day);
+ const facts = {askContext: {kind: 'sections', instructor, crn, course, day: selectedDay, enrollment}};
+ const match = model.rows.filter(row => {
+  const meeting = C.meetingOf(model, row);
+  return (!instructor || C.instKeysMatch(meeting.instKey, instructor.instKey,
+    C.get(model, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), C.get(model, row, 'PRIMARY_INSTRUCTOR_LAST_NAME')))
+   && (!course || C.courseKey(C.get(model, row, 'SUBJECT'), C.get(model, row, 'COURSE_NUMBER')) === course)
+   && (!crn || String(C.get(model, row, 'COURSE_REFERENCE_NUMBER')).trim() === crn)
+   && (!selectedDay || (meeting.scheduled && meeting.days.includes(selectedDay)));
+ }).map(row => C.sectionSnapshot(model, row)).sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity) || a.course.localeCompare(b.course));
+ const scope = [instructor && instructor.label, course, crn && 'CRN ' + crn, selectedDay && dayNames[selectedDay]].filter(Boolean).join(' · ');
+ facts.count = match.length;
+ if (!match.length) return out('No matching sections for ' + scope + '.', facts);
+ const details = match.slice(0, 10).map(section => {
+  const time = section.scheduled ? section.days.map(d => C.DAY_NAMES[d]).join('/') + ' ' + C.fmt12(section.start) + '–' + C.fmt12(section.end) : 'no scheduled meeting time';
+  const enrolled = section.actualEnrollment == null ? 'enrollment unavailable' : section.actualEnrollment + ' enrolled';
+  const capacity = section.maximumEnrollment == null ? '' : ' / ' + section.maximumEnrollment + ' capacity';
+  return [section.course, section.crn && 'CRN ' + section.crn, section.instructor || 'unassigned', time, section.room,
+   enrollment && (enrolled + capacity)].filter(Boolean).join(' · ');
+ });
+ return out(scope + ': ' + match.length + ' matching meeting ' + (match.length === 1 ? 'row' : 'rows') + '. '
+  + details.join('; ') + (match.length > details.length ? '; showing the first ' + details.length : '') + '.', facts);
+}
+
 function ask(model,q,opts={}){
  if(!model)return null;
  const s=opts.settings||{}, rules=opts.rules||s.seat||{}, people=opts.instructors||[], rows=model.rows||[], target=Number(rules.target)||15;
  const text=String(q).trim().toLowerCase(), out=(answer,facts={})=>({engine:'offline',intent:'analysis',answer,facts,options:[],action:null,autoApply:false});
- const totals=C.instructorTotals(model,{rules}), conflicts=C.findConflicts(model,s);
+ const details = askScheduleDetails(model, String(q).trim(), opts, out);
+ if (details) return details;
+ const totals=C.instructorTotals(model,{rules});
  const label=p=>[p.first,p.last].filter(Boolean).join(' ');
  const hits=C.matchInstructors(q,model,people);
  const load=p=>C.hoursOfTotals(totals,p.first,p.last);
- if(/^(help|what can you do|how do i use this)[?!.]*$/.test(text))return out('Choose a task above or ask: Check schedule health; Show conflicts; Compare faculty workloads; Balance faculty workloads; Compare replacement plans for [full name]; Combine sections with capacity 12; Where can ETDE 2183 fit?; Check seat time. Review all proposed changes before applying.');
+ if(/^(help|what can you do|how do i use this)[?!.]*$/.test(text))return out('Choose a task above or ask: Check schedule health; Show conflicts; Compare faculty workloads; Balance faculty workloads; Compare replacement plans for [full name]; Combine sections with capacity 12; Where can ETDE 2183 fit?; Check seat time; What does Carlos teach on Monday?; Show enrollment for CRN 12345. Review all proposed changes before applying.');
  const balanceRequest = /\b(?:balance|rebalance|optimi[sz]e)\b.*\b(?:workloads?|teaching loads?|current faculty)\b/;
  const targetQuestion = /^(?:(?:what about|how about|try|use|target)\s+)?(\d+(?:\.\d+)?)\s*(?:hours?|h)[?!.]*$/;
  const targetFollowUp = text.match(targetQuestion);
@@ -45,17 +132,18 @@ function ask(model,q,opts={}){
  }
 
  if(/\b(health|audit|review|diagnose)\b.*\b(schedule|calendar)\b|\bschedule health\b/.test(text)){
+  const conflicts = C.findConflicts(model, s);
   const types={};conflicts.forEach(c=>types[c.type]=(types[c.type]||0)+1);
   const seat=C.askSchedule(model,'check seat time',opts);const pending=rows.filter(r=>!C.meetingOf(model,r).scheduled&&!C.isOnlineRow(model,r)&&!C.isInternshipRow(model,r)).length;
   return out(`${rows.length} meeting rows; ${conflicts.length} conflict warnings (${Object.entries(types).map(([k,v])=>k+': '+v).join(', ')||'none'}); ${pending} unscheduled classroom rows. Faculty above ${target} hours: ${Object.values(totals).filter(p=>p.hours>target).map(p=>label(p)+' '+p.hours+'h').join(', ')||'none'}. Seat time: ${seat.answer} Review actual meeting days and room capacities before publishing.`,{types,pending});
  }
  if(/\b(combine|merge|consolidate)\b/.test(text)&&/\b(section|sections|classes|courses)\b/.test(text)){
   const cap=Number((text.match(/\b(?:cap|capacity|limit)\s*(?:of|is|=)?\s*(\d+)/)||[])[1])||12, pairs=[];
-  const snaps=rows.filter(r=>!C.isOnlineRow(model,r)&&!C.isInternshipRow(model,r)&&!C.isEveningMeeting(model,r)&&!C.sectionIsProtectedFromTrim(model,r,s).protected).map(r=>C.sectionSnapshot(model,r));
+  const snaps=rows.filter(r=>!r.locked&&!C.isOnlineRow(model,r)&&!C.isInternshipRow(model,r)&&!C.isEveningMeeting(model,r)&&!C.sectionIsProtectedFromTrim(model,r,s).protected).map(r=>C.sectionSnapshot(model,r));
   for(let i=0;i<snaps.length;i++)for(let j=i+1;j<snaps.length;j++){const a=snaps[i],b=snaps[j];const ra=rows.find(r=>r.id===a.id),rb=rows.find(r=>r.id===b.id);if(String(C.get(model,ra,'CAMPUS_DESC')).trim().toLowerCase()!==String(C.get(model,rb,'CAMPUS_DESC')).trim().toLowerCase())continue;if(a.course!==b.course||!a.scheduled||!b.scheduled||(a.crn&&a.crn===b.crn)||a.actualEnrollment==null||b.actualEnrollment==null||a.actualEnrollment+b.actualEnrollment>cap)continue; pairs.push(`${a.course}: ${a.crn||'row '+a.id} + ${b.crn||'row '+b.id} (${a.actualEnrollment+b.actualEnrollment}/${cap} students)`);}
   return out(pairs.length?'Possible combinations (preview only): '+pairs.slice(0,12).join('; ')+'. Verify campus, room/equipment capacity and student timetable before using Combine Sections.':'No eligible pairs with known enrollment under '+cap+' seats. Missing enrollment is never treated as zero.',{pairs});
  }
- if(/\b(rebalance|redistribute|depart|departure|leaving|leaves|replace|remove)\b/.test(text)&&hits.length===1&&!/\b(crn|section)\b/.test(text)){
+ if(/\b(rebalance|redistribute|depart|departure|leaving|leaves|replace)\b/.test(text)&&hits.length===1&&!/\b(crn|section)\b/.test(text)){
   const p=hits[0], from=people.find(x=>x.key===p.key)||people.find(x=>label(x).toLowerCase()===label(p).toLowerCase());if(!from)return out('Select an assigned instructor in Faculty Rebalance.');
   const plan=R.plan(model,people,from.key,s,{target,travel:60,strategy:/minimum|minimal/.test(text)?'minimum':'balanced',approvedOnly:true,approvals:{}});
   if(!plan.ok)return out('No complete assignment found using demonstrated course experience, current times and 60-minute travel allowance. '+plan.reason+' Open Faculty Rebalance to enter approved qualifications or review meeting times.');

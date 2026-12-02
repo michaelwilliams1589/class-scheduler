@@ -440,14 +440,19 @@
   function mutate(fn, opts) {
     opts = opts || {};
     var before = snapshot(), earlyStarts = earlyCarlosStarts(model);
+    var conflictKey = function (item) { return [item.type, Math.min(item.a, item.b), Math.max(item.a, item.b)].join(':'); };
+    var previousConflicts = opts.preventConflicts ? new Set(C.findConflicts(model, settings).map(conflictKey)) : null;
     fn();
     var introducedEarlyStart = Array.from(earlyCarlosStarts(model)).some(function (entry) {
       return !earlyStarts.has(entry[0]) || entry[1] < earlyStarts.get(entry[0]);
     });
-    if (introducedEarlyStart) {
+    var newConflict = previousConflicts && C.findConflicts(model, settings).some(function (item) {
+      return !previousConflicts.has(conflictKey(item));
+    });
+    if (introducedEarlyStart || newConflict) {
       model = JSON.parse(before);
       refresh({ editor: true });
-      toast('Carlos can only start classes at 9:00 AM or later.', { err: true });
+      toast(introducedEarlyStart ? 'Carlos can only start classes at 9:00 AM or later.' : 'That change would introduce a schedule conflict. Ask for another option.', { err: true });
       return false;
     }
     var now = Date.now();
@@ -473,6 +478,7 @@
     saveModel(); refresh({ editor: true });
   }
   function setModel(m) {
+    clearAskChat();
     undoStack = []; redoStack = []; model = m; ui.selected = null; ui.armed = null;
     ui.gRoom = ui.gInst = ui.gCampus = ui.gCohort = ui.hInst = ui.gCourse = ui.instLoadOpen = ui.q = ui.campus = ui.subject = '';
     $('search').value = '';
@@ -2069,7 +2075,16 @@
     });
     if ($('btnAskClear')) $('btnAskClear').onclick = function () { clearAskChat(); toast('Chat cleared.'); };
     if ($('askLog')) $('askLog').addEventListener('click', function (e) {
-      if (e.target.closest('[data-ask-undo]')) { undo(); return; }
+      var undoBtn = e.target.closest('[data-ask-undo]');
+      if (undoBtn) {
+        if (undoBtn.closest('.ask-msg')._askUndoSnapshot !== snapshot()) {
+          toast('The schedule changed after that edit. Use the calendar Undo button to step back through recent edits.');
+          return;
+        }
+        undo();
+        undoBtn.disabled = true;
+        return;
+      }
       var applyBtn = e.target.closest('[data-ask-apply]');
       if (applyBtn) {
         var wrap = applyBtn.closest('.ask-msg');
@@ -2078,6 +2093,7 @@
         if (res && res.action) {
           var applied = applyAskAction(res.action);
           if (applied && applied.confirmHtml) {
+            wrap._askUndoSnapshot = snapshot();
             var pill = document.createElement('div');
             pill.className = 'ask-confirm';
             pill.innerHTML = '<span>' + esc(applied.confirmHtml) + '</span><button type="button" class="btn small" data-ask-undo="1">Undo</button>';
@@ -2089,8 +2105,8 @@
       var b = e.target.closest('[data-ask-place]'); if (!b) return;
       var msg = b.closest('.ask-msg'); if (!msg || !msg._askOptions) return;
       if (msg._askSnapshot !== snapshot()) { toast('Schedule changed. Ask again for a fresh preview.', { err: true }); return; }
-      var opt = msg._askOptions[+b.dataset.askPlace]; if (!opt || !opt.action) return;
-      applyAskAction(opt.action, { replaceId: msg._askResult && msg._askResult.applied && lastAskPlacement && lastAskPlacement.id });
+      var opt = msg._askOptions[+b.dataset.askPlace]; if (!opt || !opt.action || opt.conflicts || C.askActionConflicts(opt.action)) return;
+      applyAskAction(opt.action, { replaceId: msg._askResult.applied && msg._askResult.applied.id });
     });
     if ($('helpClose')) $('helpClose').onclick = function () { if ($('helpDialog').open) $('helpDialog').close(); };
     if ($('helpPrintBtn')) $('helpPrintBtn').onclick = printGuide;
@@ -2927,7 +2943,7 @@
       return {
         type: type, rowId: a.rowId != null ? +a.rowId : null,
         course: a.course || '', subject: a.subject || '', number: a.number || '', label: a.label || a.course || '',
-        first: firstU, last: lastU, fromFirst: a.fromFirst, fromLast: a.fromLast, fromLabel: a.fromLabel,
+        first: a.first != null || a.instructor ? firstU : undefined, last: a.last != null || a.instructor ? lastU : undefined, fromFirst: a.fromFirst, fromLast: a.fromLast, fromLabel: a.fromLabel,
         days: daysU, begin: beginU, end: endU,
         beginHHMM: beginU != null && isFinite(beginU) ? C.toHHMM(beginU) : (a.beginHHMM || ''),
         endHHMM: endU != null && isFinite(endU) ? C.toHHMM(endU) : (a.endHHMM || ''),
@@ -2942,7 +2958,7 @@
   }
   function findAskSection(action) {
     if (!model || !action) return null;
-    if (action.rowId != null && rowById(action.rowId)) return rowById(action.rowId);
+    if (action.rowId != null) return rowById(action.rowId);
     if ((lastAskRowId != null) && rowById(lastAskRowId) && !action.course && !action.first && !action.last) return rowById(lastAskRowId);
     var want = action.course ? String(action.course).toUpperCase().replace(/\s+/g, ' ') : '';
     var hits = model.rows.filter(function (r) {
@@ -2955,11 +2971,11 @@
       }
       return true;
     });
-    return hits[0] || null;
+    return hits.length === 1 ? hits[0] : null;
   }
-  var lastAskPlacement = null;
   var lastAskRowId = null;
   var askHistory = [];
+  var askContext = null;
   function rememberAskTurn(role, text) {
     askHistory.push({ role: role, text: String(text || '').slice(0, 800) });
     if (askHistory.length > 10) askHistory = askHistory.slice(-10);
@@ -2974,18 +2990,19 @@
     var n = +id;
     if (!isFinite(n)) return;
     lastAskRowId = n;
-    lastAskPlacement = lastAskPlacement || {};
-    lastAskPlacement.id = n;
   }
   function hoursSnapshot() { return model ? C.instructorTotals(model, { rules: settings.seat }) : {}; }
   function clearAskChat() {
     askHistory = [];
+    askContext = null;
+    lastAskRowId = null;
     var log = askLog();
     if (log) log.innerHTML = '';
   }
   function applyAskAction(action, o) {
     o = o || {};
-    action = sanitizeAskAction(action) || action;
+    if (C.askActionConflicts(action)) return null;
+    action = sanitizeAskAction(action);
     if (!action) return null;
     var before = hoursSnapshot();
     var appliedId = null, ok = false, toastMsg = '';
@@ -3000,8 +3017,7 @@
         if (action.building || action.room) applyRoom(row, { bld: action.building, room: action.room });
         if (action.share != null && action.share < 1) setDelivery(row, Math.round(action.share * 100));
         else applyCalculatedEnd(row);
-      }, { editor: true })) return null;
-      lastAskPlacement = { id: appliedId, action: action };
+      }, { editor: true, preventConflicts: true })) return null;
       flashLater(appliedId);
       if (ui.status === 'unscheduled') ui.status = 'all';
       toastMsg = (action.subject + ' ' + action.number) + ' → ' + action.days + ' ' + C.fmt12(action.begin) + '–' + C.fmt12(action.end) + ((action.building || action.room) ? ' in ' + ((action.building || '') + ' ' + (action.room || '')).trim() : '');
@@ -3009,30 +3025,35 @@
       ok = true;
     } else if (action.type === 'toggle_hybrid') {
       var rowH = findAskSection(action);
-      if (!rowH) { toast('I could not find that section to change.', { err: true }); return null; }
-      setCardDelivery(rowH.id, Math.round((action.share != null ? action.share : 0.5) * 100));
+      if (!rowH || rowH.locked) { toast('I could not find that section to change.', { err: true }); return null; }
+      if (!mutate(function () {
+        setDelivery(rowH, Math.round(action.share * 100));
+      }, {editor: true, preventConflicts: true})) return null;
       appliedId = rowH.id;
       ok = true;
     } else if (action.type === 'delete_section') {
       var rowD = findAskSection(action);
       if (!rowD) { toast('I could not find that section to remove.', { err: true }); return null; }
+      if (rowD.locked || C.sectionIsProtectedFromTrim(model, rowD, settings).protected) {
+        toast('That section is protected from removal.', {err: true});
+        return null;
+      }
       appliedId = rowD.id;
       deleteClass(rowD.id);
       ok = true;
     } else if (action.type === 'reassign_section' || action.type === 'move_section' || action.type === 'update_section') {
       var rowU = findAskSection(action);
-      if (!rowU) { toast('I could not find that section to update.', { err: true }); return null; }
+      if (!rowU || rowU.locked) { toast('I could not find that section to update.', { err: true }); return null; }
       appliedId = rowU.id;
       if (!mutate(function () {
         var applied = C.applyScheduleAction(model, Object.assign({}, action, { rowId: rowU.id }), { settings: settings, rules: settings.seat });
         if (!applied || !applied.ok) { ok = false; return; }
         ok = true;
         var row = rowById(rowU.id);
-        if (row && (action.type === 'move_section' || action.moved) && mt(row).b != null && mt(row).days.length) applyCalculatedEnd(row);
         if (row && action.type === 'reassign_section' && (action.first || action.last)) {
           applyInstructor(row, { first: action.first || '', last: action.last || '', id: '', key: ((action.last || '') + '|' + (action.first || '')).toLowerCase() });
         }
-      }, { editor: true })) return null;
+      }, { editor: true, preventConflicts: true })) return null;
       if (!ok) { toast('I could not update that section.', { err: true }); return null; }
       flashLater(appliedId);
       if (ui.status === 'unscheduled') ui.status = 'all';
@@ -3083,7 +3104,7 @@
       var label = C.formatSlot(opt);
       var extra = opt.share < 1 ? ' · Hybrid ' + Math.round(opt.share * 100) + '%' : '';
       var btn = (verb || 'Place it here');
-      return '<div class="ask-opt"><span>' + esc(label + extra) + (opt.conflicts ? ' ⚠ ' + opt.conflicts + ' conflict' + (opt.conflicts === 1 ? '' : 's') : '') + '</span><button type="button" class="btn small primary" data-ask-place="' + i + '">' + esc(btn) + '</button></div>';
+      return '<div class="ask-opt"><span>' + esc(label + extra) + (opt.conflicts ? ' ⚠ ' + opt.conflicts + ' conflict' + (opt.conflicts === 1 ? '' : 's') : '') + '</span><button type="button" class="btn small primary" data-ask-place="' + i + '"' + (opt.conflicts || !opt.action ? ' disabled' : '') + '>' + esc(btn) + '</button></div>';
     }).join('') + '</div>';
   }
   function renderAskResult(res, autoOn) {
@@ -3092,7 +3113,8 @@
     var applied = !!(res.applied && res.applied.confirmHtml);
     if (applied) {
       html += '<div class="ask-confirm"><span>' + esc(res.applied.confirmHtml) + '</span><button type="button" class="btn small" data-ask-undo="1">Undo</button></div>';
-      if (opts.length) html += optionButtonsHTML(opts.slice(res.action && res.action.type === 'add_section' ? 1 : 0), 'Swap to this slot');
+      if (res.action.type === 'add_section') opts = opts.slice(1);
+      if (opts.length) html += optionButtonsHTML(opts, 'Swap to this slot');
     } else if (res.action && C.isCalendarAskAction(res.action) && C.askActionConflicts(res.action) === 0) {
       var verb = res.action.type === 'delete_section' ? '✅ Remove & Refresh Calendar' : (res.action.type === 'add_section' ? '✅ Add & Refresh Calendar' : (res.action.type === 'reassign_section' ? '✅ Reassign & Refresh Calendar' : '✅ Apply & Refresh Calendar'));
       html += '<div class="ask-opts"><button type="button" class="btn small primary" data-ask-apply="1">' + verb + '</button></div>';
@@ -3106,6 +3128,7 @@
       el._askOptions = opts;
       el._askResult = res;
       el._askSnapshot = snapshot();
+      if (applied) el._askUndoSnapshot = el._askSnapshot;
     }
     return el;
   }
@@ -3314,17 +3337,19 @@
     var askOpts = {
       anchors: settings.anchors, rules: settings.seat, autoPlace: autoOn, settings: settings,
       instructors: paletteInstructors(), askHistory: askHistory.slice(), lastAskRowId: lastAskRowId,
-      lastAskSection: lastAskSectionForPrompt()
+      lastAskSection: lastAskSectionForPrompt(), askContext: askContext
     };
     var offline = (typeof OfflinePlus !== 'undefined' && OfflinePlus.ask && OfflinePlus.ask(model, question, askOpts)) || C.askSchedule(model, question, askOpts);
     var finish = function (res) {
       var ai = (res && res.engine === 'ai') ? res : (res && res !== offline ? res : null);
       res = C.mergeAskResult(offline, ai, { autoPlace: autoOn }) || res || offline;
       if (snapshot() !== askSnapshot) { appendAskMsg('bot', 'Schedule changed while preparing this answer. Please ask again.'); return; }
-      if (res && res.action && C.isCalendarAskAction(res.action) && C.askActionConflicts(res.action) === 0 && (res.autoApply || autoOn)) {
+      if (res && res.action && C.isCalendarAskAction(res.action) && C.askActionConflicts(res.action) === 0 && (res.action.type === 'filter_cohort' || (autoOn && res.action.type === 'add_section' &&
+          C.parseAsk(question, settings, model).autoApply && res.engine === 'offline'))) {
         res.autoApply = true;
         res.applied = applyAskAction(res.action);
       }
+      askContext = res.facts && res.facts.askContext || null;
       rememberAskTurn('assistant', (res && res.answer) || '');
       renderAskResult(res, autoOn);
     };
@@ -3612,7 +3637,7 @@
       if ($('fSubject')) $('fSubject').value = '';
       settings = loadSettings(); palette = loadPalette();
       applyTheme(); ui.view = settings.view || 'board';
-      askHistory = []; lastAskRowId = null; lastAskPlacement = null; clearAskChat();
+      clearAskChat();
       closeDrawers(); refresh({ editor: true }); toast('Everything reset.');
     });
     $('exportForm').addEventListener('submit', function (e) { if (e.submitter && e.submitter.value === 'go') doExport(); });
