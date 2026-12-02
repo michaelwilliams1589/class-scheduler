@@ -707,3 +707,27 @@ body.ask-open .app { margin-right: min(420px, 100vw); }
 #degreePlanDialog { width: min(720px, 94vw); max-height: 85vh; overflow: auto; }
 #degreePlanResults table { width: 100%; border-collapse: collapse; }
 #degreePlanResults th, #degreePlanResults td { padding: 8px; text-align: left; border-bottom: 1px solid var(--border); }
+
+body.whiteboard-view .app { grid-template-columns: minmax(0, 1fr); }
+body.whiteboard-view .sidebar { display: none; }
+.whiteboard { max-width: 1080px; margin: 0 auto; padding: 12px 0; }
+.whiteboard-head, .whiteboard-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.whiteboard-head { justify-content: space-between; }
+.whiteboard-head h1 { font-size: 24px; margin: 0; }
+.whiteboard-head p { margin: 4px 0 0; }
+.whiteboard-group { margin-top: 18px; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+.whiteboard-group h2 { font-size: 16px; margin: 0 0 8px; }
+.whiteboard-row { width: 100%; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); gap: 6px 14px; background: var(--panel2); border: 0; padding: 10px; margin: 0 0 5px; border-radius: 8px; text-align: left; cursor: pointer; }
+.whiteboard-row:hover { background: var(--accent-soft); }
+.whiteboard-row span { overflow-wrap: anywhere; }
+.whiteboard-row .muted { display: block; }
+.whiteboard-row.conflict { box-shadow: inset 3px 0 var(--danger); }
+#whiteboardEdit { width: min(470px, 94vw); }
+#whiteboardEdit h2 { margin-top: 0; }
+#wbError { color: var(--danger); }
+.calendar-quick-add { border: 1px dashed var(--border); border-radius: 5px; background: var(--panel); color: var(--muted); width: 100%; cursor: pointer; }
+.calendar-quick-add:hover, .calendar-quick-add:focus-visible { color: var(--accent); border-color: var(--accent); }
+@media (max-width: 560px) {
+  .whiteboard-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .whiteboard-row > :first-child { grid-column: 1 / -1; }
+}

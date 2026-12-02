@@ -253,6 +253,39 @@ try {
         list.scrollHeight <= list.clientHeight + 1 &&
         cardBox.top >= sidebarBox.top && cardBox.bottom <= sidebarBox.bottom;
     })()`), true);
+    await click('btnWhiteboard');
+    assert.equal(await evaluate("document.querySelector('#viewWhiteboard').hidden"), false);
+    assert.match(await evaluate("document.querySelector('#wbSections').textContent"), /Semester 5.*Fiber Optic/);
+    await click('wbAdd');
+    await evaluate(`{
+      document.querySelector('#wbCourse').value = 'Fiber Optics';
+      document.querySelector('#wbDays').value = 'M';
+      document.querySelector('#wbStart').value = '08:00';
+      document.querySelector('#wbInstructor').value = 'ize|carlos';
+      document.querySelector('#wbForm').requestSubmit();
+    }`);
+    assert.match(await evaluate("document.querySelector('#wbError').textContent"), /9:00 AM/);
+    assert.equal(await evaluate("document.querySelector('#whiteboardEdit').open"), true);
+    await evaluate("document.querySelector('#wbInstructor').value = ''");
+    await evaluate(`{
+      document.querySelector('#wbCourse').value = 'DEMO 7773 Whiteboard fixture';
+      document.querySelector('#wbDays').value = 'M';
+      document.querySelector('#wbStart').value = '17:10';
+      document.querySelector('#wbEnd').value = '18:00';
+      document.querySelector('#wbForm').requestSubmit();
+    }`);
+    assert.equal(await evaluate("document.querySelector('#whiteboardEdit').open"), false);
+    const whiteboardId = await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '7773').id");
+    await evaluate(`document.querySelector('[data-whiteboard-row="${whiteboardId}"]').click()`);
+    await evaluate("document.querySelector('#wbDays').value = 'T'; document.querySelector('#wbForm').requestSubmit()");
+    assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '7773').v.T"), 'T');
+    await click('wbCalendar');
+    assert.equal(await evaluate(`Boolean(document.querySelector('#boardWrap [data-id="${whiteboardId}"]'))`), true);
+    await evaluate("document.querySelector('#boardWrap [data-calendar-add]').click()");
+    assert.equal(await evaluate("document.querySelector('#whiteboardEdit').open"), true);
+    assert.ok(await evaluate("document.querySelector('#wbDays').value"));
+    assert.match(await evaluate("document.querySelector('#wbStart').value"), /^\d\d:\d\d$/);
+    await click('wbCancel');
     console.log('Passed tablet-sized Chromium checks for ' + url + ': paste, undo, drag/drop, Carlos availability, Excel import/export, offline Ask follow-up, setup link, reload, rebalance.');
   }
 } finally {
