@@ -79,6 +79,14 @@ try {
     assert.match(await evaluate(estimate), /Estimated load: 11 hours.*more than 60/);
     await setEstimateInput('icEnrollment', '61');
     assert.match(await evaluate(estimate), /Estimated load: 14 hours/);
+    await setEstimateInput('icCapacity', '25');
+    assert.match(await evaluate(estimate), /Open 3 sections.*1 × 21 students.*2 × 20 students.*Estimated load: 14 hours.*13 base/);
+    await setEstimateInput('icSiteVisit', false);
+    await setEstimateInput('icEnrollment', '50');
+    assert.match(await evaluate(estimate), /Open 2 sections.*2 × 25 students.*Estimated load: 10 hours/);
+    await setEstimateInput('icCapacity', '0');
+    assert.match(await evaluate(estimate), /maximum students per section/);
+    await setEstimateInput('icCapacity', '');
     await setEstimateInput('icEnrollment', '0');
     assert.match(await evaluate(estimate), /positive whole number/);
     await setEstimateInput('icEnrollment', '4.5');

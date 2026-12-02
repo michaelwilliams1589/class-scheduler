@@ -2421,14 +2421,38 @@
         result.textContent = 'Enter a positive whole number of students. The draft does not specify a load for zero enrollment.';
         return;
       }
+      var capacityInput = $('icCapacity');
+      var capacity = capacityInput.valueAsNumber;
+      var hasCapacity = capacityInput.value !== '' || capacityInput.validity.badInput;
+      if (hasCapacity && (!Number.isSafeInteger(capacity) || capacity < 1)) {
+        result.textContent = 'Enter a positive whole number for the maximum students per section.';
+        return;
+      }
+      var sections = hasCapacity ? Math.ceil(enrollment / capacity) : 1;
+      var smallerSize = Math.floor(enrollment / sections);
+      var largerCount = enrollment % sections;
+      var groups = [{ count: sections - largerCount, students: smallerSize }];
+      if (largerCount) groups.unshift({ count: largerCount, students: smallerSize + 1 });
+
       var cap = Number($('icCourse').value);
-      var uncapped = Math.ceil(enrollment / 5);
-      var base = Math.min(uncapped, cap);
+      var base = groups.reduce(function (total, group) {
+        group.hours = Math.min(Math.ceil(group.students / 5), cap);
+        return total + group.count * group.hours;
+      }, 0);
       var siteVisit = Number($('icSiteVisit').checked);
-      var excess = Number($('icExcess').checked && uncapped > cap);
-      result.textContent = 'Estimated load: ' + (base + siteVisit + excess) + ' hours (' +
-        base + ' base + ' + siteVisit + ' contractual site visit + ' + excess + ' excess enrollment).' +
-        ($('icExcess').checked && uncapped <= cap ? ' The excess enrollment rider requires more than ' + (cap * 5) + ' students for this course.' : '');
+      var excessSelected = $('icExcess').checked;
+      var excess = Number(excessSelected && groups[0].students > cap * 5);
+      var breakdown = groups.map(function (group) {
+        return group.count + ' × ' + group.students + ' students (' + group.hours + ' base hours each)';
+      }).join('; ');
+      var sectionPlan = hasCapacity
+        ? 'Open ' + sections + (sections === 1 ? ' section. ' : ' sections. ') + breakdown + '. '
+        : 'One-section estimate. Enter a section limit to get a section recommendation. ';
+      result.textContent = sectionPlan + 'Estimated load: ' + (base + siteVisit + excess) +
+        ' hours for one instructor at full responsibility (' + base + ' base + ' + siteVisit +
+        ' contractual site visit + ' + excess + ' excess enrollment).' +
+        (excessSelected && !excess ? ' The excess enrollment rider requires more than ' + (cap * 5) +
+          ' students in at least one section for this course.' : '');
     }
     internshipDialog.addEventListener('input', updateInternshipEstimate);
     $('btnInternshipCalc').onclick = function () {
