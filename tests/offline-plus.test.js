@@ -117,3 +117,22 @@ assert.ok((earlyTransfer.options || []).every(option => option.action.begin >= 5
 C.removeRow(swapSchedule, devices.id);
 assert.match(O.ask(swapSchedule, '', transfer).answer, /has no ETDE 1363 section/);
 console.log('Compound schedule request previews both named assignments in order.');
+
+const createAndTransfer = C.modelFromAOA([C.HEADERS]);
+const newSource = C.addRow(createAndTransfer, {SUBJECT: 'ETDE', COURSE_NUMBER: '1363',
+  PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum',
+  M: 'M', BEGIN_TIME: '1000', END_TIME: '1100'}).row;
+C.addRow(createAndTransfer, {SUBJECT: 'ETDE', COURSE_NUMBER: '2183',
+  PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum'});
+const reportedRequest = 'I need create one fiber optic class for amand and give one of her electronic devices and standards classes to darrel';
+const creation = O.ask(createAndTransfer, reportedRequest);
+assert.equal(creation.action?.type, 'add_section');
+assert.equal(creation.action.first, 'Amanda');
+assert.equal(creation.action.number, '2183');
+const darrelTransfer = O.ask(createAndTransfer, '', {compoundAssignment: creation.facts.nextAssignment});
+assert.equal(darrelTransfer.action?.rowId, newSource.id);
+assert.equal(darrelTransfer.action.first, 'Darrel');
+assert.equal(darrelTransfer.autoApply, false);
+assert.equal(O.ask(createAndTransfer, reportedRequest, {
+  instructors: [{first: 'Amanda', last: 'Example'}]
+}).action, null);

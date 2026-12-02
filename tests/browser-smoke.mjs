@@ -189,7 +189,7 @@ try {
     }`);
     await loaded('Page.reload', {ignoreCache: true});
     await click('btnAsk');
-    const compoundQuestion = 'I need to give Amanda one Fiber Optic class and Give Carlos one of her Electronic Devices and Standard classes';
+    const compoundQuestion = 'I need create one fiber optic class for amand and give one of her electronic devices and standards classes to darrel';
     const beforeCompound = await evaluate(current);
     await evaluate(`document.querySelector('#askInput').value = ${JSON.stringify(compoundQuestion)}; document.querySelector('#askForm').requestSubmit()`);
     assert.deepEqual(await evaluate(current), beforeCompound);
@@ -199,7 +199,7 @@ try {
     await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-next-assignment]').click()");
     assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '1363').v.PRIMARY_INSTRUCTOR_FIRST_NAME"), 'Amanda');
     await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-apply]').click()");
-    assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '1363').v.PRIMARY_INSTRUCTOR_FIRST_NAME"), 'Carlos');
+    assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '1363').v.PRIMARY_INSTRUCTOR_FIRST_NAME"), 'Darrel');
     const countBeforeRemoval = await evaluate(current + '.rows.length');
     for (const question of ['I need to take away one of Amandas internship classes',
       'I just need to delete one whole class', 'delete one of Amandas capstone classes', '4112', '90001']) {
