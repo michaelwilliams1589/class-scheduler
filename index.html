@@ -109,7 +109,7 @@
         <div class="seg" id="modeSeg">
           <button data-mode="MWF" class="on" title="Monday, Wednesday, and Friday">MWF</button><button data-mode="TR" title="Tuesday and Thursday">TR</button><button data-mode="MW" title="Monday and Wednesday only">MW</button><button data-mode="single">Single day</button>
         </div>
-        <button type="button" class="btn small" id="btnMwToMwf" hidden title="Flip every Monday+Wednesday-only section to Monday, Wednesday, and Friday, and recalculate end times">Convert MW → MWF</button>
+        <button type="button" class="btn small" id="btnMwToMwf" hidden title="Flip daytime Monday+Wednesday-only sections to Monday, Wednesday, and Friday, and recalculate end times. Evening 6:00–9:00 PM classes are left as they are.">Convert MW → MWF</button>
       </div>
       <label>Room <select id="gRoom"><option value="">All</option></select></label>
       <label>Instructor <select id="gInstructor"><option value="">All</option></select></label>
@@ -457,7 +457,7 @@
     <section id="help-drag">
       <h3>4. Drag-and-drop basics</h3>
       <ul>
-        <li><b>Drop mode</b> (above the board) controls what happens when you drop a class on one day. The usual daytime patterns are <b>MWF</b> (Monday, Wednesday, and Friday) and <b>TR</b> (Tuesday and Thursday). <b>MW</b> (Monday and Wednesday only) and <b>Single day</b> are still there if you need them. If a past schedule still has MW-only classes, a <b>Convert MW → MWF</b> button appears next to Drop Mode — one click flips them all to Mon/Wed/Fri, recalculates end times, and offers <b>Undo</b>. The end time is calculated automatically (MWF sessions are shorter than TR or a single-day block) from lecture/lab hours, term length, and whether the class is Full-Time or Hybrid.</li>
+        <li><b>Drop mode</b> (above the board) controls what happens when you drop a class on one day. The usual daytime patterns are <b>MWF</b> (Monday, Wednesday, and Friday) and <b>TR</b> (Tuesday and Thursday). <b>MW</b> (Monday and Wednesday only) and <b>Single day</b> are still there if you need them. If a past schedule still has daytime MW-only classes, a <b>Convert MW → MWF</b> button appears next to Drop Mode — one click flips those to Mon/Wed/Fri, recalculates end times, and offers <b>Undo</b>. <b>Evening classes stay 6:00–9:00 PM</b> on their existing days (they are not flipped to MWF or stretched past 9:00 PM). Daytime end times are calculated automatically (MWF sessions are shorter than TR or a single-day block) from lecture/lab hours, term length, and whether the class is Full-Time or Hybrid.</li>
         <li>Each scheduled card has quick <b>MWF</b> / <b>TR</b> buttons. Tap one to flip the class between Monday/Wednesday/Friday and Tuesday/Thursday — when auto-calc is on, the end time updates for 3 days/wk vs. 2 days/wk.</li>
         <li>From the <b>📦 Course palette</b>, drag a catalog chip (for example <b>ETDE 2113 · Intro to PLCs</b>) onto an Anchor Slot. A brand-new section is created with a blank CRN and the current Drop Mode; the chip stays in the palette so you can drop a second or third section the same way. A toast shows the calculated start–end (rounded to 5 minutes).</li>
         <li>Drag a class from the left list onto a time slot. Hold <kbd>Shift</kbd> while dropping if you do <i>not</i> want it to snap to an anchor.</li>

@@ -568,7 +568,20 @@
   }
 
   // ---------- Banner Class Search paste ----------
-  var EVENING_START = 17 * 60; // 5:00 PM — evening classes are never auto-snapped
+  var EVENING_START = 17 * 60; // 5:00 PM — not auto-snapped to daytime anchors
+  var EVENING_BLOCK_START = 18 * 60; // 6:00 PM — standard evening class start
+  var EVENING_BLOCK_END = 21 * 60;   // 9:00 PM — standard evening class end
+  function isEveningStart(min) { return min != null && min >= EVENING_BLOCK_START; }
+  function isEveningMeeting(model, row) { return isEveningStart(meetingOf(model, row).b); }
+  /** Standard 6:00–9:00 PM end, never later than 9:00 PM. */
+  function eveningEndFor(start, existingEnd) {
+    if (!isEveningStart(start)) return existingEnd;
+    if (start === EVENING_BLOCK_START) return EVENING_BLOCK_END;
+    var e = existingEnd != null ? existingEnd : EVENING_BLOCK_END;
+    if (e > EVENING_BLOCK_END) e = EVENING_BLOCK_END;
+    if (e <= start) e = Math.min(start + (EVENING_BLOCK_END - EVENING_BLOCK_START), 24 * 60 - 1);
+    return e;
+  }
   var BUILDING_CODES = {
     'school of engineering tech': 'SET',
     'school of engineering technology': 'SET',
@@ -1043,15 +1056,15 @@
     return meetingOf(model, row).days.join('') === 'MW';
   }
   function countMwSections(model) {
-    return (model && model.rows ? model.rows : []).filter(function (row) { return isMwOnly(model, row); }).length;
+    return (model && model.rows ? model.rows : []).filter(function (row) { return isMwOnly(model, row) && !isEveningMeeting(model, row); }).length;
   }
-  /** Flip every MW-only section to MWF. If opts.recalcEnd, shorten the end time for 3 days/wk. */
+  /** Flip every daytime MW-only section to MWF. Evening 6:00–9:00 PM classes keep their days and times. If opts.recalcEnd, shorten daytime end times for 3 days/wk. */
   function convertMwToMwf(model, opts) {
     opts = opts || {};
     var rules = Object.assign({}, SEAT_DEFAULTS, opts.rules || {});
     var ids = [];
     (model && model.rows ? model.rows : []).forEach(function (row) {
-      if (!isMwOnly(model, row)) return;
+      if (!isMwOnly(model, row) || isEveningMeeting(model, row)) return;
       var m0 = meetingOf(model, row);
       applyDays(model, row, 'MWF');
       if (opts.recalcEnd && m0.b != null) {
@@ -1566,8 +1579,8 @@
     var pats = req.pattern ? [req.pattern] : (req.timeOfDay === 'evening' ? ['M', 'T', 'W', 'R'] : ['MWF', 'TR']);
     var starts = anchors.slice();
     if (req.timeOfDay === 'evening') {
-      [17 * 60, 18 * 60, 18 * 60 + 30, 19 * 60].forEach(function (t) { if (starts.indexOf(t) < 0) starts.push(t); });
-      starts = starts.filter(function (a) { return a >= EVENING_START; });
+      [EVENING_BLOCK_START].forEach(function (t) { if (starts.indexOf(t) < 0) starts.push(t); });
+      starts = starts.filter(function (a) { return a >= EVENING_BLOCK_START; });
     } else if (req.timeOfDay === 'morning') starts = starts.filter(function (a) { return a < 12 * 60; });
     else if (req.timeOfDay === 'afternoon') starts = starts.filter(function (a) { return a >= 12 * 60 && a < EVENING_START; });
     else if (!req.pattern || 'MWTRF'.indexOf(req.pattern) >= 0) starts = starts.filter(function (a) { return a < EVENING_START; });
@@ -1596,7 +1609,7 @@
       var calc = calcSeatEnd(0, nd, info, { weeks: weeks, share: share, rules: rules, sd: sd, ed: ed });
       if (calc.exempt || !calc.duration) return;
       starts.forEach(function (st) {
-        var en = clampMin(st + calc.duration);
+        var en = isEveningStart(st) ? eveningEndFor(st, st + calc.duration) : clampMin(st + calc.duration);
         if (en <= st) return;
         rooms.forEach(function (rm) {
           var cand = { days: days, b: st, e: en, instKey: instKey, roomKey: rm.key, sd: parseDate(sd), ed: parseDate(ed), courseKey: placeKey, cohort: placeCohort };
@@ -1606,6 +1619,7 @@
           score += (pref[rm.key] || 0) * 12;
           if (pat === 'MWF' || pat === 'TR') score += 20; else if (pat === 'MW') score += 8;
           if (st >= EVENING_START && req.timeOfDay !== 'evening') score -= 40;
+          if (req.timeOfDay === 'evening' && st === EVENING_BLOCK_START && en === EVENING_BLOCK_END) score += 25;
           if (st === 9 * 60 + 15 || st === 9 * 60 + 25 || st === 10 * 60) score += 6;
           if (loadAfter > rules.overload) score -= 30; else if (loadAfter > rules.target) score -= 10; else score += 5;
           score -= st / 120;
@@ -2081,7 +2095,7 @@
     DEFAULT_COHORTS: DEFAULT_COHORTS, DEFAULT_COHORT_MAP: DEFAULT_COHORT_MAP, officialCohortName: officialCohortName, isEmptyCohortMap: isEmptyCohortMap, seedCohortSettings: seedCohortSettings, cohortNameList: cohortNameList, shortCohort: shortCohort, cohortOf: cohortOf, autoCohortForNumber: autoCohortForNumber, autoGroupCohorts: autoGroupCohorts, extractCohortFromQuestion: extractCohortFromQuestion, resolveCohortSettings: resolveCohortSettings, canCohortTakeBoth: canCohortTakeBoth, findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,
     parseDelimited: parseDelimited, looksLikeHeader: looksLikeHeader, parsePaste: parsePaste, modelToTSV: modelToTSV,
     looksLikeBannerSearch: looksLikeBannerSearch, parseBannerSearch: parseBannerSearch, shortBuilding: shortBuilding, decodeHtml: decodeHtml,
-    EVENING_START: EVENING_START, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,
+    EVENING_START: EVENING_START, EVENING_BLOCK_START: EVENING_BLOCK_START, EVENING_BLOCK_END: EVENING_BLOCK_END, isEveningStart: isEveningStart, isEveningMeeting: isEveningMeeting, eveningEndFor: eveningEndFor, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,
     appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow,
     CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare, catalogList: catalogList, splitTag: splitTag, methodFromShare: methodFromShare, calcSeatEnd: calcSeatEnd, clearCrns: clearCrns,
     seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown, internLoadHoursOf: internLoadHoursOf, formatInternTag: formatInternTag, usesCatalogInternLoad: usesCatalogInternLoad, internLoadIsExcluded: internLoadIsExcluded, migrateInternCatalogLoad: migrateInternCatalogLoad, courseCounts: courseCounts, formatCourseCountTip: formatCourseCountTip, isMwOnly: isMwOnly, countMwSections: countMwSections, convertMwToMwf: convertMwToMwf,

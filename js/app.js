@@ -920,13 +920,25 @@
     }
   }
   function applyStart(row, start) {
-    var m = mt(row), dur = durationOf(m) || settings.defaultDuration;
+    var m = mt(row);
+    if (C.isEveningStart(start)) {
+      var end = C.eveningEndFor(start, (m.b != null && durationOf(m)) ? start + durationOf(m) : C.EVENING_BLOCK_END);
+      setTimes(row, start, end); ensureDefaults(row);
+      return;
+    }
+    var dur = durationOf(m) || settings.defaultDuration;
     setTimes(row, start, Math.min(start + dur, 24 * 60 - 1)); ensureDefaults(row);
   }
   /** Set END_TIME from required seat time (lecture/lab, term weeks, delivery %). force=true always applies. */
   function applyCalculatedEnd(row, opts) {
     opts = opts || {};
     if (!opts.force && !settings.autoEnd) return null;
+    var m = mt(row);
+    if (C.isEveningStart(m.b)) {
+      var keep = C.eveningEndFor(m.b, m.e);
+      if (keep != null) setv(row, 'END_TIME', C.toHHMM(keep));
+      return keep;
+    }
     var e = seatEnd(row);
     if (e != null) setv(row, 'END_TIME', C.toHHMM(e));
     return e;
@@ -974,7 +986,7 @@
       row.autoPlaced = false;
       setDays(row, targetDays(day, row, fromDay));
       applyStart(row, start);
-      if (settings.autoEnd && (!before.scheduled || before.days.length !== mt(row).days.length)) { var se = seatEnd(row); if (se != null) setv(row, 'END_TIME', C.toHHMM(se)); }
+      if (settings.autoEnd && !C.isEveningStart(mt(row).b) && (!before.scheduled || before.days.length !== mt(row).days.length)) { var se = seatEnd(row); if (se != null) setv(row, 'END_TIME', C.toHHMM(se)); }
       if (extra && extra.inst) applyInstructor(row, extra.inst);
       if (extra && extra.room) applyRoom(row, extra.room);
       var nm = mt(row); label = cname(row) + ' → ' + dayStr(nm) + ' ' + timeRange(nm);
@@ -985,6 +997,11 @@
   function seatEnd(row) { var s = seatOf(row), m = mt(row); if (s.req.exempt || m.b == null || !m.days.length) return null; var others = s.weekly - (m.scheduled ? m.days.length * (m.e - m.b) : 0); return C.endForSeat(m.b, m.days.length, Math.max(0, s.req.weekly - others)); }
   function autoFillEnd(id) {
     var row = rowById(id); if (!row) return;
+    var m0 = mt(row);
+    if (C.isEveningStart(m0.b)) {
+      mutate(function () { setv(row, 'END_TIME', C.toHHMM(C.eveningEndFor(m0.b, m0.e))); ensureDefaults(row); }, { editor: ui.selected === id });
+      return toast(cname(row) + ' stays on the evening 6:00–9:00 PM block.');
+    }
     var e = seatEnd(row);
     if (e == null) { var s = seatOf(row); return toast(s.req.exempt ? s.req.why : 'Pick days and a start time first.', { err: !s.req.exempt }); }
     mutate(function () { setv(row, 'END_TIME', C.toHHMM(e)); ensureDefaults(row); }, { editor: ui.selected === id });

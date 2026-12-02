@@ -1071,4 +1071,40 @@ t('formatInternTag is hidden when internships count catalog hours and never uses
   assert.strictEqual(custom.seat.internshipLoadHours, 2);
 });
 
+
+t('evening classes stay 6:00–9:00 PM and are not converted MW→MWF', () => {
+  assert.strictEqual(C.EVENING_BLOCK_START, 18 * 60);
+  assert.strictEqual(C.EVENING_BLOCK_END, 21 * 60);
+  assert.ok(C.isEveningStart(18 * 60));
+  assert.ok(!C.isEveningStart(16 * 60 + 15));
+  assert.strictEqual(C.eveningEndFor(18 * 60, 22 * 60), 21 * 60);
+  assert.strictEqual(C.eveningEndFor(18 * 60, 21 * 60), 21 * 60);
+
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (f) => C.addRow(m, Object.assign({ SUBJECT: 'ETDE', COURSE_NUMBER: '2113', TITLE_SHORT_DESC: 'Intro to PLCs' }, f)).row;
+  const eve = add({ COURSE_NUMBER: '2133', BEGIN_TIME: '1800', END_TIME: '2100' });
+  'MW'.split('').forEach(d => C.set(m, eve, d, d));
+  const day = add({ COURSE_NUMBER: '1293', BEGIN_TIME: '0915', END_TIME: '1135' });
+  'MW'.split('').forEach(d => C.set(m, day, d, d));
+  assert.ok(C.isEveningMeeting(m, eve));
+  assert.ok(!C.isEveningMeeting(m, day));
+  assert.ok(C.isMwOnly(m, eve) && C.isMwOnly(m, day));
+  assert.strictEqual(C.countMwSections(m), 1);
+  const r = C.convertMwToMwf(m, { recalcEnd: true });
+  assert.strictEqual(r.converted, 1);
+  assert.deepStrictEqual(r.ids, [day.id]);
+  assert.deepStrictEqual(C.meetingOf(m, eve).days, ['M', 'W']);
+  assert.strictEqual(C.meetingOf(m, eve).b, 18 * 60);
+  assert.strictEqual(C.meetingOf(m, eve).e, 21 * 60);
+  assert.deepStrictEqual(C.meetingOf(m, day).days, ['M', 'W', 'F']);
+
+  const m2 = C.modelFromAOA([C.HEADERS.slice()]);
+  const timed = C.addRow(m2, { SUBJECT: 'ETDE', COURSE_NUMBER: '2223', BEGIN_TIME: '1800', END_TIME: '2100' }).row;
+  C.autoPlace(m2, { snap: true });
+  const ev = C.meetingOf(m2, timed);
+  assert.strictEqual(ev.b, 18 * 60);
+  assert.strictEqual(ev.e, 21 * 60);
+  assert.ok(['M', 'T', 'W', 'R'].indexOf(ev.days.join('')) >= 0);
+});
+
 console.log(n + ' tests passed');
