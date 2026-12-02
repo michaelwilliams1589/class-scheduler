@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=16">
+  <link rel="stylesheet" href="css/styles.css?v=17">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -18,7 +18,7 @@
   <div class="brand">
     <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 16">v16</span></div><div class="term-label" id="termLabel">Banner template</div></div>
+    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 17">v17</span></div><div class="term-label" id="termLabel">Banner template</div></div>
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
@@ -162,7 +162,7 @@
 </div>
 
 <footer class="footer no-print">
-  <span class="ver-tag" title="Class Scheduler version 16">v16</span>
+  <span class="ver-tag" title="Class Scheduler version 17">v17</span>
   🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
@@ -396,9 +396,10 @@
     <a href="#help-drag">4. Drag and drop</a>
     <a href="#help-add">5. Add or delete</a>
     <a href="#help-check">6. Check your work</a>
-    <a href="#help-print">7. View, print &amp; export</a>
-    <a href="#help-ask">8. Ask Schedule</a>
-    <a href="#help-cheat">9. Cheat sheet</a>
+    <a href="#help-cohorts">7. Student cohorts</a>
+    <a href="#help-print">8. View, print &amp; export</a>
+    <a href="#help-ask">9. Ask Schedule</a>
+    <a href="#help-cheat">10. Cheat sheet</a>
   </nav>
   <div class="help-body" id="helpBody">
 
@@ -408,7 +409,7 @@
       <ul>
         <li><b>Left trays.</b> <b>👤 Instructors</b> and <b>🏫 Rooms</b> are collapsible lists of name and room pills. Drag a pill onto a class to assign it. <b>📊 Course counts</b> is a compact, scrollable list of every course (for example <b>ETDE 1293 · AC/DC Circuits II [2]</b>) — click a row to filter the board to that course, or <b>Show all</b> to return. A second meeting with the same CRN is not counted twice. <b>📦 Course palette</b> holds reusable catalog blocks (ETDE number + name) — drag one onto a time slot to spawn a new section; the chip stays in the palette. <b>📚 Classes</b> is your list of sections already on the schedule.</li>
         <li><b>Instructor hours</b> (a compact strip above the board) shows each person’s teaching load against the target (default 15 hours). Hover a card to see which classes add up to the total. Internships do <i>not</i> count as 9 or 12 teaching hours unless you change that in Settings.</li>
-        <li><b>Student cohorts.</b> A cohort is one semester’s group of students (they often take 3 or 4 classes together). The official 2026–27 OSUIT plan is already loaded: <b>Semesters 1–5 (AAS)</b> and <b>Semesters 6–9 (BT)</b>. Open <b>⚙ Settings → Student Cohorts</b> to review or edit, or click <b>Reset to OSUIT 2026–27 degree plan</b> if a saved empty map needs to be restored. Technical electives such as Fiber Optics stay unassigned until you place them. The <b>Cohort</b> filter shows that group’s exact student timetable. The scheduler also avoids student conflicts, not just instructor and room clashes.</li>
+        <li><b>Student cohorts.</b> A cohort is one semester’s group of students (they often take 3 or 4 classes together). The official 2026–27 OSUIT plan is already loaded — see <a href="#help-cohorts"><b>Chapter 7. Student cohorts</b></a> for the nine semesters, conflict checks, filters, and how to edit or reset them.</li>
         <li><b>Anchor Slots</b> is the default calendar: one row per department start time (the 9/9/26 anchors) plus an <b>Evening / Custom</b> row, across Monday–Friday.</li>
         <li><b>⛶ Whole calendar</b> hides the left sidebar so the entire week fits on one screen. Press <kbd>Esc</kbd> or <b>✕ Exit whole calendar</b> to come back.</li>
       </ul>
@@ -421,7 +422,7 @@
         <li>Click <b>⬆ Import</b> (or <b>Choose a file…</b> on the welcome screen), or drag the file onto the page.</li>
         <li>Pick your Banner <b>.xlsx</b>, <b>.xls</b>, or <b>.csv</b>. All 34 Banner columns are kept.</li>
         <li>If the sheet already has days and times, those classes appear on the calendar right away.</li>
-        <li>If the days and times are blank, the classes land in <b>To place</b> on the left. Click <b>✨ Auto-place classes</b> to spread them across open 9/9/26 anchor slots on MWF / TR, avoiding room and instructor clashes. Then drag anything that isn’t quite right.</li>
+        <li>If the days and times are blank, the classes land in <b>To place</b> on the left. Click <b>✨ Auto-place classes</b> to spread them across open 9/9/26 anchor slots on MWF / TR, avoiding instructor, room, and student-cohort clashes. Then drag anything that isn’t quite right.</li>
         <li>Because a <i>new</i> term does not have CRN numbers yet, <b>Clear CRNs when importing a past schedule</b> is on by default in Settings. After an import you’ll see a toast: use <b>Keep CRNs</b> if this is the same term and you still need those numbers, or <b>Undo</b> to go back. You can also click <b>Clear all CRNs</b> any time in <b>⚙ Settings → Backup &amp; data</b>.</li>
       </ol>
       <div class="help-tip"><b>Tip:</b> Import never leaves your computer. You can keep importing a new file; use <b>Undo</b> if you didn’t mean to replace the current schedule. Blank CRNs are fine — each section still has its own internal ID, so hours and course counts will not smash two blank-CRN classes together.</div>
@@ -478,8 +479,35 @@
       </ul>
     </section>
 
+    <section id="help-cohorts">
+      <h3>7. Student cohorts (OSUIT 2026–27 plan)</h3>
+      <p>A <b>cohort</b> is one semester’s group of students. Those students usually take 3 or 4 department classes in the same term, so a time that is free for the instructor and the room can still be a problem for the students. The official <b>2026–27 OSUIT Instrumentation &amp; Automation Plan of Study</b> (revised 11/6/26) is pre-loaded: <b>Semesters 1–5</b> are the <b>AAS</b>, and <b>Semesters 6–9</b> complete the <b>BT</b>. Required <b>ETD</b> / <b>ETDE</b> / <b>ETDG</b> courses already know their cohort. Technical electives such as <b>ETDE 2183 Fiber Optic Fundamentals</b> stay unassigned until you place them. General-education classes (Math, English, and so on) are not mapped, because this board is for the Instrumentation schedule.</p>
+      <ul>
+        <li><b>Semester 1 (AAS):</b> <kbd>ETD 1012</kbd> Safety Applications, <kbd>ETDE 1003</kbd> Intro to Instrumentation Tech, <kbd>ETDE 1283</kbd> AC/DC Circuits I</li>
+        <li><b>Semester 2 (AAS):</b> <kbd>ETDE 1293</kbd> AC/DC Circuits II, <kbd>ETDE 1343</kbd> Motors &amp; Controls, <kbd>ETDE 2253</kbd> Hydraulics &amp; Pneumatics</li>
+        <li><b>Semester 3 (AAS):</b> <kbd>ETDE 1363</kbd> Electronic Devices &amp; Standards, <kbd>ETDE 2223</kbd> Electrical Power Distribution, <kbd>ETDG 1143</kbd> Intro to Design/Drafting</li>
+        <li><b>Semester 4 (AAS):</b> <kbd>ETDE 1373</kbd> Digital Systems &amp; Microcontrollers, <kbd>ETDE 2113</kbd> Intro to PLCs</li>
+        <li><b>Semester 5 (AAS):</b> <kbd>ETDE 2133</kbd> Instrumentation, <kbd>ETDE 2273</kbd> Electronic Control Devices</li>
+        <li><b>Semester 6 (BT):</b> <kbd>ETDE 3143</kbd> PLC Applications, <kbd>ETDE 3223</kbd> Industrial Networks, <kbd>ETDE 3313</kbd> Heat Transfer &amp; Fluid Mechanics</li>
+        <li><b>Semester 7 (BT):</b> <kbd>ETD 2411</kbd> Employment Exploration, <kbd>ETDE 3213</kbd> Project Management &amp; Eng. Economics, <kbd>ETDE 3233</kbd> Liquid &amp; Gas Flow Measurement, <kbd>ETDE 3513</kbd> Programming for Instrumentation</li>
+        <li><b>Semester 8 (BT):</b> <kbd>ETDE 4133</kbd> Process Measurement &amp; Control, <kbd>ETDE 4313</kbd> Process Management, <kbd>ETDE 4813</kbd> Instrumentation Capstone</li>
+        <li><b>Semester 9 (BT):</b> <kbd>ETDE 4112</kbd> Instrumentation Internship</li>
+      </ul>
+      <p><b>How student conflict checks work.</b> The app flags a <b>🎓 Cohort conflict</b> when two <i>different</i> courses in the same cohort overlap and a student has no other section they could take instead. Two sections of the <i>same</i> course may overlap — a student only takes one. If another section of one course is open at a non-overlapping time, it is not treated as a hard conflict. Online / TBA / Web classes and untimed internships are skipped. The header Conflicts badge lists <b>Instructor</b>, <b>Room</b>, and <b>Student Cohort</b> separately, and each card with a cohort shows a purple <b>🎓 Sem 2</b> tag (the tag turns amber if that class is in a cohort conflict).</p>
+      <p><b>See one cohort’s student timetable.</b> Use the <b>Cohort</b> dropdown next to Room and Instructor (for example pick <b>Semester 2 (AAS)</b>) to show only that semester’s classes. Choose <b>Color by → Cohort</b> to color the cards by semester. <b>Clear filters</b> (or pick Cohort: All) returns to the full board.</p>
+      <p><b>✨ Ask Schedule</b> also checks the student timetable when it places a class. Short names work: “Semester 2” means <b>Semester 2 (AAS)</b>, and “Semester 7” means <b>Semester 7 (BT)</b>. Try:</p>
+      <ul>
+        <li>“Show Semester 2 schedule” — filters the board to that cohort</li>
+        <li>“Any cohort conflicts?” or “Check student conflicts”</li>
+        <li>“Assign ETDE 2183 to Semester 5” — puts Fiber Optics in that cohort (with <b>Undo</b>)</li>
+        <li>“I need a fiber optic class for Amanda Cullum, where in her schedule will it fit” — checks her hours <i>and</i> the student cohort, if that course has one</li>
+      </ul>
+      <p><b>Edit or reset the map.</b> Open <b>⚙ Settings → Student Cohorts</b> for a course-by-course table. Change any dropdown, add a custom name such as “Summer Cohort”, or open a class and use the <b>Student Cohort</b> box in the Quick Editor (you can apply it to every section of that course). If an older saved map in this browser is empty, the official plan is loaded automatically. Click <b>Reset to OSUIT 2026–27 degree plan</b> any time to restore the nine official semesters in one step. Cohort assignments stay in this browser and in JSON backups; they are <b>not</b> written into the 34 Banner .xlsx columns.</p>
+      <div class="help-tip"><b>Tip:</b> You can still add a section that is not on the official list (such as a technical elective). Leave it unassigned, or pick a semester in Settings or the editor so student conflicts are checked for that class too.</div>
+    </section>
+
     <section id="help-print">
-      <h3>7. View, print &amp; export</h3>
+      <h3>8. View, print &amp; export</h3>
       <ul>
         <li><b>⛶ Whole calendar</b> — hide the sidebar and fit Mon–Fri on one screen. Optional: <b>Hide empty slots</b>. Drag-and-drop still works. <kbd>Esc</kbd> exits.</li>
         <li><b>🖨 Print / Send schedule</b> — prints a complete package you can Save as PDF: weekly grid, instructor hours, <b>Course Section Counts</b>, and the full table. Check or uncheck sections in the print window.</li>
@@ -489,8 +517,8 @@
     </section>
 
     <section id="help-ask">
-      <h3>8. ✨ Ask Schedule</h3>
-      <p>Click <b>✨ Ask Schedule</b> (or press <kbd>Ctrl</kbd>+<kbd>/</kbd>) to open a chat drawer on the right. The calendar stays visible so you can watch a class land on the board. Daytime suggestions use <b>MWF</b> and <b>TR</b> first, and they also check the <b>student cohort</b> timetable (as well as the instructor and the room). If you type <b>MW</b> or “Monday Wednesday” without Friday, it will use Monday and Wednesday only. You can also say <b>convert MW to MWF</b>, <b>Show Semester 2 schedule</b>, <b>Any cohort conflicts?</b>, or <b>Assign ETDE 2183 to Semester 3</b>.</p>
+      <h3>9. ✨ Ask Schedule</h3>
+      <p>Click <b>✨ Ask Schedule</b> (or press <kbd>Ctrl</kbd>+<kbd>/</kbd>) to open a chat drawer on the right. The calendar stays visible so you can watch a class land on the board. Daytime suggestions use <b>MWF</b> and <b>TR</b> first, and they also check the <b>student cohort</b> timetable (as well as the instructor and the room). If you type <b>MW</b> or “Monday Wednesday” without Friday, it will use Monday and Wednesday only. Short names work too: “Show Semester 2 schedule” means <b>Semester 2 (AAS)</b>. You can also say <b>convert MW to MWF</b>, <b>Any cohort conflicts?</b>, or <b>Assign ETDE 2183 to Semester 5</b>.</p>
       <ul>
         <li><b>Offline Smart Engine</b> (green badge) works with no internet and no API key. It understands questions like “Where can Fiber Optics fit for Amanda Cullum?”, “Add a Fiber Optics class for Amanda”, “Who has room under 15 hours?”, “What rooms are open TR 9:15?”, and “Show conflicts.”</li>
         <li><b>Auto-place best match</b> is on by default. If you use an action verb (<b>add</b>, <b>put</b>, <b>place</b>, <b>schedule</b>) — or leave the toggle on — the best conflict-free slot is put on the calendar automatically, the new card flashes, and you get <b>Undo</b> plus 1-click <b>Swap</b> chips for the runner-up times.</li>
@@ -501,7 +529,7 @@
     </section>
 
     <section id="help-cheat">
-      <h3>9. Quick cheat sheet</h3>
+      <h3>10. Quick cheat sheet</h3>
       <table class="help-cheat">
         <thead><tr><th>I want to…</th><th>Click this</th></tr></thead>
         <tbody>
@@ -521,8 +549,9 @@
           <tr><td>Send a finished schedule to the dean</td><td><b>🖨 Print / Send schedule</b> → Save as PDF</td></tr>
           <tr><td>Get a Banner spreadsheet back out</td><td><b>⬇ Export Banner .xlsx</b> or <b>Copy for Excel</b></td></tr>
           <tr><td>Ask a plain-English schedule question</td><td><b>✨ Ask Schedule</b> (or <kbd>Ctrl</kbd>+<kbd>/</kbd>)</td></tr>
-          <tr><td>See one semester’s student timetable</td><td><b>Cohort</b> filter (or ask “Show Semester 2 schedule”)</td></tr>
-          <tr><td>Assign classes to a student cohort</td><td><b>⚙ Settings → Student Cohorts</b>, or the Student Cohort box in the editor</td></tr>
+          <tr><td>See one semester’s student timetable</td><td><b>Cohort</b> filter, or ask “Show Semester 2 schedule” (that means Semester 2 (AAS))</td></tr>
+          <tr><td>Review or reset the official degree-plan cohorts</td><td><b>⚙ Settings → Student Cohorts</b>, or <b>Reset to OSUIT 2026–27 degree plan</b></td></tr>
+          <tr><td>Assign a class (or elective) to a student cohort</td><td>The Student Cohort box in the editor, or ask “Assign ETDE 2183 to Semester 5”</td></tr>
           <tr><td>Undo / redo a mistake</td><td><b>↶</b> / <b>↷</b> or <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td></tr>
           <tr><td>Save a backup or start over</td><td><b>⚙ Settings</b> → JSON backup / restore, or <b>Reset everything</b> (click twice to confirm)</td></tr>
         </tbody>
@@ -556,8 +585,8 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=16"></script>
-<script src="js/demo.js?v=16"></script>
-<script src="js/app.js?v=16"></script>
+<script src="js/core.js?v=17"></script>
+<script src="js/demo.js?v=17"></script>
+<script src="js/app.js?v=17"></script>
 </body>
 </html>
