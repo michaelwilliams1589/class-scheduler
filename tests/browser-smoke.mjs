@@ -197,6 +197,16 @@ try {
     assert.equal(await evaluate(current + ".rows.filter(row => row.v.COURSE_REFERENCE_NUMBER === '90002').length"), 1);
     await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-undo]').click()");
     assert.equal(await evaluate(current + '.rows.length'), countBeforeRemoval);
+    const scheduleBeforeAudit = await evaluate(current);
+    await click('askClose');
+    await click('btnDegreePlan');
+    assert.equal(await evaluate("document.querySelector('#degreePlanDialog').open"), true);
+    assert.match(await evaluate("document.querySelector('#degreePlanResults').textContent"), /ETDE 2183.*technical elective/);
+    await evaluate("const semester = document.querySelector('#degreeSemester'); semester.value = 'Semester 2 (AAS)'; semester.dispatchEvent(new Event('change'))");
+    await click('degreeAudit');
+    assert.match(await evaluate("document.querySelector('#degreeAuditSummary').textContent"), /3 missing/);
+    assert.doesNotMatch(await evaluate("document.querySelector('#degreePlanResults').textContent"), /ETDE 4112/);
+    assert.deepEqual(await evaluate(current), scheduleBeforeAudit);
     console.log('Passed tablet-sized Chromium checks for ' + url + ': paste, undo, drag/drop, Carlos availability, Excel import/export, offline Ask follow-up, setup link, reload, rebalance.');
   }
 } finally {

@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=33.2">
+  <link rel="stylesheet" href="css/styles.css?v=33.6">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -35,6 +35,7 @@
     <button class="btn" id="btnHelp" title="Open the How-To Guide">❓ How-To Guide</button>
     <button class="btn" id="btnRefreshCal" title="Sync cohort sizes to the calendar and refresh instructor hours">🔄 Refresh</button>
     <button class="btn" id="btnCohortSizes" title="Enter cohort headcounts, add missing sections or trim extras, and refresh instructor hours">👥 Cohort Sizes</button>
+    <button class="btn" type="button" id="btnDegreePlan">Degree plan</button>
     <button class="btn" id="btnPlanner" title="Review schedule health and compare three daytime timetable plans">🧭 Smart planner</button>
     <button class="btn" id="btnRebalance" title="Balance workloads or preview assignments when an instructor is leaving">👥 Faculty rebalance</button>
     <button class="btn" id="btnSettings">⚙ Settings</button>
@@ -688,6 +689,18 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
+<dialog id="degreePlanDialog" class="no-print" aria-labelledby="degreePlanTitle">
+  <form method="dialog">
+    <h2 id="degreePlanTitle">OSUIT degree plan</h2>
+    <p>2026–27 Instrumentation &amp; Automation department courses (AAS and BT). General education and other catalog requirements are outside this schedule check.</p>
+    <label for="degreeSemester">Plan semester</label>
+    <select id="degreeSemester"></select>
+    <button class="btn primary" type="button" id="degreeAudit">Check loaded schedule</button>
+    <p class="small muted" id="degreeAuditSummary" role="status"></p>
+    <div id="degreePlanResults"></div>
+    <div class="dialog-actions"><button class="btn">Close</button></div>
+  </form>
+</dialog>
 <dialog id="rebalanceDialog" style="max-width:640px;width:90%;max-height:85vh;overflow:auto;padding:24px">
   <h2>Faculty workload &amp; rebalance</h2>
   <p>Preview workload changes toward the target or select a departing instructor to replace their assignments. Use Smart planner to resolve timetable conflicts.</p>
@@ -705,11 +718,11 @@
   <button class="btn" id="rbApply">Apply assignments</button>
   <button class="btn" type="button" onclick="this.closest('dialog').close()">Close</button>
 </dialog>
-<script src="js/core.js?v=33.5"></script>
+<script src="js/core.js?v=33.6"></script>
 <script src="js/demo.js?v=33.2"></script>
 <script src="js/rebalance.js?v=33.2"></script>
 <script src="js/offline-plus.js?v=33.5"></script>
 <script src="js/planner.js?v=33.2"></script>
-<script src="js/app.js?v=33.4"></script>
+<script src="js/app.js?v=33.6"></script>
 </body>
 </html>

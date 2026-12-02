@@ -22,3 +22,15 @@ for (const plan of Planner.plans(model, settings)) {
   assert.ok(C.meetingOf(plan.model, plan.model.rows.find(row => row.id === carlos.id)).b >= 540);
 }
 assert.equal(JSON.stringify(model), before);
+
+const degreeSchedule = C.modelFromAOA([C.HEADERS]);
+C.addRow(degreeSchedule, {SUBJECT: 'ETDE', COURSE_NUMBER: '1293',
+  M: 'M', BEGIN_TIME: '1000', END_TIME: '1100'});
+C.addRow(degreeSchedule, {SUBJECT: 'ETDE', COURSE_NUMBER: '1343'});
+C.addRow(degreeSchedule, {SUBJECT: 'ETDE', COURSE_NUMBER: '4112', SCHEDULE_DESC: 'Internship'});
+const degreeBefore = JSON.stringify(degreeSchedule);
+assert.deepEqual(C.degreePlanAudit(degreeSchedule, 'Semester 2 (AAS)').map(course => [course.key, course.status]),
+  [['ETDE 1293', 'offered'], ['ETDE 1343', 'needsTime'], ['ETDE 2253', 'missing']]);
+assert.equal(C.degreePlanAudit(degreeSchedule, 'Semester 9 (BT)')[0].status, 'offered');
+assert.ok(C.degreePlanAudit(null, 'Semester 5 (AAS)').some(course => course.key === 'ETDE 2183' && course.elective));
+assert.equal(JSON.stringify(degreeSchedule), degreeBefore);
