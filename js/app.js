@@ -1932,15 +1932,17 @@
   }
 
   var whiteboardRowId = null;
+  var whiteboardInternshipEnrollmentEdited = false;
   function openWhiteboardEdit(row, day, start) {
     if (row && row.locked) return toast('This section is locked.', {err: true});
     whiteboardRowId = row ? row.id : null;
+    whiteboardInternshipEnrollmentEdited = false;
     var internship = row && C.isInternshipRow(model, row);
     $('wbInternshipLoadField').hidden = !internship;
     var internshipCourse = internship && internshipCreditCap(row);
     $('wbInternshipCalculator').hidden = !internshipCourse;
-    var enrollment = internshipCourse ? C.sectionSnapshot(model, row).actualEnrollment : null;
-    $('wbInternshipEnrollment').value = enrollment == null ? '' : enrollment;
+    var enrollment = internshipCourse ? (row.internshipWorkloadEnrollment ?? C.sectionSnapshot(model, row).actualEnrollment) : null;
+    $('wbInternshipEnrollment').value = enrollment > 0 ? enrollment : '';
     $('wbInternshipLoadStatus').textContent = '';
     $('wbInternshipLoad').value = internship && Number.isFinite(row.internshipLoadHours) ? row.internshipLoadHours : '';
     updateWhiteboardInternshipLoad();
@@ -2044,12 +2046,13 @@
   function calculateWhiteboardInternshipLoad() {
     var cap = internshipCreditCap(rowById(whiteboardRowId));
     if (!cap) return;
+    whiteboardInternshipEnrollmentEdited = true;
     var enrollment = $('wbInternshipEnrollment').valueAsNumber;
     if (!Number.isSafeInteger(enrollment) || enrollment < 1) {
       $('wbInternshipLoadStatus').textContent = 'Enter a positive whole number of students to calculate base hours.';
       return;
     }
-    $('wbInternshipLoadStatus').textContent = 'Calculated from enrollment. Save internship hours to apply.';
+    $('wbInternshipLoadStatus').textContent = 'Calculated from enrollment. Save to update the instructor total.';
     $('wbInternshipLoad').value = Math.min(Math.ceil(enrollment / 5), cap);
     updateWhiteboardInternshipLoad();
   }
@@ -2076,33 +2079,38 @@
       (Number.isFinite(input.valueAsNumber) && input.valueAsNumber >= 0 && input.valueAsNumber <= Number.MAX_SAFE_INTEGER / 10000));
   }
 
-  function saveWhiteboardInternshipLoad() {
-    var row = rowById(whiteboardRowId);
-    var input = $('wbInternshipLoad'), status = $('wbInternshipLoadStatus');
-    if (!row || !C.isInternshipRow(model, row)) return;
-    var section = crnGroup(row).filter(function (entry) {
+  function whiteboardInternshipChange(row) {
+    if (!row || !C.isInternshipRow(model, row)) return {};
+    var input = $('wbInternshipLoad');
+    var hours = input.value === '' ? undefined : input.valueAsNumber;
+    var enrollment = $('wbInternshipEnrollment').valueAsNumber;
+    if (whiteboardInternshipEnrollmentEdited && (!Number.isSafeInteger(enrollment) || enrollment < 1)) {
+      return {error: 'Enter a positive whole number of students or enter teaching-load hours manually.'};
+    }
+    if (!validInternshipLoadInput(input)) return {error: 'Enter valid, nonnegative teaching-load hours.'};
+    var rows = crnGroup(row).filter(function (entry) {
       return g(entry, 'SUBJECT') === g(row, 'SUBJECT') &&
-        g(entry, 'COURSE_NUMBER') === g(row, 'COURSE_NUMBER') && g(entry, 'TERM_CODE') === g(row, 'TERM_CODE');
+        g(entry, 'COURSE_NUMBER') === g(row, 'COURSE_NUMBER') && g(entry, 'TERM_CODE') === g(row, 'TERM_CODE') &&
+        (entry.internshipLoadHours !== hours ||
+          (whiteboardInternshipEnrollmentEdited && entry.internshipWorkloadEnrollment !== enrollment));
     });
-    if (section.some(function (entry) { return entry.locked; })) {
-      status.textContent = 'This section is locked.';
-      return;
-    }
-    var clear = input.value === '';
-    var hours = input.valueAsNumber;
-    if (!validInternshipLoadInput(input)) {
-      status.textContent = 'Enter valid, nonnegative teaching-load hours.';
-      return;
-    }
-    if (section.some(function (entry) { return entry.internshipLoadHours !== (clear ? undefined : hours); })) {
-      mutate(function () {
-        section.forEach(function (entry) {
-          if (clear) delete entry.internshipLoadHours;
-          else entry.internshipLoadHours = hours;
-        });
-      }, {editor: true});
-    }
-    status.textContent = clear ? 'Using the internship default from Settings.' : 'Internship hours saved. Faculty totals updated.';
+    if (rows.some(function (entry) { return entry.locked; })) return {error: 'This section is locked.'};
+    return {rows: rows, apply: function () {
+      rows.forEach(function (entry) {
+        if (hours === undefined) delete entry.internshipLoadHours;
+        else entry.internshipLoadHours = hours;
+        if (whiteboardInternshipEnrollmentEdited) entry.internshipWorkloadEnrollment = enrollment;
+      });
+    }};
+  }
+
+  function saveWhiteboardInternshipLoad() {
+    var change = whiteboardInternshipChange(rowById(whiteboardRowId));
+    var status = $('wbInternshipLoadStatus');
+    if (change.error) { status.textContent = change.error; return; }
+    if (!change.rows) return;
+    if (change.rows.length && !mutate(change.apply, {editor: true})) return;
+    status.textContent = 'Internship hours saved. Faculty totals updated.';
   }
 
   function saveWhiteboardSection(event) {
@@ -2118,6 +2126,8 @@
     }
     if (whiteboardRowId != null && (!row || row.locked)) return error('That section is unavailable or locked.');
     if (!row && !course) return error('Choose a course or enter a course code and title.');
+    var internshipChange = whiteboardInternshipChange(row);
+    if (internshipChange.error) return error(internshipChange.error);
     if (!online && pattern && start == null) return error('Choose a start time or leave the days unset.');
     if (!online && (draft.share == null || draft.share < 0 || draft.share > 1)) return error('Enter an in-person percentage from 0 to 100.');
     if (!online && $('wbAutoEnd').checked && start != null && draft.days && !draft.req.exempt &&
@@ -2133,6 +2143,7 @@
     var room = paletteRooms().find(function (entry) { return entry.key === $('wbRoom').value; });
     if (!mutate(function () {
       var target = row || addClassRow(course);
+      if (internshipChange.apply) internshipChange.apply();
       var wasOnline = C.isOnlineRow(model, target);
       var percent = online ? 0 : Math.round(draft.share * 100);
       if (Math.round(seatOf(target).share * 100) !== percent) setDelivery(target, percent);
@@ -2623,7 +2634,10 @@
     $('wbMoreTools').onclick = function () {
       this.setAttribute('aria-expanded', String(document.body.classList.toggle('whiteboard-more')));
     };
+    $('wbInternshipEnrollment').oninput = calculateWhiteboardInternshipLoad;
     $('wbInternshipLoad').oninput = function () {
+      var enrollment = $('wbInternshipEnrollment').valueAsNumber;
+      if (!Number.isSafeInteger(enrollment) || enrollment < 1) whiteboardInternshipEnrollmentEdited = false;
       $('wbInternshipLoadStatus').textContent = '';
       updateWhiteboardInternshipLoad();
     };
