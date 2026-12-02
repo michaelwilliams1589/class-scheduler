@@ -662,3 +662,30 @@ body.ask-open .app { margin-right: min(420px, 100vw); }
 .ask-badge.testing { background: var(--accent-soft); color: var(--accent); }
 .ask-badge.err { background: var(--danger-soft); color: var(--danger); }
 .ask-badge.clickable { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+
+/* v23 — Cohort Sizes drawer, student counts, instructor rules, combine sections */
+.size-drawer { width: min(560px, 100vw); }
+.cs-students { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px 12px; margin: 8px 0 12px; }
+.cs-stu input { width: 100%; }
+.cs-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0 12px; }
+.cs-table th, .cs-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.cs-table th { font-size: 11px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.cs-table tr.cs-extra td:last-child { color: var(--warn); font-weight: 700; }
+.cs-table tr.cs-short td:last-child { color: var(--danger); font-weight: 700; }
+.cs-table tr.cs-ok td:last-child { color: var(--ok); font-weight: 700; }
+.cs-table tr.cs-uncapped td:last-child { color: var(--muted); }
+.cs-preview { margin: 10px 0 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--accent-soft, var(--panel)); }
+.cs-preview h4 { margin: 0 0 6px; font-size: 14px; }
+.cs-preview ul { margin: 6px 0 10px; padding-left: 18px; }
+.ed-combine, .il-combine { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--border); border-radius: 8px; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.ed-combine .f, .il-combine .f { flex: 1; min-width: 180px; }
+.ed-combine p { flex: 1 1 100%; margin: 0; }
+.il-hint { margin: 0 0 8px; }
+.il-sec-wrap { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.il-combine-hint { margin: 4px 0 0 8px; }
+.ir-box { display: flex; flex-direction: column; gap: 10px; }
+.ir-row { display: grid; grid-template-columns: 1.2fr 0.8fr auto auto; gap: 8px; align-items: end; }
+@media (max-width: 720px) {
+  .ir-row { grid-template-columns: 1fr 1fr; }
+  .size-drawer { width: 100vw; }
+}

@@ -1226,4 +1226,243 @@ t('instructorCourseSummary groups classes, internships, online, and unscheduled 
   assert.strictEqual(sum3.hours, C.instructorTotals(m3)['cullum|amanda'].hours);
 });
 
+
+t('sectionsNeeded: 20/12=2, 25/12=3, 12/12=1', () => {
+  assert.strictEqual(C.sectionsNeeded(20, 12), 2);
+  assert.strictEqual(C.sectionsNeeded(25, 12), 3);
+  assert.strictEqual(C.sectionsNeeded(12, 12), 1);
+  assert.strictEqual(C.sectionsNeeded(0, 12), 0);
+  assert.strictEqual(C.sectionsNeeded(1, 12), 1);
+  assert.strictEqual(C.DEFAULT_COHORT_CAP, 12);
+});
+
+t('cohortSectionNeeds: 20 students need 2 face-to-face sections at cap 12', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (crn, start, end, first) => {
+    const r = C.addRow(m, {
+      SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls',
+      COURSE_REFERENCE_NUMBER: crn, MAXIMUM_ENROLLMENT: 12,
+      PRIMARY_INSTRUCTOR_FIRST_NAME: first, PRIMARY_INSTRUCTOR_LAST_NAME: '',
+      PERCENTAGE_OF_RESPONSIBILITY: 100, BEGIN_TIME: start, END_TIME: end, M: 'M', W: 'W', F: 'F'
+    }).row;
+    return r;
+  };
+  add('1001', '0915', '1135', 'Amanda');
+  add('1002', '1300', '1520', 'Darrel');
+  add('1003', '1530', '1750', 'Matthew');
+  const settings = {
+    cohortMap: { 'ETDE 1343': 'Semester 2 (AAS)' },
+    cohortStudents: { 'Semester 2 (AAS)': 20 },
+    cohortCap: 12
+  };
+  const needs = C.cohortSectionNeeds(m, settings);
+  const c = needs.courses.find(x => x.key === 'ETDE 1343');
+  assert.ok(c);
+  assert.strictEqual(c.needed, 2);
+  assert.strictEqual(c.current, 3);
+  assert.strictEqual(c.extra, 1);
+  assert.strictEqual(c.short, 0);
+  assert.strictEqual(c.uncapped, false);
+  assert.strictEqual(c.status, 'extra');
+});
+
+t('cohortSectionNeeds: 25 students need 3 sections; 12 students need 1', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '2253', TITLE_SHORT_DESC: 'Hydraulics & Pneumatics', M: 'M', W: 'W', F: 'F', BEGIN_TIME: '0915', END_TIME: '1135' });
+  const a = C.cohortSectionNeeds(m, { cohortMap: { 'ETDE 2253': 'Semester 2 (AAS)' }, cohortStudents: { 'Semester 2 (AAS)': 25 }, cohortCap: 12 });
+  assert.strictEqual(a.courses.find(x => x.key === 'ETDE 2253').needed, 3);
+  assert.strictEqual(a.courses.find(x => x.key === 'ETDE 2253').short, 2);
+  const b = C.cohortSectionNeeds(m, { cohortMap: { 'ETDE 2253': 'Semester 2 (AAS)' }, cohortStudents: { 'Semester 2 (AAS)': 12 }, cohortCap: 12 });
+  assert.strictEqual(b.courses.find(x => x.key === 'ETDE 2253').needed, 1);
+  assert.strictEqual(b.courses.find(x => x.key === 'ETDE 2253').status, 'ok');
+});
+
+t('online and internship courses are uncapped and are never auto-trimmed for headcount', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const on = C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '2133', TITLE_SHORT_DESC: 'Instrumentation', INSTRUCTION_METHOD_DESC: 'Online', CAMPUS_DESC: 'Online', SCHEDULE_DESC: 'Web', ROOM: 'ONLINE', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PERCENTAGE_OF_RESPONSIBILITY: 100 }).row;
+  const intern = C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '2809', TITLE_SHORT_DESC: 'Electrical/Electronics Internship', INSTRUCTION_METHOD_DESC: 'Online', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Darrel', PERCENTAGE_OF_RESPONSIBILITY: 100 }).row;
+  assert.ok(C.isOnlineRow(m, on));
+  assert.ok(C.isInternshipRow(m, intern));
+  const settings = {
+    cohortMap: { 'ETDE 2133': 'Semester 5 (AAS)', 'ETDE 2809': 'AAS Electrical/Electronics' },
+    cohortStudents: { 'Semester 5 (AAS)': 20, 'AAS Electrical/Electronics': 20 },
+    cohortCap: 12,
+    instructorRules: []
+  };
+  const needs = C.cohortSectionNeeds(m, settings);
+  const online = needs.courses.find(x => x.key === 'ETDE 2133');
+  const internC = needs.courses.find(x => x.key === 'ETDE 2809');
+  assert.ok(online.uncapped); assert.strictEqual(online.needed, 1); assert.strictEqual(online.extra, 0);
+  assert.ok(internC.uncapped); assert.strictEqual(internC.needed, 1); assert.strictEqual(internC.extra, 0);
+  const plan = C.planCohortTrim(m, settings);
+  assert.strictEqual(plan.remove.length, 0);
+  assert.ok(!plan.remove.some(r => r.id === on.id || r.id === intern.id));
+});
+
+t('planCohortTrim removes the latest daytime section first (3:30 before 1:00 before 9:00) and never evening or Carlos', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (crn, start, end, first, days) => C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls',
+    COURSE_REFERENCE_NUMBER: crn, PRIMARY_INSTRUCTOR_FIRST_NAME: first, PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, BEGIN_TIME: start, END_TIME: end,
+    M: days.indexOf('M') >= 0 ? 'M' : '', W: days.indexOf('W') >= 0 ? 'W' : '', F: days.indexOf('F') >= 0 ? 'F' : '',
+    T: days.indexOf('T') >= 0 ? 'T' : '', R: days.indexOf('R') >= 0 ? 'R' : ''
+  }).row;
+  const early = add('2001', '0915', '1135', 'Amanda', 'MWF');
+  const mid = add('2002', '1300', '1520', 'Darrel', 'MWF');
+  const late = add('2003', '1530', '1750', 'Matthew', 'MWF');
+  const eve = add('2004', '1800', '2100', 'Matthew', 'M');
+  const carlos = add('2005', '1010', '1230', 'Carlos', 'MWF');
+  const settings = {
+    cohortMap: { 'ETDE 1343': 'Semester 2 (AAS)' },
+    cohortStudents: { 'Semester 2 (AAS)': 20 }, // need 2 in-person sections
+    cohortCap: 12,
+    instructorRules: [{ name: 'Carlos', earliestStart: '09:00', protectFromTrim: true }]
+  };
+  // 3 daytime + evening + Carlos = 5 in-person, need 2, extra 3. Eligible daytime: late, mid, early.
+  const needs = C.cohortSectionNeeds(m, settings);
+  const c = needs.courses.find(x => x.key === 'ETDE 1343');
+  assert.strictEqual(c.needed, 2);
+  assert.strictEqual(c.current, 5);
+  assert.strictEqual(c.evening, 1);
+  assert.strictEqual(c.extra, 3);
+  const plan = C.planCohortTrim(m, settings);
+  const removedIds = plan.remove.map(r => r.id);
+  assert.deepStrictEqual(removedIds, [late.id, mid.id, early.id], 'trim latest first: 3:30, then 1:00, then 9:15, got ' + JSON.stringify(plan.remove.map(r => r.label)));
+  assert.ok(removedIds.indexOf(eve.id) < 0, 'evening 6:00–9:00 PM must never be trimmed');
+  assert.ok(removedIds.indexOf(carlos.id) < 0, 'Carlos must never be auto-trimmed');
+  // Need 2, will keep evening + Carlos after trimming all 3 eligible daytime sections.
+  const settingsOne = Object.assign({}, settings, { cohortStudents: { 'Semester 2 (AAS)': 12 } });
+  const planOne = C.planCohortTrim(m, settingsOne);
+  assert.ok(planOne.skippedProtected.some(p => p.id === carlos.id || /carlos|instructor|evening/i.test(p.reason + ' ' + (p.label || ''))), 'leftover extras should list protected sections');
+  assert.ok(planOne.remove.indexOf && planOne.remove.every(r => r.id !== eve.id && r.id !== carlos.id));
+  // 20 students / need 2: only trim the two latest daytime (3:30 and 1:00), keep 9:15 + evening + Carlos
+  const planKeepEarly = C.planCohortTrim(m, Object.assign({}, settings, { cohortStudents: { 'Semester 2 (AAS)': 36 } }));
+  // 36 students need 3; current 5, extra 2 → remove 3:30 and 1:00, keep 9:15, evening, Carlos
+  assert.deepStrictEqual(planKeepEarly.remove.map(r => r.id), [late.id, mid.id]);
+  const applied = C.applyCohortTrim(m, planKeepEarly);
+  assert.strictEqual(applied.removed, 2);
+  assert.ok(m.rows.every(r => r.id !== late.id && r.id !== mid.id));
+  assert.ok(m.rows.some(r => r.id === eve.id));
+  assert.ok(m.rows.some(r => r.id === carlos.id));
+  assert.ok(m.rows.some(r => r.id === early.id));
+});
+
+t('seedInstructorRules only seeds when instructorRules is not yet an array', () => {
+  const a = {};
+  const seeded = C.seedInstructorRules(a);
+  assert.ok(seeded.changed);
+  assert.ok(Array.isArray(seeded.instructorRules) && seeded.instructorRules.length === 1);
+  assert.strictEqual(seeded.instructorRules[0].name, 'Carlos');
+  assert.strictEqual(seeded.instructorRules[0].earliestStart, '09:00');
+  assert.strictEqual(seeded.instructorRules[0].protectFromTrim, true);
+  const cleared = C.seedInstructorRules({ instructorRules: [] });
+  assert.strictEqual(cleared.changed, false);
+  assert.deepStrictEqual(cleared.instructorRules, []);
+  const custom = { instructorRules: [{ name: 'Pat', earliestStart: '10:00', protectFromTrim: false }] };
+  const kept = C.seedInstructorRules(custom);
+  assert.strictEqual(kept.changed, false);
+  assert.strictEqual(kept.instructorRules.length, 1);
+  assert.strictEqual(kept.instructorRules[0].name, 'Pat');
+});
+
+t('Carlos cannot be placed before 9:00 AM and a manual earlier start is flagged', () => {
+  const settings = { instructorRules: [{ name: 'Carlos', earliestStart: '09:00', protectFromTrim: true }] };
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const row = C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '2113', TITLE_SHORT_DESC: 'Intro to PLCs',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Carlos', PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, M: 'M', W: 'W', F: 'F', BEGIN_TIME: '0730', END_TIME: '0915'
+  }).row;
+  const conf = C.findConflicts(m, settings).filter(c => c.type === 'availability');
+  assert.strictEqual(conf.length, 1);
+  assert.ok(/Carlos can only work after 9:00 AM/.test(conf[0].message));
+  // A already-placed 7:30 stays put (conflicts will flag it). Auto-place must not *suggest* or land a new start before 9:00.
+  const row2 = C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '1373', TITLE_SHORT_DESC: 'Digital Systems',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Carlos', PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100
+  }).row;
+  C.autoPlace(m, { settings: settings, blank: true });
+  const m2 = C.meetingOf(m, row2);
+  assert.ok(m2.scheduled, 'blank auto-place should still find a slot at or after 9:00 AM');
+  assert.ok(m2.b >= 9 * 60, 'auto-place must not pick a start before 9:00, got ' + m2.b);
+  const fits = C.findPlacements(m, { first: 'Carlos', last: '', subj: 'ETDE', num: '2113', settings: settings });
+  assert.ok(Array.isArray(fits) && fits.length, 'expected placements at or after 9:00');
+  fits.forEach(f => {
+    const start = f.b != null ? f.b : f.start;
+    if (start != null) assert.ok(start >= 9 * 60, 'findPlacements suggested ' + start);
+  });
+});
+
+t('combineSections: same-course merge sums cap/enrollment, frees instructor hours, keeps survivor schedule', () => {
+  const headers = C.HEADERS.concat(['ACTUAL_ENROLLMENT', 'SEATS_AVAILABLE']);
+  const m = C.modelFromAOA([headers]);
+  const keep = C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls',
+    COURSE_REFERENCE_NUMBER: '3001', MAXIMUM_ENROLLMENT: 12, ACTUAL_ENROLLMENT: 10, SEATS_AVAILABLE: 2,
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, BUILDING: 'CEC', ROOM: '101',
+    M: 'M', W: 'W', F: 'F', BEGIN_TIME: '0915', END_TIME: '1135'
+  }).row;
+  const absorb = C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls',
+    COURSE_REFERENCE_NUMBER: '3002', MAXIMUM_ENROLLMENT: 12, ACTUAL_ENROLLMENT: 8, SEATS_AVAILABLE: 4,
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Darrel', PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, BUILDING: 'CEC', ROOM: '202',
+    M: 'M', W: 'W', F: 'F', BEGIN_TIME: '1530', END_TIME: '1750'
+  }).row;
+  const before = C.instructorTotals(m);
+  assert.ok(before['|amanda'] && before['|amanda'].hours === 3);
+  assert.ok(before['|darrel'] && before['|darrel'].hours === 3);
+  const out = C.combineSections(m, keep.id, absorb.id);
+  assert.ok(out.ok, out.error);
+  assert.strictEqual(out.sameCourse, true);
+  assert.strictEqual(out.maximumEnrollment, 24);
+  assert.strictEqual(out.actualEnrollment, 18);
+  assert.strictEqual(out.seatsAvailable, 6);
+  assert.strictEqual(C.get(m, keep, 'MAXIMUM_ENROLLMENT'), 24);
+  assert.strictEqual(C.get(m, keep, 'ACTUAL_ENROLLMENT'), 18);
+  assert.strictEqual(C.get(m, keep, 'SEATS_AVAILABLE'), 6);
+  assert.strictEqual(C.get(m, keep, 'COURSE_REFERENCE_NUMBER'), '3001');
+  assert.strictEqual(C.get(m, keep, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), 'Amanda');
+  assert.strictEqual(C.get(m, keep, 'BEGIN_TIME'), '0915');
+  assert.strictEqual(C.get(m, keep, 'ROOM'), '101');
+  assert.ok(!m.rows.some(r => r.id === absorb.id), 'absorbed section must be removed');
+  const after = C.instructorTotals(m);
+  assert.strictEqual(after['|amanda'].hours, 3);
+  assert.ok(!after['|darrel'] || after['|darrel'].hours === 0, 'Darrel’s teaching load is freed');
+  assert.ok(/Combined/.test(out.message));
+  assert.strictEqual(C.combineSections(m, keep.id, keep.id).ok, false);
+});
+
+t('parseAsk and askSchedule understand cohort size and Carlos availability', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls', M: 'M', W: 'W', F: 'F', BEGIN_TIME: '0915', END_TIME: '1135', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PERCENTAGE_OF_RESPONSIBILITY: 100 });
+  const settings = {
+    cohortMap: { 'ETDE 1343': 'Semester 2 (AAS)' },
+    cohortStudents: { 'Semester 2 (AAS)': 20 },
+    cohortCap: 12,
+    instructorRules: [{ name: 'Carlos', earliestStart: '09:00', protectFromTrim: true }]
+  };
+  assert.strictEqual(C.parseAsk('How many sections do we need for 20 students?').intent, 'cohort_size');
+  assert.strictEqual(C.parseAsk('Can Carlos work before 9?').intent, 'availability');
+  const size = C.askSchedule(m, 'How many sections are needed with 20 students in Semester 2?', { settings: settings });
+  assert.strictEqual(size.intent, 'cohort_size');
+  assert.ok(/2 section/.test(size.answer), size.answer);
+  const avail = C.askSchedule(m, 'When can Carlos work?', { settings: settings });
+  assert.strictEqual(avail.intent, 'availability');
+  assert.ok(/Carlos can only work after 9:00 AM/.test(avail.answer), avail.answer);
+});
+
+t('object-form cohort entries migrate into the cohortStudents map', () => {
+  const seeded = C.seedCohortSettings({
+    cohorts: [{ name: 'Semester 2 (AAS)', students: 20 }, 'Semester 3 (AAS)'],
+    cohortMap: { 'ETDE 1343': 'Semester 2 (AAS)' }
+  });
+  assert.ok(seeded.cohorts.indexOf('Semester 2 (AAS)') >= 0);
+  assert.strictEqual(seeded.cohortStudents['Semester 2 (AAS)'], 20);
+  assert.ok(!seeded.cohorts.some(c => c && typeof c === 'object'));
+});
+
 console.log(n + ' tests passed');

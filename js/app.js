@@ -7,7 +7,7 @@
     theme: 'auto', colorMode: 'course', showWeekend: false, anchors: C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT), anchorLabel: '9/9/26',
     timeFormat: 'HHMM', dateFormat: 'MM/DD/YYYY', defaultDuration: 90, defaultBuilding: '', zoom: 1.15, snap: 7,
     view: 'board', dropMode: 'MWF', defaultCampus: 'OSUIT-Okmulgee',
-    seat: Object.assign({}, C.SEAT_DEFAULTS), autoEnd: true, clearCrnsOnImport: true, catOverrides: {}, cohortMap: Object.assign({}, C.DEFAULT_COHORT_MAP), cohorts: C.DEFAULT_COHORTS.slice(), cohortsCleared: false, aiProvider: 'off', aiModel: ''
+    seat: Object.assign({}, C.SEAT_DEFAULTS), autoEnd: true, clearCrnsOnImport: true, catOverrides: {}, cohortMap: Object.assign({}, C.DEFAULT_COHORT_MAP), cohorts: C.DEFAULT_COHORTS.slice(), cohortsCleared: false, cohortStudents: {}, cohortCap: C.DEFAULT_COHORT_CAP, courseCaps: {}, autoTrimOnCount: true, aiProvider: 'off', aiModel: ''
   };
   var DEFAULT_INSTRUCTORS = ['Amanda Cullum', 'Carlos Ize', 'Matthew Williams', 'Michael Williams', 'Darrel Cunningham'];
   var $ = function (id) { return document.getElementById(id); };
@@ -121,7 +121,13 @@
     out.cohorts = seeded.cohorts;
     out.cohortMap = seeded.cohortMap;
     out.cohortsCleared = seeded.cohortsCleared;
-    var seedChanged = JSON.stringify({ c: out.cohorts, m: out.cohortMap }) !== seedBefore;
+    out.cohortStudents = seeded.cohortStudents || {};
+    if (!(out.cohortCap > 0)) out.cohortCap = C.DEFAULT_COHORT_CAP;
+    if (out.autoTrimOnCount == null) out.autoTrimOnCount = true;
+    out.courseCaps = (out.courseCaps && typeof out.courseCaps === 'object') ? out.courseCaps : {};
+    var rulesSeed = C.seedInstructorRules(out);
+    out.instructorRules = rulesSeed.instructorRules;
+    var seedChanged = JSON.stringify({ c: out.cohorts, m: out.cohortMap }) !== seedBefore || rulesSeed.changed;
     var geminiMig = C.migrateGeminiModel(out);
     if (geminiMig.changed) {
       out.aiModel = geminiMig.aiModel;
@@ -175,6 +181,11 @@
       settings.cohortMap = Object.assign({}, model.ext.cohortMap);
       if (model.ext.cohorts && model.ext.cohorts.length) settings.cohorts = model.ext.cohorts.slice();
       settings.cohortsCleared = false;
+      if (model.ext.cohortStudents && typeof model.ext.cohortStudents === 'object') settings.cohortStudents = Object.assign({}, model.ext.cohortStudents);
+      if (model.ext.cohortCap > 0) settings.cohortCap = model.ext.cohortCap;
+      if (typeof model.ext.autoTrimOnCount === 'boolean') settings.autoTrimOnCount = model.ext.autoTrimOnCount;
+      if (model.ext.courseCaps && typeof model.ext.courseCaps === 'object') settings.courseCaps = Object.assign({}, model.ext.courseCaps);
+      if (Array.isArray(model.ext.instructorRules)) settings.instructorRules = model.ext.instructorRules.slice();
       saveSettings();
     } else if (model.ext && model.ext.cohortMap && C.isEmptyCohortMap(model.ext.cohortMap) && settings.cohortsCleared) {
       settings.cohortMap = {};
@@ -193,8 +204,21 @@
     settings.cohortMap = settings.cohortMap || {};
     settings.cohorts = settings.cohorts && settings.cohorts.length ? settings.cohorts : C.DEFAULT_COHORTS.slice();
     if (!C.isEmptyCohortMap(settings.cohortMap)) settings.cohortsCleared = false;
+    settings.cohortStudents = C.cohortStudentsMap(settings);
+    if (!(settings.cohortCap > 0)) settings.cohortCap = C.DEFAULT_COHORT_CAP;
+    if (settings.autoTrimOnCount == null) settings.autoTrimOnCount = true;
+    settings.courseCaps = settings.courseCaps || {};
+    if (!Array.isArray(settings.instructorRules)) settings.instructorRules = C.seedInstructorRules(settings).instructorRules;
     saveSettings();
-    if (model) { ext().cohortMap = Object.assign({}, settings.cohortMap); ext().cohorts = settings.cohorts.slice(); }
+    if (model) {
+      ext().cohortMap = Object.assign({}, settings.cohortMap);
+      ext().cohorts = settings.cohorts.slice();
+      ext().cohortStudents = Object.assign({}, settings.cohortStudents);
+      ext().cohortCap = settings.cohortCap;
+      ext().autoTrimOnCount = settings.autoTrimOnCount !== false;
+      ext().courseCaps = Object.assign({}, settings.courseCaps);
+      ext().instructorRules = (settings.instructorRules || []).map(function (r) { return { name: r.name, earliestStart: r.earliestStart, protectFromTrim: !!r.protectFromTrim }; });
+    }
   }
   function applyOfficialOsuitPlan() {
     settings.cohortsCleared = false;
@@ -324,7 +348,8 @@
     if (!sum.courses.length) {
       body = '<div class="il-empty">No classes assigned yet.</div>';
     } else {
-      body = '<div class="inst-load-courses">' + sum.courses.map(function (c) {
+      var leaveHint = '<p class="il-hint muted small">If this instructor is leaving last minute, use <b>🔗 Combine</b> on a class to fold it into another section of the same course. You can Undo.</p>';
+      body = leaveHint + '<div class="inst-load-courses">' + sum.courses.map(function (c) {
         var open = ui.instLoadOpen === c.key;
         var tags = [];
         if (c.internCount) tags.push('Internship');
@@ -336,8 +361,12 @@
           secs = '<div class="il-secs">' + c.sections.map(function (sec) {
             var stags = (sec.tags || []).map(function (t) { return '<span class="il-tag ' + instTagClass(t) + '">' + esc(t) + '</span>'; }).join('');
             var lab = sec.label + (sec.pct != null && sec.pct !== 100 ? ' · ' + sec.pct + '%' : '') + (sec.hours != null ? ' · ' + fmtH(sec.hours) + 'h' : '');
-            return '<button type="button" class="il-sec' + (ui.selected === sec.id ? ' on' : '') + '" data-il-row="' + sec.id + '" title="Open this section in the Quick Editor">' + esc(lab) + (stags ? ' ' + stags : '') + '</button>';
+            return '<div class="il-sec-wrap"><button type="button" class="il-sec' + (ui.selected === sec.id ? ' on' : '') + '" data-il-row="' + sec.id + '" title="Open this section in the Quick Editor">' + esc(lab) + (stags ? ' ' + stags : '') + '</button>' + combinePickerHTML(sec.id, 'this-into') + '</div>';
           }).join('') + '</div>';
+        } else if (c.count === 1 && c.sections[0]) {
+          secs = combinePickerHTML(c.sections[0].id, 'this-into');
+        } else if (c.count > 1 && !open && c.sections[0]) {
+          secs = '<div class="il-combine-hint muted small">Open this group to combine a section if the instructor is leaving.</div>';
         }
         return '<div class="il-group">' +
           '<button type="button" class="il-course' + (open ? ' on' : '') + '" data-il-course="' + esc(c.key) + '" title="' + (c.count === 1 ? 'Open this class in the Quick Editor' : 'Show each section') + '">' +
@@ -517,6 +546,10 @@
     } else {
       $('editor').hidden = true;
     }
+    if ($('sizeDrawer') && !$('sizeDrawer').hidden) {
+      if (!$('sizeDrawer').contains(document.activeElement)) renderSizeDrawer();
+      else updateSizePanels();
+    }
   }
   function renderViews() { renderBoard(); renderGrid(); renderTable(); }
   function setWholeCal(on) {
@@ -550,12 +583,14 @@
     var instN = conflicts.filter(function (c) { return c.type === 'instructor'; }).length;
     var roomN = conflicts.filter(function (c) { return c.type === 'room'; }).length;
     var cohN = conflicts.filter(function (c) { return c.type === 'cohort'; }).length;
+    var avN = conflicts.filter(function (c) { return c.type === 'availability'; }).length;
     var bits = [];
     if (instN) bits.push(instN + ' instructor');
     if (roomN) bits.push(roomN + ' room');
     if (cohN) bits.push(cohN + ' student cohort');
+    if (avN) bits.push(avN + ' availability');
     b.textContent = n ? ('⚠ ' + n + ' conflict' + (n > 1 ? 's' : '') + (bits.length ? ' (' + bits.join(', ') + ')' : '')) : '✓ No conflicts';
-    b.title = n ? bits.join(' · ') : 'No instructor, room, or student-cohort conflicts';
+    b.title = n ? bits.join(' · ') : 'No instructor, room, student-cohort, or availability conflicts';
     var st = C.stats(model);
     var ap = model.rows.length ? C.get(model, model.rows[0], 'ACADEMIC_PERIOD') : '';
     var termName = (model.ext && model.ext.term) || '';
@@ -876,6 +911,214 @@
     }).join('') + '<button class="chip off" data-inst="">Clear</button></div>';
   }
 
+
+  function sectionChoiceLabel(s) {
+    if (!s) return 'Section';
+    var when = s.scheduled ? ((s.days || []).join('') + ' ' + C.fmt12(s.start) + (s.end != null ? '–' + C.fmt12(s.end) : '')) : 'Unscheduled';
+    return (s.instructor || 'Unassigned') + ' · ' + when + (s.room ? ' · ' + s.room : '') + (s.crn ? ' · CRN ' + s.crn : '');
+  }
+  function combineInto(keepId, absorbId) {
+    if (!model || keepId == null || absorbId == null || +keepId === +absorbId) return;
+    keepId = +keepId; absorbId = +absorbId;
+    if (!rowById(keepId) || !rowById(absorbId)) return toast('One of those sections is missing.', { err: true });
+    var result;
+    mutate(function () { result = C.combineSections(model, keepId, absorbId); }, { editor: true });
+    if (!result || !result.ok) return toast((result && result.error) || 'Could not combine those sections.', { err: true });
+    if (ui.selected === absorbId) select(keepId);
+    toast(result.message || 'Sections combined.', { undo: true, ms: 8000 });
+  }
+  function combinePickerHTML(rowId, mode) {
+    var row = rowById(rowId);
+    if (!row) return '';
+    var others = C.otherSectionsOfCourse(model, row) || [];
+    if (!others.length) return '';
+    var opts = others.map(function (s) { return '<option value="' + s.id + '">' + esc(sectionChoiceLabel(s)) + '</option>'; }).join('');
+    if (mode === 'this-into') {
+      return '<div class="il-combine" data-absorb="' + rowId + '">' +
+        '<label class="f"><span>🔗 Combine this section into</span><select data-il-keep>' + opts + '</select></label>' +
+        '<button type="button" class="btn small" data-il-combine title="Fold this section into the one you picked. You can Undo.">🔗 Combine</button></div>';
+    }
+    return '<div class="ed-combine">' +
+      '<label class="f"><span>🔗 Combine with another section…</span><select id="edCombineAbsorb">' + opts + '</select></label>' +
+      '<button type="button" class="btn small" data-act="combine">Combine into this section</button>' +
+      '<p class="muted small">The selected section is merged into this one. This section keeps its days, time, room, instructor, and CRN. Enrollment caps and headcounts are added together, and the other instructor’s teaching load is freed. You can Undo.</p></div>';
+  }
+  function setCohortStudentCount(name, raw, opts) {
+    opts = opts || {};
+    name = String(name || '').trim();
+    if (!name) return;
+    settings.cohortStudents = settings.cohortStudents || {};
+    if (raw === '' || raw == null) delete settings.cohortStudents[name];
+    else {
+      var n = +raw;
+      if (!isFinite(n) || n < 0) return;
+      settings.cohortStudents[name] = Math.round(n);
+    }
+    persistCohortSettings();
+    if (opts.trim !== false && settings.autoTrimOnCount !== false && model) applyAutoTrimIfNeeded();
+    updateSizePanels();
+  }
+  function applyAutoTrimIfNeeded() {
+    if (!model) return;
+    var plan = C.planCohortTrim(model, settings);
+    if (!plan.remove.length) return;
+    applyCohortTrimPlan(plan);
+  }
+  function applyCohortTrimPlan(plan) {
+    if (!plan || !plan.remove.length) return toast('Nothing to auto-trim — evening, Online, Internship, and protected instructors are left alone.', { ms: 5000 });
+    var n = 0;
+    mutate(function () { n = C.applyCohortTrim(model, plan).removed; }, { editor: true });
+    var labels = plan.remove.map(function (r) { return r.label || r.course; }).join(', ');
+    var extra = (plan.skippedProtected && plan.skippedProtected.length) ? ' Protected sections were left alone (' + plan.skippedProtected.map(function (p) { return p.label || p.course; }).join(', ') + ').' : '';
+    toast('Removed ' + n + ' extra daytime section' + (n === 1 ? '' : 's') + ': ' + labels + '.' + extra, { undo: true, ms: 9000 });
+    updateSizePanels();
+  }
+  function cohortStudentInputsHTML(prefix) {
+    prefix = prefix || 'cs';
+    var names = knownCohorts();
+    var map = C.cohortStudentsMap(settings);
+    if (!names.length) return '<p class="muted small">No cohorts yet.</p>';
+    return '<div class="cs-students">' + names.map(function (name) {
+      var v = map[name] != null ? map[name] : '';
+      var id = prefix + '-n-' + name.replace(/[^a-zA-Z0-9]+/g, '-');
+      return '<label class="f cs-stu"><span>' + esc(name) + '</span><input type="number" min="0" max="500" inputmode="numeric" id="' + esc(id) + '" data-cohort-students="' + esc(name) + '" value="' + esc(v) + '" placeholder="—"></label>';
+    }).join('') + '</div>';
+  }
+  function bindCohortStudentInputs(root) {
+    if (!root) return;
+    root.querySelectorAll('[data-cohort-students]').forEach(function (inp) {
+      var apply = function () {
+        if (inp.dataset.applied === inp.value) return;
+        inp.dataset.applied = inp.value;
+        setCohortStudentCount(inp.getAttribute('data-cohort-students'), inp.value, { trim: true });
+      };
+      inp.addEventListener('change', apply);
+      inp.addEventListener('blur', apply);
+      inp.addEventListener('input', function () { if (inp.dataset.applied === inp.value) return; delete inp.dataset.applied; });
+    });
+  }
+  function sizeNeedsHTML() {
+    if (!model) return '<p class="muted">Load or start a schedule to see how many sections each class needs.</p>';
+    var needs = C.cohortSectionNeeds(model, settings);
+    var plan = C.planCohortTrim(model, settings);
+    var cap = needs.cap || settings.cohortCap || C.DEFAULT_COHORT_CAP;
+    var head = '<p class="muted small">Default face-to-face cap is <b>' + cap + '</b> students per section. Online and Internship classes are <b>uncapped</b> (they are never auto-trimmed for headcount). Evening 6:00–9:00 PM classes and protected instructors (Carlos, after 9:00 AM) are also left alone.</p>';
+    if (!needs.cohorts || !needs.cohorts.length) {
+      head += '<p class="note">Enter a student count for at least one cohort, then you’ll see how many sections each class needs. Example: 20 students ÷ 12 = 2 Motors &amp; Controls sections.</p>';
+    }
+    var rows = (needs.courses || []).filter(function (c) { return c.sizedCohorts && c.sizedCohorts.length || c.uncapped || c.current; });
+    var table = '';
+    if (rows.length) {
+      table = '<table class="cs-table"><thead><tr><th>Course</th><th>Students / need</th><th>On the board</th><th>Status</th></tr></thead><tbody>' + rows.map(function (c) {
+        var st = c.uncapped ? 'uncapped' : c.status;
+        var stLab = c.uncapped ? 'Uncapped (Online / Internship)' : (c.status === 'extra' ? (c.extra + ' extra') : (c.status === 'short' ? ('Short ' + c.short) : (c.status === 'unsized' ? 'No headcount yet' : 'OK')));
+        var need = c.uncapped ? '1 (uncapped)' : (c.needed ? (c.needed + ' section' + (c.needed === 1 ? '' : 's')) : '—');
+        var cur = c.current + ' in person' + (c.evening ? ', ' + c.evening + ' evening' : '') + (c.online ? ', ' + c.online + ' online' : '') + (c.intern ? ', ' + c.intern + ' intern' : '');
+        var title = esc(c.key) + (c.title ? ' <span class="muted">' + esc(c.title) + '</span>' : '');
+        return '<tr class="cs-' + st + '"><td>' + title + '</td><td>' + need + '</td><td>' + esc(cur) + '</td><td>' + esc(stLab) + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    }
+    var preview = '';
+    if (plan.remove.length) {
+      preview = '<div class="cs-preview"><h4>Auto-trim preview</h4><p class="muted small">These latest daytime extras would be removed. Evening, Online, Internship, and protected instructors stay.</p><ul>' +
+        plan.remove.map(function (r) { return '<li>' + esc(r.label || r.course) + '</li>'; }).join('') + '</ul>' +
+        (plan.skippedProtected.length ? '<p class="muted small">Left alone: ' + plan.skippedProtected.map(function (p) { return esc(p.label || p.course); }).join(', ') + '</p>' : '') +
+        '<button type="button" class="btn small primary" id="btnApplyTrimNow">Apply &amp; Trim Now</button></div>';
+    } else if ((needs.extras || 0) > 0) {
+      preview = '<div class="cs-preview"><p>Extra sections are all evening, Online, Internship, or protected (for example Carlos), so nothing will be auto-trimmed.</p></div>';
+    }
+    return head + table + preview;
+  }
+  function renderSizeDrawer() {
+    var body = $('sizeDrawerBody'); if (!body) return;
+    var cap = settings.cohortCap > 0 ? settings.cohortCap : C.DEFAULT_COHORT_CAP;
+    var html = '<section><p>Enter how many students are in each cohort. Face-to-face classes default to a cap of <b>12</b>, so 20 students need 2 sections of Motors &amp; Controls and 2 of Hydraulics. <b>Online and Internship classes are uncapped.</b></p>' +
+      '<div class="two"><label class="field"><span>Default face-to-face section cap</span><input type="number" id="sizeCap" min="1" max="200" value="' + esc(cap) + '"></label>' +
+      '<label class="check" style="align-self:end"><input type="checkbox" id="sizeAutoTrim"' + (settings.autoTrimOnCount !== false ? ' checked' : '') + '> Auto-trim latest daytime sections when student counts change</label></div>' +
+      '<h3>Students in each cohort</h3>' + cohortStudentInputsHTML('size') +
+      '</section><section id="sizeNeeds">' + sizeNeedsHTML() + '</section>';
+    body.innerHTML = html;
+    bindCohortStudentInputs(body);
+    var capInp = $('sizeCap');
+    if (capInp) {
+      var saveCap = function () {
+        var n = +capInp.value;
+        if (!isFinite(n) || n < 1) return;
+        settings.cohortCap = Math.round(n);
+        persistCohortSettings();
+        if (settings.autoTrimOnCount !== false && model) applyAutoTrimIfNeeded();
+        updateSizePanels();
+      };
+      capInp.addEventListener('change', saveCap);
+      capInp.addEventListener('blur', saveCap);
+    }
+    if ($('sizeAutoTrim')) $('sizeAutoTrim').onchange = function (e) {
+      settings.autoTrimOnCount = e.target.checked;
+      persistCohortSettings();
+    };
+    if ($('btnApplyTrimNow')) $('btnApplyTrimNow').onclick = function () { applyCohortTrimPlan(C.planCohortTrim(model, settings)); };
+  }
+  function updateSizePanels() {
+    var needs = $('sizeNeeds');
+    if (needs && $('sizeDrawer') && !$('sizeDrawer').hidden) {
+      needs.innerHTML = sizeNeedsHTML();
+      if ($('btnApplyTrimNow')) $('btnApplyTrimNow').onclick = function () { applyCohortTrimPlan(C.planCohortTrim(model, settings)); };
+    }
+    var setBox = $('cohortStudentBox');
+    if (setBox && $('settingsDrawer') && !$('settingsDrawer').hidden) renderCohortStudentInputs();
+  }
+  function renderCohortStudentInputs() {
+    var box = $('cohortStudentBox'); if (!box) return;
+    box.innerHTML = cohortStudentInputsHTML('set');
+    bindCohortStudentInputs(box);
+  }
+  function renderInstructorRules() {
+    var box = $('instructorRulesBox'); if (!box) return;
+    var rules = Array.isArray(settings.instructorRules) ? settings.instructorRules : [];
+    var html = rules.map(function (r, i) {
+      return '<div class="ir-row" data-ir="' + i + '">' +
+        '<label class="f"><span>Name</span><input type="text" data-ir-field="name" value="' + esc(r.name || '') + '" placeholder="e.g. Carlos"></label>' +
+        '<label class="f"><span>Earliest start</span><input type="time" data-ir-field="earliestStart" value="' + esc((r.earliestStart || '09:00').slice(0, 5)) + '"></label>' +
+        '<label class="check"><input type="checkbox" data-ir-field="protectFromTrim"' + (r.protectFromTrim ? ' checked' : '') + '> Protect from auto-trim</label>' +
+        '<button type="button" class="btn small danger" data-ir-del="' + i + '" title="Remove this rule">Remove</button></div>';
+    }).join('') || '<p class="muted small">No instructor rules yet. Add one if someone can only work after a certain time, or should be protected when auto-trimming extra sections.</p>';
+    box.innerHTML = html + '<button type="button" class="btn small" id="btnAddInstRule">Add instructor rule</button>';
+    box.querySelectorAll('.ir-row').forEach(function (row) {
+      var i = +row.getAttribute('data-ir');
+      row.querySelectorAll('[data-ir-field]').forEach(function (inp) {
+        var ev = inp.type === 'checkbox' ? 'change' : 'change';
+        inp.addEventListener(ev, function () {
+          if (!settings.instructorRules[i]) return;
+          if (inp.type === 'checkbox') settings.instructorRules[i][inp.getAttribute('data-ir-field')] = inp.checked;
+          else settings.instructorRules[i][inp.getAttribute('data-ir-field')] = inp.value.trim();
+          persistCohortSettings();
+          if (model) refresh();
+        });
+      });
+    });
+    box.querySelectorAll('[data-ir-del]').forEach(function (b) {
+      b.onclick = function () {
+        settings.instructorRules.splice(+b.getAttribute('data-ir-del'), 1);
+        persistCohortSettings();
+        renderInstructorRules();
+        if (model) refresh();
+      };
+    });
+    if ($('btnAddInstRule')) $('btnAddInstRule').onclick = function () {
+      settings.instructorRules = settings.instructorRules || [];
+      settings.instructorRules.push({ name: '', earliestStart: '09:00', protectFromTrim: true });
+      persistCohortSettings();
+      renderInstructorRules();
+    };
+  }
+  function openSizeDrawer() {
+    closeAsk();
+    $('settingsDrawer').hidden = true;
+    renderSizeDrawer();
+    $('sizeDrawer').hidden = false;
+    $('backdrop').hidden = false;
+  }
+
   function renderEditor() {
     var ed = $('editor'), row = currentRow();
     if (!row) { ed.hidden = true; ed.innerHTML = ''; return; }
@@ -928,6 +1171,7 @@
       '<div class="two" style="margin-top:8px"><label class="f">ID<input type="text" data-field="PRIMARY_INSTRUCTOR_ID" value="' + esc(g(row, 'PRIMARY_INSTRUCTOR_ID')) + '"></label>' +
       '<label class="f">% responsibility<input type="number" min="0" max="100" data-field="PERCENTAGE_OF_RESPONSIBILITY" value="' + esc(g(row, 'PERCENTAGE_OF_RESPONSIBILITY')) + '" placeholder="100"></label></div></div>';
 
+    html += combinePickerHTML(row.id, 'into-this');
     html += '<div class="ed-sec"><h4>Meeting &amp; term dates</h4><div class="two"><label class="f">Meeting type<input type="text" list="dlMt" data-field="MEETING_TYPE" value="' + esc(g(row, 'MEETING_TYPE')) + '" placeholder="CLAS"></label>' +
       '<datalist id="dlMt">' + ms.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist><span></span></div>' +
       '<div class="two" style="margin-top:8px"><label class="f">Start date<input type="date" data-date="START_DATE" value="' + esc(/^\d{4}-/.test(g(row, 'START_DATE')) ? g(row, 'START_DATE') : '') + '"></label>' +
@@ -1763,6 +2007,15 @@
     if ($('instLoadPanel')) $('instLoadPanel').addEventListener('click', function (e) {
       var clear = e.target.closest('[data-il-clear]');
       if (clear) { ui.hInst = ''; ui.gInst = ''; ui.instLoadOpen = ''; refresh(); return; }
+      var comb = e.target.closest('[data-il-combine]');
+      if (comb) {
+        var wrap = comb.closest('[data-absorb]');
+        var absorb = wrap && wrap.getAttribute('data-absorb');
+        var keepSel = wrap && wrap.querySelector('[data-il-keep]');
+        var keep = keepSel && keepSel.value;
+        if (keep && absorb) combineInto(keep, absorb);
+        return;
+      }
       var sec = e.target.closest('[data-il-row]');
       if (sec) { openInstSection(+sec.dataset.ilRow); renderInstLoadPanel(); return; }
       var course = e.target.closest('[data-il-course]');
@@ -1789,6 +2042,8 @@
     });
     $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
     $('btnSettings').onclick = function () { openSettings(); };
+    if ($('btnCohortSizes')) $('btnCohortSizes').onclick = openSizeDrawer;
+    if ($('btnCohortSizesBar')) $('btnCohortSizesBar').onclick = openSizeDrawer;
     $('btnTheme').onclick = function () {
       var dark = document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
       settings.theme = dark ? 'light' : 'dark'; saveSettings(); applyTheme();
@@ -1923,6 +2178,7 @@
         if (!$('slotPop').hidden) $('slotPop').hidden = true;
         else if (ui.armed) { ui.armed = null; renderTrays(); renderArm(); }
         else if ($('askDrawer') && !$('askDrawer').hidden) closeAsk();
+        else if ($('sizeDrawer') && !$('sizeDrawer').hidden) { $('sizeDrawer').hidden = true; $('backdrop').hidden = true; }
         else if (!$('settingsDrawer').hidden) { $('settingsDrawer').hidden = true; $('backdrop').hidden = true; }
         else if (!$('conflictPop').hidden) $('conflictPop').hidden = true;
         else if (ui.selected) closeEditor();
@@ -1974,6 +2230,11 @@
       setv(row, 'PRIMARY_INSTRUCTOR_FIRST_NAME', i ? i.first : ''); setv(row, 'PRIMARY_INSTRUCTOR_LAST_NAME', i ? i.last : ''); setv(row, 'PRIMARY_INSTRUCTOR_ID', i ? i.id : '');
       setv(row, 'PERCENTAGE_OF_RESPONSIBILITY', i ? (C.isBlank(g(row, 'PERCENTAGE_OF_RESPONSIBILITY')) ? 100 : g(row, 'PERCENTAGE_OF_RESPONSIBILITY')) : '');
     }, { editor: true });
+    if (ds.act === 'combine') {
+      var sel = $('edCombineAbsorb');
+      if (!sel || !sel.value) return toast('Pick another section of this course to merge into this one.', { err: true });
+      return combineInto(row.id, +sel.value);
+    }
     if (ds.act === 'clear') return mutate(function () { setDays(row, []); setTimes(row, null, null); setv(row, 'BUILDING', ''); setv(row, 'ROOM', ''); }, { editor: true });
     if (ds.act === 'copydates') {
       var sd = g(row, 'START_DATE'), ed = g(row, 'END_DATE');
@@ -2083,16 +2344,20 @@
     if (!p.hidden) { p.hidden = true; return; }
     var offs = model.rows.filter(function (r) { var m = mt(r); return m.scheduled && isOffAnchor(m); });
     var html = '';
-    if (!conflicts.length) html += '<h5>Conflicts</h5><div class="item">✓ No instructor, room, or student-cohort conflicts.</div>';
+    if (!conflicts.length) html += '<h5>Conflicts</h5><div class="item">✓ No instructor, room, student-cohort, or availability conflicts.</div>';
     else {
       function typLabel(c) {
         if (c.type === 'room') return '🏫 Room';
         if (c.type === 'cohort') return '🎓 Student cohort';
+        if (c.type === 'availability') return '⏰ Availability';
         return '👤 Instructor';
       }
       html += '<h5>Conflicts (' + conflicts.length + ')</h5>' + conflicts.map(function (c, i) {
         var a = rowById(c.a), b = rowById(c.b);
-        var msg = c.type === 'cohort' ? (c.message || ('🎓 Cohort conflict: ' + C.shortCohort(c.label) + ' students also have ' + cname(b))) : '';
+        var msg = (c.type === 'cohort' || c.type === 'availability') ? (c.message || (c.type === 'cohort' ? ('🎓 Cohort conflict: ' + C.shortCohort(c.label) + ' students also have ' + cname(b)) : '')) : '';
+        if (c.type === 'availability' && a) {
+          return '<div class="item" data-c="' + i + '"><b>' + typLabel(c) + ': ' + esc(c.label) + '</b> <span class="muted small">' + (c.days || []).join('') + '</span><br>' + (msg ? esc(msg) + '<br>' : '') + esc(cname(a)) + ' (' + esc(timeRange(mt(a))) + ')</div>';
+        }
         return '<div class="item" data-c="' + i + '"><b>' + typLabel(c) + ': ' + esc(c.label) + '</b> <span class="muted small">' + (c.days || []).join('') + '</span><br>' + (msg ? esc(msg) + '<br>' : '') + esc(cname(a)) + ' (' + esc(timeRange(mt(a))) + ') ↔ ' + esc(cname(b)) + ' (' + esc(timeRange(mt(b))) + ')</div>';
       }).join('');
     }
@@ -2380,7 +2645,7 @@
     if (prefill && $('askInput')) $('askInput').value = prefill;
     setTimeout(function () { if ($('askInput')) $('askInput').focus(); }, 0);
   }
-  function closeDrawers() { $('settingsDrawer').hidden = true; $('backdrop').hidden = true; closeAsk(); }
+  function closeDrawers() { $('settingsDrawer').hidden = true; if ($('sizeDrawer')) $('sizeDrawer').hidden = true; $('backdrop').hidden = true; closeAsk(); }
 
   function askLog() { return $('askLog'); }
   function appendAskMsg(role, html) {
@@ -2763,8 +3028,13 @@
   }
   function fmtAnchorsText(list) { return list.map(C.fmt12).join(', '); }
   function openSettings() {
+    if ($('sizeDrawer')) $('sizeDrawer').hidden = true;
     $('anchorText').value = fmtAnchorsText(settings.anchors); $('anchorLabel').value = settings.anchorLabel;
     var sr = settings.seat; $('setWeeks').value = sr.weeks; $('setLecMin').value = sr.lecMin; $('setLabMin').value = sr.labMin; $('setBlended').value = sr.blendedPct; $('setLabLoad').value = sr.labLoad; $('setInternLoad').value = (sr.internshipLoadHours != null && sr.internshipLoadHours !== '') ? sr.internshipLoadHours : ''; $('setTarget').value = sr.target; $('setOverload').value = sr.overload; $('setAutoEnd').checked = !!settings.autoEnd; if ($('setClearCrns')) $('setClearCrns').checked = settings.clearCrnsOnImport !== false;
+    if ($('setCohortCap')) $('setCohortCap').value = settings.cohortCap > 0 ? settings.cohortCap : C.DEFAULT_COHORT_CAP;
+    if ($('setAutoTrim')) $('setAutoTrim').checked = settings.autoTrimOnCount !== false;
+    renderCohortStudentInputs();
+    renderInstructorRules();
     previewAnchors(); $('setDuration').value = settings.defaultDuration; $('setBuilding').value = settings.defaultBuilding; $('setCampus').value = settings.defaultCampus || ''; $('setSnap').value = settings.snap;
     document.querySelectorAll('input[name=setTimeFmt]').forEach(function (r) { r.checked = r.value === settings.timeFormat; });
     $('setDateFmt').value = settings.dateFormat; $('setTheme').value = settings.theme;
@@ -2789,6 +3059,9 @@
     return Object.keys(map).sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); }).map(function (k) { return map[k]; });
   }
   function renderCohortSettings() {
+    renderCohortStudentInputs();
+    if ($('setCohortCap')) $('setCohortCap').value = settings.cohortCap > 0 ? settings.cohortCap : C.DEFAULT_COHORT_CAP;
+    if ($('setAutoTrim')) $('setAutoTrim').checked = settings.autoTrimOnCount !== false;
     var box = $('cohortTable'); if (!box) return;
     var names = knownCohorts();
     var rows = cohortCourseList();
@@ -2857,6 +3130,15 @@
     $('setAutoEnd').onchange = function (e) { settings.autoEnd = e.target.checked; saveSettings(); };
     if ($('setClearCrns')) $('setClearCrns').onchange = function (e) { settings.clearCrnsOnImport = e.target.checked; saveSettings(); };
     if ($('btnClearCrns')) $('btnClearCrns').onclick = clearAllCrns;
+    if ($('setCohortCap')) $('setCohortCap').addEventListener('change', function (e) {
+      var n = +e.target.value;
+      if (!isFinite(n) || n < 1) return;
+      settings.cohortCap = Math.round(n);
+      persistCohortSettings();
+      if (settings.autoTrimOnCount !== false && model) applyAutoTrimIfNeeded();
+      updateSizePanels();
+    });
+    if ($('setAutoTrim')) $('setAutoTrim').onchange = function (e) { settings.autoTrimOnCount = e.target.checked; persistCohortSettings(); };
     if ($('btnAddCohort')) $('btnAddCohort').onclick = function () {
       var inp = $('newCohortName'), name = inp ? inp.value.trim() : '';
       if (!name) return toast('Type a cohort name first, such as “Summer Cohort”.', { err: true });
@@ -2959,6 +3241,12 @@
           if (model && !confirm('Replace your current work with this backup?')) return;
           settings = Object.assign({}, DEFAULT_SETTINGS, d.settings || {});
           delete settings.apiKey; delete settings.aiKey; delete settings.aiApiKey; delete settings.aiMeta; delete settings.aiVerified;
+          var seededRest = C.seedCohortSettings(settings);
+          settings.cohorts = seededRest.cohorts; settings.cohortMap = seededRest.cohortMap; settings.cohortsCleared = seededRest.cohortsCleared;
+          settings.cohortStudents = seededRest.cohortStudents || settings.cohortStudents || {};
+          if (!(settings.cohortCap > 0)) settings.cohortCap = C.DEFAULT_COHORT_CAP;
+          if (settings.autoTrimOnCount == null) settings.autoTrimOnCount = true;
+          settings.instructorRules = C.seedInstructorRules(settings).instructorRules;
           var geminiMig = C.migrateGeminiModel(settings);
           if (geminiMig.changed) {
             settings.aiModel = geminiMig.aiModel;

@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=22">
+  <link rel="stylesheet" href="css/styles.css?v=23">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -18,7 +18,7 @@
   <div class="brand">
     <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 22">v22</span></div><div class="term-label" id="termLabel">Banner template</div></div>
+    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 23">v23</span></div><div class="term-label" id="termLabel">Banner template</div></div>
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
@@ -30,9 +30,10 @@
     <span class="sep"></span>
     <button class="icon-btn" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
     <button class="icon-btn" id="btnRedo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
-    <button class="badge-btn ok" id="conflictBadge" title="Instructor, room, and student-cohort conflicts">✓ No conflicts</button>
+    <button class="badge-btn ok" id="conflictBadge" title="Instructor, room, student-cohort, and availability conflicts">✓ No conflicts</button>
     <button class="btn primary" id="btnAsk" title="Ask Schedule (Ctrl+/)">✨ Ask Schedule</button>
     <button class="btn" id="btnHelp" title="Open the How-To Guide">❓ How-To Guide</button>
+    <button class="btn" id="btnCohortSizes" title="Enter cohort headcounts, see how many sections you need, and auto-trim extra daytime sections">👥 Cohort Sizes</button>
     <button class="btn" id="btnSettings">⚙ Settings</button>
     <button class="icon-btn" id="btnTheme" title="Toggle light / dark" aria-label="Toggle theme">☾</button>
   </div>
@@ -116,6 +117,7 @@
       <label>Instructor <select id="gInstructor"><option value="">All</option></select></label>
       <label>Campus <select id="gCampus"><option value="">All</option></select></label>
       <label>Cohort <select id="gCohort" title="Show one student cohort’s timetable"><option value="">All</option></select></label>
+      <button type="button" class="btn small" id="btnCohortSizesBar" title="Enter cohort headcounts, see how many sections you need, and auto-trim extra daytime sections">👥 Cohort Sizes</button>
       <label>Color by
         <select id="colorMode">
           <option value="course">Course</option><option value="room">Room</option>
@@ -163,10 +165,15 @@
 </div>
 
 <footer class="footer no-print">
-  <span class="ver-tag" title="Class Scheduler version 22">v22</span>
+  <span class="ver-tag" title="Class Scheduler version 23">v23</span>
   🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
+<!-- Cohort sizing drawer -->
+<aside class="drawer size-drawer no-print" id="sizeDrawer" hidden aria-label="Cohort Sizing and Auto-Trim">
+  <div class="drawer-head"><h2>👥 Cohort Sizes</h2><button class="icon-btn" data-close="sizeDrawer" aria-label="Close">✕</button></div>
+  <div class="drawer-body" id="sizeDrawerBody"></div>
+</aside>
 <!-- Settings drawer -->
 <div class="backdrop no-print" id="backdrop" hidden></div>
 <aside class="drawer ask-drawer no-print" id="askDrawer" hidden aria-label="Ask Schedule">
@@ -227,6 +234,13 @@
     <section>
       <h3>🎓 Student Cohorts</h3>
       <p class="muted small">A cohort is one semester’s group of students — they usually take 3 or 4 classes together. The official <b>2026–27 OSUIT Instrumentation &amp; Automation</b> plan of study is pre-loaded: <b>Semesters 1–5 (AAS)</b> and <b>Semesters 6–9 (BT)</b> for every required <b>ETD</b> / <b>ETDE</b> / <b>ETDG</b> course. Technical electives such as <b>ETDE 2183 Fiber Optic Fundamentals</b> stay unassigned so you can place them where they belong. Custom names like “Cohort A” or “Summer Cohort” are welcome. Assignments stay in this browser and in JSON backups; they are <b>not</b> written into the Banner .xlsx columns.</p>
+      <div class="two">
+        <label class="field"><span>Default face-to-face section cap</span><input type="number" id="setCohortCap" min="1" max="200" value="12"></label>
+        <label class="check" style="align-self:end"><input type="checkbox" id="setAutoTrim"> Auto-trim latest daytime sections when student counts change</label>
+      </div>
+      <p class="muted small"><b>Online and Internship classes are uncapped</b> and are never auto-trimmed for headcount. Evening 6:00–9:00 PM classes and protected instructors (Carlos can only work after 9:00 AM) are also left alone. You can Undo every trim. Or open <b>👥 Cohort Sizes</b> for a live section-need table and an Apply &amp; Trim preview.</p>
+      <h4>Students in each cohort</h4>
+      <div id="cohortStudentBox" class="cohort-students"></div>
       <div class="row-gap">
         <label class="f" style="flex:1;min-width:140px"><span class="muted small">Add a cohort name</span>
           <span style="display:flex;gap:6px"><input type="text" id="newCohortName" placeholder="e.g. Summer Cohort" aria-label="New cohort name"><button type="button" class="btn small" id="btnAddCohort">Add</button></span>
@@ -239,6 +253,11 @@
       </div>
       <p class="muted small" id="cohortHint">Use the dropdown beside each course to assign your 3–4 classes per semester.</p>
       <div id="cohortTable" class="cohort-table"></div>
+    </section>
+    <section>
+      <h3>Instructor availability &amp; protection</h3>
+      <p class="muted small">Use this when someone can only work after a certain time, or should be protected if auto-trim removes extra daytime sections. <b>Carlos</b> is set to <b>after 9:00 AM</b> and protected from auto-trim by default. Auto-place and Ask Schedule will not suggest an earlier start, and a class placed before that time shows an <b>⏰ Availability</b> warning. You can add, edit, or remove rules (including clearing Carlos’s). Names match a first name or a full name.</p>
+      <div id="instructorRulesBox" class="ir-box"></div>
     </section>
     <section>
       <h3>Seat time &amp; teaching load</h3>
@@ -539,9 +558,14 @@
         <li>“Show Semester 2 schedule” — filters the board to that cohort</li>
         <li>“Any cohort conflicts?” or “Check student conflicts”</li>
         <li>“Assign ETDE 2183 to Semester 5” — puts Fiber Optics in that cohort (with <b>Undo</b>)</li>
+        <li>“How many sections do we need for 20 students?” — uses your cohort headcounts and the default cap of 12</li>
+        <li>“When can Carlos work?” — reads the after 9:00 AM availability rule</li>
         <li>“I need a fiber optic class for Amanda Cullum, where in her schedule will it fit” — checks her hours <i>and</i> the student cohort, if that course has one</li>
       </ul>
       <p><b>Edit or reset the map.</b> Open <b>⚙ Settings → Student Cohorts</b> for a course-by-course table. Change any dropdown, add a custom name such as “Summer Cohort”, or open a class and use the <b>Student Cohort</b> box in the Quick Editor (you can apply it to every section of that course). If an older saved map in this browser is empty, the official plan is loaded automatically. Click <b>Reset to OSUIT 2026–27 degree plan</b> any time to restore the nine official semesters in one step. Cohort assignments stay in this browser and in JSON backups; they are <b>not</b> written into the 34 Banner .xlsx columns.</p>
+      <p><b>Cohort sizes &amp; how many sections you need.</b> Open <b>👥 Cohort Sizes</b> (in the header or next to the Cohort filter) or use the student-count boxes in <b>⚙ Settings → Student Cohorts</b>. Enter the headcount for each semester (for example 20 students in Semester 2). Face-to-face classes default to a cap of <b>12</b>, so 20 students need 2 sections of Motors &amp; Controls and 2 of Hydraulics &amp; Pneumatics (25 students would need 3). <b>Online and Internship classes are uncapped</b> — they stay as a single section and are never auto-trimmed for headcount. A live table shows needed vs. current sections for each course.</p>
+      <p><b>Auto-trim extra daytime sections.</b> When a student count (or the cap) changes, extra daytime sections are removed starting with the latest one (closest to evening), then earlier ones. <b>Evening classes (6:00–9:00 PM)</b>, <b>Online / Internships</b>, and <b>protected instructors</b> are never deleted this way. <b>Carlos</b> can only work after 9:00 AM and is protected from auto-trim by default — you can change that under <b>⚙ Settings → Instructor availability &amp; protection</b>. Auto-place and Ask Schedule will not put Carlos before 9:00 AM; a class left earlier shows an <b>⏰ Availability</b> warning. Every trim has 1-click <b>Undo</b>. Auto-trim when counts change is on by default; you can turn it off and use <b>Apply &amp; Trim Now</b> from the preview instead. Try asking Ask Schedule “How many sections do we need for 20 students?” or “When can Carlos work?”</p>
+      <p><b>Combine sections</b> if an instructor quits or is fired last minute (or you simply want two sections of the same course merged). Open the section you want to <i>keep</i> in the Quick Editor and use <b>🔗 Combine with another section…</b> (it lists the other sections of that course with instructor, day/time, and room), then <b>Combine into this section</b>. The surviving section keeps its days, time, room, instructor, and CRN; enrollment caps and headcounts are added together; the absorbed section is removed so that instructor’s hours and the room/time slot are freed. You can also click the departing instructor in the Instructor hours strip and use <b>🔗 Combine this section into</b> on their class list to fold it into a colleague’s section. Every combine has 1-click <b>Undo</b>.</p>
       <div class="help-tip"><b>Tip:</b> You can still add a section that is not on the official list (such as a technical elective). Leave it unassigned, or pick a semester in Settings or the editor so student conflicts are checked for that class too.</div>
     </section>
 
@@ -594,6 +618,10 @@
           <tr><td>See one semester’s student timetable</td><td><b>Cohort</b> filter, or ask “Show Semester 2 schedule” (that means Semester 2 (AAS))</td></tr>
           <tr><td>Review or reset the official degree-plan cohorts</td><td><b>⚙ Settings → Student Cohorts</b>, or <b>Reset to OSUIT 2026–27 degree plan</b></td></tr>
           <tr><td>Assign a class (or elective) to a student cohort</td><td>The Student Cohort box in the editor, or ask “Assign ETDE 2183 to Semester 5”</td></tr>
+          <tr><td>Enter cohort headcounts and see how many sections you need</td><td><b>👥 Cohort Sizes</b>, or <b>⚙ Settings → Student Cohorts</b> (default cap 12; Online / Internships uncapped)</td></tr>
+          <tr><td>Auto-trim extra latest daytime sections</td><td>Turned on when you change a student count, or <b>Apply &amp; Trim Now</b> in Cohort Sizes (Undo is offered). Evening classes and Carlos stay.</td></tr>
+          <tr><td>Combine two sections (e.g. an instructor leaves last minute)</td><td>Quick Editor → <b>🔗 Combine with another section…</b>, or click the instructor’s name and use <b>🔗 Combine</b></td></tr>
+          <tr><td>Carlos (or another instructor) can only work after 9:00 AM</td><td><b>⚙ Settings → Instructor availability &amp; protection</b> (Carlos is set and protected from auto-trim by default)</td></tr>
           <tr><td>Undo / redo a mistake</td><td><b>↶</b> / <b>↷</b> or <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td></tr>
           <tr><td>Save a backup or start over</td><td><b>⚙ Settings</b> → JSON backup / restore, or <b>Reset everything</b> (click twice to confirm)</td></tr>
         </tbody>
@@ -627,8 +655,8 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=22"></script>
-<script src="js/demo.js?v=22"></script>
-<script src="js/app.js?v=22"></script>
+<script src="js/core.js?v=23"></script>
+<script src="js/demo.js?v=23"></script>
+<script src="js/app.js?v=23"></script>
 </body>
 </html>
