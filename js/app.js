@@ -484,7 +484,7 @@
     clearAskChat();
     undoStack = []; redoStack = []; model = m; ui.selected = null; ui.armed = null;
     ui.gRoom = ui.gInst = ui.gCampus = ui.gCohort = ui.hInst = ui.gCourse = ui.instLoadOpen = ui.q = ui.campus = ui.subject = '';
-    $('search').value = '';
+    $('search').value = $('wbSearch').value = $('wbSemester').value = '';
     saveModel(); refresh({ editor: true });
   }
 
@@ -1902,7 +1902,7 @@
     fillSelect($('wbSemester'), sorted(semesters), semesters.has(semester) ? semester : '', 'All semesters');
     if (!groups.size) {
       $('wbSections').innerHTML = '<p class="empty">' + (rowsOf().length ?
-        'No classes match these filters.' : 'Add your first section or import an existing schedule.') + '</p>';
+        'No classes match these filters.' : 'Add your first section or use Upload Excel for a Banner or master schedule workbook.') + '</p>';
       return;
     }
     $('wbSections').innerHTML = sorted(groups.keys()).map(function (name) {
@@ -2499,6 +2499,13 @@
     $('wbSearch').oninput = renderWhiteboard;
     $('wbSemester').onchange = renderWhiteboard;
     $('wbFilterInstructor').onchange = function () { ui.hInst = this.value; refresh(); };
+    $('wbUploadExcel').onclick = function () { $('wbExcelInput').click(); };
+    $('wbExcelInput').onchange = function () {
+      var file = this.files[0];
+      this.value = '';
+      if (file) importWhiteboardWorkbook(file);
+    };
+    $('wbExcelCancel').onclick = function () { $('wbExcelDialog').close(); };
     $('wbAdd').onclick = function () { openWhiteboardEdit(); };
     $('wbCancel').onclick = function () { $('whiteboardEdit').close(); };
     $('wbDays').onchange = function () {
@@ -2902,6 +2909,53 @@
     adoptImportedModel(p.model, fileName || 'the paste', prep);
     return p;
   }
+  function worksheetRows(workbook, name) {
+    return XLSX.utils.sheet_to_json(workbook.Sheets[name], {header: 1, raw: true, defval: '', blankrows: false});
+  }
+
+  async function importWhiteboardWorkbook(file) {
+    if (needLib()) return;
+    try {
+      if (!/\.xlsx?$/i.test(file.name)) throw new Error('Choose an Excel .xlsx or .xls workbook.');
+      var workbook = XLSX.read(await file.arrayBuffer(), {type: 'array', raw: true, cellDates: false});
+      var sheets = workbook.SheetNames.map(function (name) {
+        var rows = worksheetRows(workbook, name);
+        var master = C.looksLikeMasterScheduleAOA(rows);
+        var header = C.bannerHeaderIndex(rows);
+        return {name: name, rows: rows, master: master, supported: master || (header >= 0 && header < rows.length - 1)};
+      }).filter(function (sheet) { return sheet.supported; });
+      if (!sheets.length) throw new Error('No Banner or master schedule worksheet found. A Banner sheet needs a header with Subject and Course Number, or Course Reference Number, followed by class rows.');
+      function load(sheet) {
+        var parsed = sheet.master ? C.parseMasterScheduleFromAOA(sheet.rows, {ignoreTulsa: false}) : null;
+        var imported = parsed ? parsed.model : C.modelFromAOA(sheet.rows);
+        if (!imported || !imported.rows.length) {
+          toast('That worksheet contains no class rows.', {err: true});
+          return;
+        }
+        imported.sheetName = sheet.name;
+        imported.fileName = file.name;
+        var prep = prepareImportedModel(imported, {clearCrns: false, autoPlace: false});
+        if (adoptImportedModel(imported, file.name, prep) && ui.view !== 'whiteboard') switchScheduleView('whiteboard');
+      }
+      if (sheets.length === 1) return load(sheets[0]);
+      var dialog = $('wbExcelDialog');
+      fillSelect($('wbExcelSheet'), sheets.map(function (sheet, index) {
+        return {v: String(index), l: sheet.name};
+      }), '0', 'Choose worksheet');
+      $('wbExcelSheet').required = true;
+      $('wbExcelForm').onsubmit = function (event) {
+        event.preventDefault();
+        var sheet = sheets[$('wbExcelSheet').value];
+        if (!sheet) return;
+        dialog.close();
+        load(sheet);
+      };
+      dialog.showModal();
+    } catch (error) {
+      toast('Excel upload failed: ' + error.message, {err: true});
+    }
+  }
+
   function importFile(file) {
     var name = (file && file.name) || 'file';
     var isText = /\.(txt|tsv|csv)$/i.test(name) || (file && /text\/|csv/.test(file.type || ''));
@@ -2930,7 +2984,7 @@
         var wb = XLSX.read(reader.result, { type: 'array', raw: true, cellDates: false });
         var best = null;
         wb.SheetNames.forEach(function (n) {
-          var aoa = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: '', blankrows: false });
+          var aoa = worksheetRows(wb, n);
           var score = aoa.slice(0, 15).reduce(function (s, r) { return s + (r || []).filter(function (c) { return /^(COURSE_REFERENCE_NUMBER|SUBJECT|COURSE_NUMBER|BEGIN_TIME|END_TIME|ROOM|CRN|TIME|ENROLLED|COURSE)$/i.test(String(c).trim()); }).length; }, 0);
           if (!best || score > best.score) best = { n: n, aoa: aoa, score: score };
         });
