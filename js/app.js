@@ -3739,6 +3739,37 @@
     preview();
     dlg.showModal();
   }
+  function openDegreePlan() {
+    var dialog = $('degreePlanDialog'), select = $('degreeSemester');
+    select.innerHTML = '<option value="">All Instrumentation &amp; Automation semesters</option>' +
+      C.DEFAULT_COHORTS.map(function (semester) {
+        return '<option value="' + esc(semester) + '">' + esc(semester) + '</option>';
+      }).join('');
+    function render(audit) {
+      var courses = C.degreePlanAudit(model, select.value);
+      if (!select.value) courses = courses.filter(function (course) { return /^(Semester )/.test(course.semester); });
+      var missing = courses.filter(function (course) { return course.status === 'missing'; }).length;
+      var needsTime = courses.filter(function (course) { return course.status === 'needsTime'; }).length;
+      var audited = audit && model && model.rows.length;
+      $('degreeAuditSummary').textContent = !audit ? 'Choose a semester to check its courses against your schedule.' :
+        !audited ? 'Load a schedule before checking course coverage.' :
+        (select.value ? '' : 'Checking the full sequence. Some courses may belong in another term. ') +
+        missing + ' missing · ' + needsTime + ' need a meeting time · ' + (courses.length - missing - needsTime) + ' offered';
+      var statuses = {missing: 'Missing', needsTime: 'Needs meeting time', offered: 'Offered'};
+      $('degreePlanResults').innerHTML = '<table><thead><tr><th scope="col">Semester</th><th scope="col">Course</th>' +
+        (audited ? '<th scope="col">Schedule status</th>' : '') + '</tr></thead><tbody>' +
+        courses.map(function (course) {
+          return '<tr><td>' + esc(course.semester) + '</td><th scope="row">' + esc(course.key) +
+            '<br><span class="muted">' + esc(course.title) + (course.elective ? ' (technical elective)' : '') + '</span></th>' +
+            (audited ? '<td>' + statuses[course.status] + '</td>' : '') + '</tr>';
+        }).join('') + '</tbody></table>';
+    }
+    select.onchange = function () { render(false); };
+    $('degreeAudit').onclick = function () { render(true); };
+    render(false);
+    dialog.showModal();
+  }
+
   function openPlanner() {
     var d = document.createElement('dialog');
     d.style.cssText = 'width:min(850px,94vw);max-height:88vh;overflow:auto;padding:24px';
@@ -3804,7 +3835,7 @@
     if (typeof XLSX === 'undefined') $('libWarn').hidden = false;
     model = loadModel();
     if (model) { var mx = 0; model.rows.forEach(function (r) { mx = Math.max(mx, r.id); }); model.nextId = Math.max(model.nextId || 0, mx + 1); }
-    bind(); if ($('btnPlanner')) $('btnPlanner').onclick = openPlanner; if ($('btnRebalance')) $('btnRebalance').onclick = openRebalance; refresh({ editor: true }); refreshAskBadge();
+    bind(); $('btnDegreePlan').onclick = openDegreePlan; if ($('btnPlanner')) $('btnPlanner').onclick = openPlanner; if ($('btnRebalance')) $('btnRebalance').onclick = openRebalance; refresh({ editor: true }); refreshAskBadge();
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   }
   window.addEventListener('load', function () { if (typeof XLSX === 'undefined') $('libWarn').hidden = false; });

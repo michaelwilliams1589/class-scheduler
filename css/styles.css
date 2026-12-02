@@ -710,3 +710,7 @@ body.ask-open .app { margin-right: min(420px, 100vw); }
 #rbApprovalGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:10px 0}
 #rbApprovalGrid label{display:flex;flex-direction:column;gap:4px}
 #rbApprovalGrid select{width:100%}
+
+#degreePlanDialog { width: min(720px, 94vw); max-height: 85vh; overflow: auto; }
+#degreePlanResults table { width: 100%; border-collapse: collapse; }
+#degreePlanResults th, #degreePlanResults td { padding: 8px; text-align: left; border-bottom: 1px solid var(--border); }
