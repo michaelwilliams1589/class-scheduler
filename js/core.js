@@ -582,8 +582,9 @@
       crn: String(get(model, row, 'COURSE_REFERENCE_NUMBER') || '').trim(),
       scheduled: !!m.scheduled,
       maximumEnrollment: numOrNull(hasCol(model, 'MAXIMUM_ENROLLMENT') ? get(model, row, 'MAXIMUM_ENROLLMENT') : null),
-      actualEnrollment: numOrNull(hasCol(model, 'ACTUAL_ENROLLMENT') ? get(model, row, 'ACTUAL_ENROLLMENT') : (hasCol(model, 'ENROLLMENT') ? get(model, row, 'ENROLLMENT') : null)),
-      seatsAvailable: numOrNull(hasCol(model, 'SEATS_AVAILABLE') ? get(model, row, 'SEATS_AVAILABLE') : null)
+      actualEnrollment: numOrNull(get(model, row, 'ACTUAL_ENROLLMENT')) ?? numOrNull(get(model, row, 'ENROLLMENT')) ?? numOrNull(row.enrolled),
+      sourceCrn: row.sourceCrn || '',
+      seatsAvailable: numOrNull(get(model, row, 'SEATS_AVAILABLE')) ?? numOrNull(row.seatsAvailable)
     };
   }
   /** Merge absorbRowId into keepRowId. Keeps the surviving row's days, times, room, instructor, and CRN; sums enrollment/cap fields; deletes the absorbed section (and extra meetings that share its CRN). */
@@ -608,6 +609,16 @@
       } else {
         seats = sumEnrollmentField(model, keep, absorb, 'SEATS_AVAILABLE');
       }
+    }
+    if (keep.enrolled != null || absorb.enrolled != null) {
+      actual = beforeKeep.actualEnrollment == null || beforeAbsorb.actualEnrollment == null
+        ? null : beforeKeep.actualEnrollment + beforeAbsorb.actualEnrollment;
+      seats = maxEnr == null || actual == null ? null : maxEnr - actual;
+      keep.enrolled = actual;
+      keep.seatsAvailable = seats;
+      ['ACTUAL_ENROLLMENT', 'ENROLLMENT', 'SEATS_AVAILABLE'].forEach(function (key) {
+        if (hasCol(model, key)) set(model, keep, key, (key === 'SEATS_AVAILABLE' ? seats : actual) ?? '');
+      });
     }
     var absorbCrn = String(get(model, absorb, 'COURSE_REFERENCE_NUMBER') || '').trim();
     var keepCrn = String(get(model, keep, 'COURSE_REFERENCE_NUMBER') || '').trim();
@@ -1366,15 +1377,21 @@
         } else warnings.push('Could not read a meeting line for CRN ' + crn + '.');
         i++;
       }
-      var campus = '', maxEnr = '';
+      var campus = '', maxEnr = '', enrolled = null, seatsAvailable = null;
       if (i < lines.length && /^(OSUIT-|OSU[\s-])/i.test(lines[i].trim())) {
         var campParts = lines[i].split('\t'), seatLine = '';
         campus = campParts[0].trim();
         seatLine = (campParts.slice(1).join('\t') || '').trim();
         i++;
-        if (!seatLine && i < lines.length && /seats remain/i.test(lines[i])) { seatLine = lines[i].trim(); i++; }
-        var sm = /(\d+)\s+of\s+(\d+)\s+seats/i.exec(seatLine);
-        if (sm) maxEnr = +sm[2];
+        if (!seatLine && i < lines.length && /seats? remain/i.test(lines[i])) { seatLine = lines[i].trim(); i++; }
+        var sm = /(-?\d+)\s+of\s+(\d+)\s+seats?\b/i.exec(seatLine);
+        if (sm) {
+          maxEnr = +sm[2];
+          if (+sm[1] <= maxEnr) {
+            seatsAvailable = +sm[1];
+            enrolled = maxEnr - seatsAvailable;
+          }
+        }
       }
       var sched = '', attr = '';
       if (i < lines.length && !isBannerTitleLine(lines[i]) && !/^SMTWTFS\b/.test(lines[i].trim()) &&
@@ -1397,7 +1414,7 @@
       meetings.forEach(function (m, mi) {
         recs.push({
           title: title, subj: subj, num: num, crn: crn, hours: hr, inst: inst, pot: pot,
-          campus: campus, maxEnr: maxEnr, sched: sched, attr: attr, mtg: mtg, method: method,
+          campus: campus, maxEnr: maxEnr, enrolled: enrolled, seatsAvailable: seatsAvailable, sched: sched, attr: attr, mtg: mtg, method: method,
           begin: m.begin, end: m.end, typ: m.typ, bld: m.bld, room: m.room, sd: m.sd, ed: m.ed,
           extraMeeting: mi > 0
         });
@@ -1424,7 +1441,10 @@
         STATUS_DESC: 'Active',
         PERCENTAGE_OF_RESPONSIBILITY: (r.inst.first || r.inst.last) ? 100 : ''
       };
-      addRow(model, fields);
+      var row = addRow(model, fields).row;
+      row.sourceCrn = r.crn;
+      if (r.enrolled != null) row.enrolled = r.enrolled;
+      if (r.seatsAvailable != null) row.seatsAvailable = r.seatsAvailable;
     });
     model.rows.forEach(function (r) { r.isNew = false; });
     model.ext = model.ext || {};
@@ -1478,6 +1498,9 @@
         v[target || h] = row.v[h] == null ? '' : row.v[h];
       });
       var nr = { id: base.nextId++, v: v };
+      ['sourceCrn', 'enrolled', 'seatsAvailable'].forEach(function (key) {
+        if (row[key] != null) nr[key] = row[key];
+      });
       normalizeRow(base, nr);
       base.rows.push(nr);
     });

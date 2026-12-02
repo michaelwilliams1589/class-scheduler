@@ -70,7 +70,7 @@ function askScheduleDetails(model, q, opts, out) {
   return (!instructor || C.instKeysMatch(meeting.instKey, instructor.instKey,
     C.get(model, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), C.get(model, row, 'PRIMARY_INSTRUCTOR_LAST_NAME')))
    && (!course || C.courseKey(C.get(model, row, 'SUBJECT'), C.get(model, row, 'COURSE_NUMBER')) === course)
-   && (!crn || String(C.get(model, row, 'COURSE_REFERENCE_NUMBER')).trim() === crn)
+   && (!crn || String(C.get(model, row, 'COURSE_REFERENCE_NUMBER')).trim() === crn || row.sourceCrn === crn)
    && (!selectedDay || (meeting.scheduled && meeting.days.includes(selectedDay)));
  }).map(row => C.sectionSnapshot(model, row)).sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity) || a.course.localeCompare(b.course));
  const scope = [instructor && instructor.label, course, crn && 'CRN ' + crn, selectedDay && dayNames[selectedDay]].filter(Boolean).join(' · ');
@@ -80,7 +80,7 @@ function askScheduleDetails(model, q, opts, out) {
   const time = section.scheduled ? section.days.map(d => C.DAY_NAMES[d]).join('/') + ' ' + C.fmt12(section.start) + '–' + C.fmt12(section.end) : 'no scheduled meeting time';
   const enrolled = section.actualEnrollment == null ? 'enrollment unavailable' : section.actualEnrollment + ' enrolled';
   const capacity = section.maximumEnrollment == null ? '' : ' / ' + section.maximumEnrollment + ' capacity';
-  return [section.course, section.crn && 'CRN ' + section.crn, section.instructor || 'unassigned', time, section.room,
+  return [section.course, section.crn ? 'CRN ' + section.crn : section.sourceCrn && 'source CRN ' + section.sourceCrn, section.instructor || 'unassigned', time, section.room,
    enrollment && (enrolled + capacity)].filter(Boolean).join(' · ');
  });
  return out(scope + ': ' + match.length + ' matching meeting ' + (match.length === 1 ? 'row' : 'rows') + '. '

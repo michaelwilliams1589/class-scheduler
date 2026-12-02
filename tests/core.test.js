@@ -342,6 +342,17 @@ t('Banner Class Search parser (synthetic DEMO data)', () => {
   assert.deepStrictEqual(m.days, []);
   assert.strictEqual(C.get(p.model, a, 'CAMPUS_DESC'), 'OSUIT-Okmulgee');
   assert.strictEqual(C.get(p.model, a, 'MAXIMUM_ENROLLMENT'), 10);
+  assert.strictEqual(C.sectionSnapshot(p.model, a).actualEnrollment, 7);
+  assert.strictEqual(C.sectionSnapshot(p.model, a).seatsAvailable, 3);
+  assert.strictEqual(C.sectionSnapshot(p.model, row('90002')).actualEnrollment, 12);
+  const exported = C.modelToAOA(p.model);
+  assert.deepStrictEqual(exported[0], C.HEADERS);
+  const cleared = JSON.parse(JSON.stringify(p.model));
+  C.clearCrns(cleared);
+  const appended = C.appendModel(C.modelFromAOA([C.HEADERS]), cleared);
+  const result = require('../js/offline-plus').ask(appended, 'Show enrollment for CRN 90001');
+  assert.match(result.answer, /source CRN 90001.*7 enrolled \/ 10 capacity/);
+  assert.strictEqual(C.get(appended, appended.rows[0], 'COURSE_REFERENCE_NUMBER'), '');
   assert.strictEqual(C.get(p.model, a, 'SCHEDULE_DESC'), 'Combined lecture and lab');
   assert.strictEqual(C.get(p.model, a, 'START_DATE'), '2026-05-04');
   assert.strictEqual(C.get(p.model, a, 'END_DATE'), '2026-08-13');
