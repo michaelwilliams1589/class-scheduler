@@ -846,23 +846,23 @@ t('askSchedule avoids cohort conflicts when placing a class for an instructor', 
 });
 
 t('autoCohortForNumber and parseAsk cohort intents', () => {
-  assert.strictEqual(C.autoCohortForNumber('1293'), 'Semester 1');
-  assert.strictEqual(C.autoCohortForNumber('2183'), 'Semester 3');
-  assert.strictEqual(C.autoCohortForNumber('3103'), 'Semester 5');
-  const grouped = C.autoGroupCohorts(['ETDE 1293', 'ETDE 2183'], { 'ETDE 1293': 'Semester 2' });
-  assert.strictEqual(grouped.map['ETDE 1293'], 'Semester 2'); // existing mapping kept
-  assert.strictEqual(grouped.map['ETDE 2183'], 'Semester 3');
+  assert.strictEqual(C.autoCohortForNumber('1293'), 'Semester 1 (AAS)');
+  assert.strictEqual(C.autoCohortForNumber('2183'), 'Semester 3 (AAS)');
+  assert.strictEqual(C.autoCohortForNumber('3103'), 'Semester 6 (BT)');
+  const grouped = C.autoGroupCohorts(['ETDE 1293', 'ETDE 2183'], { 'ETDE 1293': 'Semester 2 (AAS)' });
+  assert.strictEqual(grouped.map['ETDE 1293'], 'Semester 2 (AAS)'); // existing mapping kept
+  assert.strictEqual(grouped.map['ETDE 2183'], 'Semester 3 (AAS)');
   const show = C.parseAsk('Show Semester 2 schedule');
   assert.strictEqual(show.intent, 'show_cohort');
-  assert.strictEqual(show.cohort, 'Semester 2');
+  assert.strictEqual(show.cohort, 'Semester 2 (AAS)');
   const asg = C.parseAsk('Assign ETDE 2183 to Semester 3');
   assert.strictEqual(asg.intent, 'assign_cohort');
-  assert.strictEqual(asg.cohort, 'Semester 3');
+  assert.strictEqual(asg.cohort, 'Semester 3 (AAS)');
   const res = C.askSchedule(C.modelFromAOA([C.HEADERS.slice()]), 'Assign ETDE 2183 to Semester 3');
   assert.strictEqual(res.intent, 'assign_cohort');
   assert.strictEqual(res.action.type, 'assign_cohort');
   assert.strictEqual(res.action.course, 'ETDE 2183');
-  assert.strictEqual(res.action.cohort, 'Semester 3');
+  assert.strictEqual(res.action.cohort, 'Semester 3 (AAS)');
 });
 
 t('Banner export still has exactly 34 columns when rows carry a cohort override', () => {
@@ -873,6 +873,39 @@ t('Banner export still has exactly 34 columns when rows carry a cohort override'
   assert.strictEqual(out[0].length, 34);
   assert.deepStrictEqual(out[0], C.HEADERS);
   assert.ok(out[1].length === 34);
+});
+
+
+t('official 2026–27 OSUIT cohort defaults: ETDE 1293 + ETDE 1343 share Semester 2 (AAS) and conflict when overlapping', () => {
+  assert.strictEqual(C.DEFAULT_COHORTS.length, 9);
+  assert.strictEqual(C.DEFAULT_COHORTS[0], 'Semester 1 (AAS)');
+  assert.strictEqual(C.DEFAULT_COHORTS[8], 'Semester 9 (BT)');
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 1293'], 'Semester 2 (AAS)');
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 1343'], 'Semester 2 (AAS)');
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 2253'], 'Semester 2 (AAS)');
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDG 1143'], 'Semester 3 (AAS)');
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 2113'], 'Semester 4 (AAS)');
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 4112'], 'Semester 9 (BT)');
+  assert.ok(!C.DEFAULT_COHORT_MAP['ETDE 2183'], 'Fiber Optic Fundamentals stays unassigned by default');
+  assert.ok(C.CATALOG['ETDG 1143'], 'ETDG 1143 is in the catalog');
+  assert.strictEqual(C.CATALOG['ETDG 1143'].t, 'Introduction to Design/Drafting');
+  const seeded = C.seedCohortSettings({ cohortMap: {}, cohorts: ['Semester 1', 'Semester 2', 'Semester 3', 'Semester 4', 'Semester 5', 'Semester 6'] });
+  assert.strictEqual(seeded.cohortMap['ETDE 1293'], 'Semester 2 (AAS)');
+  assert.ok(seeded.cohorts.indexOf('Semester 9 (BT)') >= 0);
+  const cleared = C.seedCohortSettings({ cohortMap: {}, cohortsCleared: true });
+  assert.ok(C.isEmptyCohortMap(cleared.cohortMap));
+
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const a = C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '1293', TITLE_SHORT_DESC: 'AC/DC Circuits II' }).row;
+  const b = C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls' }).row;
+  sched(m, a, 'MWF', '0915', '1020', 'REYN', '210', 'Ann');
+  sched(m, b, 'MWF', '0915', '1020', 'SET', '11A', 'Bob');
+  const c = C.findConflicts(m, { cohortMap: C.DEFAULT_COHORT_MAP, cohorts: C.DEFAULT_COHORTS });
+  assert.ok(c.some(x => x.type === 'cohort' && /Semester 2 \(AAS\)/.test(x.label)), 'expected Semester 2 (AAS) student conflict, got ' + JSON.stringify(c));
+  assert.ok(!c.some(x => x.type === 'room' || x.type === 'instructor'));
+  assert.strictEqual(C.cohortOf(m, a, { cohortMap: C.DEFAULT_COHORT_MAP }), 'Semester 2 (AAS)');
+  assert.strictEqual(C.shortCohort('Semester 2 (AAS)'), 'Sem 2');
+  assert.strictEqual(C.officialCohortName(7), 'Semester 7 (BT)');
 });
 
 console.log(n + ' tests passed');

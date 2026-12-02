@@ -7,7 +7,7 @@
     theme: 'auto', colorMode: 'course', showWeekend: false, anchors: C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT), anchorLabel: '9/9/26',
     timeFormat: 'HHMM', dateFormat: 'MM/DD/YYYY', defaultDuration: 90, defaultBuilding: '', zoom: 1.15, snap: 7,
     view: 'board', dropMode: 'MWF', defaultCampus: 'OSUIT-Okmulgee',
-    seat: Object.assign({}, C.SEAT_DEFAULTS), autoEnd: true, clearCrnsOnImport: true, catOverrides: {}, cohortMap: {}, cohorts: C.DEFAULT_COHORTS.slice(), aiProvider: 'off', aiModel: ''
+    seat: Object.assign({}, C.SEAT_DEFAULTS), autoEnd: true, clearCrnsOnImport: true, catOverrides: {}, cohortMap: Object.assign({}, C.DEFAULT_COHORT_MAP), cohorts: C.DEFAULT_COHORTS.slice(), cohortsCleared: false, aiProvider: 'off', aiModel: ''
   };
   var DEFAULT_INSTRUCTORS = ['Amanda Cullum', 'Carlos Ize', 'Matthew Williams', 'Michael Williams', 'Darrel Cunningham'];
   var $ = function (id) { return document.getElementById(id); };
@@ -33,7 +33,15 @@
     if (!Array.isArray(out.anchors) || !out.anchors.length) out.anchors = DEFAULT_SETTINGS.anchors.slice();
     out.seat = Object.assign({}, C.SEAT_DEFAULTS, out.seat || {}); out.catOverrides = out.catOverrides || {};
     out.cohortMap = (out.cohortMap && typeof out.cohortMap === 'object') ? out.cohortMap : {};
-    out.cohorts = Array.isArray(out.cohorts) && out.cohorts.length ? out.cohorts : C.DEFAULT_COHORTS.slice();
+    out.cohorts = Array.isArray(out.cohorts) ? out.cohorts : [];
+    var wasEmpty = C.isEmptyCohortMap(out.cohortMap) && out.cohortsCleared !== true;
+    var seeded = C.seedCohortSettings(out);
+    out.cohorts = seeded.cohorts;
+    out.cohortMap = seeded.cohortMap;
+    out.cohortsCleared = seeded.cohortsCleared;
+    if (wasEmpty) {
+      try { localStorage.setItem(SET_KEY, JSON.stringify(out)); } catch (e) {}
+    }
     return out;
   }
   function loadPalette() {
@@ -75,20 +83,36 @@
   function ext() { if (!model.ext) model.ext = { f2f: {}, cohortMap: {}, cohorts: [] }; if (!model.ext.f2f) model.ext.f2f = {}; if (!model.ext.cohortMap) model.ext.cohortMap = {}; return model.ext; }
   function syncCohortsFromModel() {
     if (!model) return;
-    if (model.ext && model.ext.cohortMap) {
+    if (model.ext && model.ext.cohortMap && !C.isEmptyCohortMap(model.ext.cohortMap)) {
       settings.cohortMap = Object.assign({}, model.ext.cohortMap);
       if (model.ext.cohorts && model.ext.cohorts.length) settings.cohorts = model.ext.cohorts.slice();
+      settings.cohortsCleared = false;
+      saveSettings();
+    } else if (model.ext && model.ext.cohortMap && C.isEmptyCohortMap(model.ext.cohortMap) && settings.cohortsCleared) {
+      settings.cohortMap = {};
       saveSettings();
     } else {
+      var seeded = C.seedCohortSettings(settings);
+      settings.cohorts = seeded.cohorts;
+      settings.cohortMap = seeded.cohortMap;
+      settings.cohortsCleared = seeded.cohortsCleared;
       ext().cohortMap = Object.assign({}, settings.cohortMap || {});
       ext().cohorts = (settings.cohorts || C.DEFAULT_COHORTS).slice();
+      saveSettings();
     }
   }
   function persistCohortSettings() {
     settings.cohortMap = settings.cohortMap || {};
     settings.cohorts = settings.cohorts && settings.cohorts.length ? settings.cohorts : C.DEFAULT_COHORTS.slice();
+    if (!C.isEmptyCohortMap(settings.cohortMap)) settings.cohortsCleared = false;
     saveSettings();
     if (model) { ext().cohortMap = Object.assign({}, settings.cohortMap); ext().cohorts = settings.cohorts.slice(); }
+  }
+  function applyOfficialOsuitPlan() {
+    settings.cohortsCleared = false;
+    settings.cohorts = C.DEFAULT_COHORTS.slice();
+    settings.cohortMap = Object.assign({}, C.DEFAULT_COHORT_MAP);
+    persistCohortSettings();
   }
   function cohortOf(row) { return model && row ? C.cohortOf(model, row, settings) : ''; }
   function knownCohorts() {
@@ -2454,11 +2478,18 @@
       toast('Starter grouping applied to ' + out.added + ' unassigned course' + (out.added === 1 ? '' : 's') + '. Edit any row — this is not an official OSUIT mapping.', { undo: !!model });
     };
     if ($('btnClearCohorts')) $('btnClearCohorts').onclick = function () {
-      if (model) mutate(function () { settings.cohortMap = {}; persistCohortSettings(); }, { editor: true });
-      else { settings.cohortMap = {}; persistCohortSettings(); }
+      if (model) mutate(function () { settings.cohortMap = {}; settings.cohortsCleared = true; persistCohortSettings(); }, { editor: true });
+      else { settings.cohortMap = {}; settings.cohortsCleared = true; persistCohortSettings(); }
       renderCohortSettings();
       if (model) refresh({ editor: true });
-      toast('Cleared all course-to-cohort mappings.', { undo: !!model });
+      toast('Cleared all course-to-cohort mappings. Click “Reset to OSUIT 2026–27 degree plan” to load them again.', { undo: !!model });
+    };
+    if ($('btnResetOsuitCohorts')) $('btnResetOsuitCohorts').onclick = function () {
+      if (model) mutate(function () { applyOfficialOsuitPlan(); }, { editor: true });
+      else applyOfficialOsuitPlan();
+      renderCohortSettings();
+      if (model) refresh({ editor: true });
+      toast('Loaded the official 2026–27 OSUIT Instrumentation degree-plan cohorts (AAS Semesters 1–5, BT Semesters 6–9). You can still edit any course.', { undo: !!model });
     };
     $('btnSeatReset').onclick = function () { settings.seat = Object.assign({}, C.SEAT_DEFAULTS); saveSettings(); openSettings(); refresh({ editor: true }); toast('Seat-time rules reset.'); };
     $('setDuration').onchange = function (e) { settings.defaultDuration = Math.max(10, +e.target.value || 90); saveSettings(); };

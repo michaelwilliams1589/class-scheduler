@@ -225,7 +225,23 @@
     return true;
   }
 
-  var DEFAULT_COHORTS = ['Semester 1', 'Semester 2', 'Semester 3', 'Semester 4', 'Semester 5', 'Semester 6'];
+  /** Official 2026–2027 OSUIT Instrumentation & Automation Plan of Study (revised 11/6/26). Semesters 1–5 = AAS; 6–9 = BT. */
+  var DEFAULT_COHORTS = [
+    'Semester 1 (AAS)', 'Semester 2 (AAS)', 'Semester 3 (AAS)', 'Semester 4 (AAS)', 'Semester 5 (AAS)',
+    'Semester 6 (BT)', 'Semester 7 (BT)', 'Semester 8 (BT)', 'Semester 9 (BT)'
+  ];
+  var DEFAULT_COHORT_MAP = {
+    'ETD 1012': 'Semester 1 (AAS)', 'ETDE 1003': 'Semester 1 (AAS)', 'ETDE 1283': 'Semester 1 (AAS)',
+    'ETDE 1293': 'Semester 2 (AAS)', 'ETDE 1343': 'Semester 2 (AAS)', 'ETDE 2253': 'Semester 2 (AAS)',
+    'ETDE 1363': 'Semester 3 (AAS)', 'ETDE 2223': 'Semester 3 (AAS)', 'ETDG 1143': 'Semester 3 (AAS)',
+    'ETDE 1373': 'Semester 4 (AAS)', 'ETDE 2113': 'Semester 4 (AAS)',
+    'ETDE 2133': 'Semester 5 (AAS)', 'ETDE 2273': 'Semester 5 (AAS)',
+    'ETDE 3143': 'Semester 6 (BT)', 'ETDE 3223': 'Semester 6 (BT)', 'ETDE 3313': 'Semester 6 (BT)',
+    'ETD 2411': 'Semester 7 (BT)', 'ETDE 3213': 'Semester 7 (BT)', 'ETDE 3233': 'Semester 7 (BT)', 'ETDE 3513': 'Semester 7 (BT)',
+    'ETDE 4133': 'Semester 8 (BT)', 'ETDE 4313': 'Semester 8 (BT)', 'ETDE 4813': 'Semester 8 (BT)',
+    'ETDE 4112': 'Semester 9 (BT)'
+  };
+
 
   function normalizeCohortName(name) { return String(name == null ? '' : name).trim(); }
 
@@ -245,9 +261,42 @@
 
   function shortCohort(name) {
     name = normalizeCohortName(name);
-    var m = /^semesters?\s*([1-6])$/i.exec(name);
+    var m = /^semesters?\s*([1-9])\b/i.exec(name);
     if (m) return 'Sem ' + m[1];
     return name;
+  }
+
+  function isEmptyCohortMap(map) {
+    if (!map || typeof map !== 'object') return true;
+    return !Object.keys(map).some(function (k) { return normalizeCohortName(map[k]); });
+  }
+
+  function isLegacyCohortList(list) {
+    if (!Array.isArray(list) || !list.length) return true;
+    if (list.some(function (n) { return /\((AAS|BT)\)/i.test(n); })) return false;
+    return list.every(function (n) { return /^Semester\s*[1-6]$/i.test(normalizeCohortName(n)); }) && list.length <= 6;
+  }
+
+  /** Official cohort name for a semester number, e.g. 2 → "Semester 2 (AAS)". */
+  function officialCohortName(n) {
+    n = String(n || '').trim();
+    var i, name;
+    for (i = 0; i < DEFAULT_COHORTS.length; i++) {
+      name = DEFAULT_COHORTS[i];
+      if (new RegExp('^Semester\\s*' + n + '\\b', 'i').test(name)) return name;
+    }
+    return n ? ('Semester ' + n) : '';
+  }
+
+  /** If the map is empty, fill in the official 2026–27 OSUIT degree-plan cohorts (custom names are kept). */
+  function seedCohortSettings(s) {
+    s = s || {};
+    var out = { cohorts: Array.isArray(s.cohorts) ? s.cohorts.slice() : [], cohortMap: Object.assign({}, s.cohortMap || {}) };
+    if (isLegacyCohortList(out.cohorts)) out.cohorts = DEFAULT_COHORTS.slice();
+    else DEFAULT_COHORTS.forEach(function (n) { if (out.cohorts.indexOf(n) < 0) out.cohorts.push(n); });
+    if (s.cohortsCleared !== true && isEmptyCohortMap(out.cohortMap)) out.cohortMap = Object.assign({}, DEFAULT_COHORT_MAP);
+    out.cohortsCleared = isEmptyCohortMap(out.cohortMap) ? !!s.cohortsCleared : false;
+    return out;
   }
 
   function resolveCohortSettings(model, settings) {
@@ -275,10 +324,10 @@
     var n = parseInt(String(num == null ? '' : num).replace(/\D/g, ''), 10);
     if (!isFinite(n) || n < 1000) return '';
     var thou = Math.floor(n / 1000), rem = n % 1000;
-    if (thou === 1) return rem < 500 ? 'Semester 1' : 'Semester 2';
-    if (thou === 2) return rem < 500 ? 'Semester 3' : 'Semester 4';
-    if (thou === 3) return 'Semester 5';
-    if (thou >= 4) return 'Semester 6';
+    if (thou === 1) return rem < 500 ? 'Semester 1 (AAS)' : 'Semester 2 (AAS)';
+    if (thou === 2) return rem < 500 ? 'Semester 3 (AAS)' : 'Semester 4 (AAS)';
+    if (thou === 3) return rem < 500 ? 'Semester 6 (BT)' : 'Semester 7 (BT)';
+    if (thou >= 4) return rem < 200 ? 'Semester 9 (BT)' : 'Semester 8 (BT)';
     return '';
   }
 
@@ -1335,15 +1384,19 @@
   }
   function extractCohortFromQuestion(q, settings, model) {
     q = askNorm(q);
-    var m = q.match(/\bsemesters?\s*([1-6])\b/);
-    if (m) return 'Semester ' + m[1];
     var best = '', i, name, nl, list = cohortNameList(settings, model);
     for (i = 0; i < list.length; i++) {
       name = list[i];
       nl = askNorm(name);
       if (nl && q.indexOf(nl) >= 0 && nl.length > best.length) best = name;
     }
-    return best;
+    if (best) return best;
+    var m = q.match(/\bsemesters?\s*([1-9])\b/);
+    if (!m) return '';
+    for (i = 0; i < list.length; i++) {
+      if (new RegExp('^semester\\s*' + m[1] + '\\b').test(askNorm(list[i]))) return list[i];
+    }
+    return officialCohortName(m[1]);
   }
   function parseAsk(question, settings, model) {
     var raw = String(question || ''), q = askNorm(raw);
@@ -1824,7 +1877,7 @@
     norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, clampMin: clampMin, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
     parseAnchorList: parseAnchorList, parseDate: parseDate, formatDateOut: formatDateOut, fmtDateShort: fmtDateShort,
     modelFromAOA: modelFromAOA, normalizeRow: normalizeRow, get: get, set: set, meetingOf: meetingOf, courseName: courseName,
-    DEFAULT_COHORTS: DEFAULT_COHORTS, cohortNameList: cohortNameList, shortCohort: shortCohort, cohortOf: cohortOf, autoCohortForNumber: autoCohortForNumber, autoGroupCohorts: autoGroupCohorts, extractCohortFromQuestion: extractCohortFromQuestion, resolveCohortSettings: resolveCohortSettings, canCohortTakeBoth: canCohortTakeBoth, findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,
+    DEFAULT_COHORTS: DEFAULT_COHORTS, DEFAULT_COHORT_MAP: DEFAULT_COHORT_MAP, officialCohortName: officialCohortName, isEmptyCohortMap: isEmptyCohortMap, seedCohortSettings: seedCohortSettings, cohortNameList: cohortNameList, shortCohort: shortCohort, cohortOf: cohortOf, autoCohortForNumber: autoCohortForNumber, autoGroupCohorts: autoGroupCohorts, extractCohortFromQuestion: extractCohortFromQuestion, resolveCohortSettings: resolveCohortSettings, canCohortTakeBoth: canCohortTakeBoth, findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,
     parseDelimited: parseDelimited, looksLikeHeader: looksLikeHeader, parsePaste: parsePaste, modelToTSV: modelToTSV,
     looksLikeBannerSearch: looksLikeBannerSearch, parseBannerSearch: parseBannerSearch, shortBuilding: shortBuilding, decodeHtml: decodeHtml,
     EVENING_START: EVENING_START, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,

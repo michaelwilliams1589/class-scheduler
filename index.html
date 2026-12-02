@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=15">
+  <link rel="stylesheet" href="css/styles.css?v=16">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -18,7 +18,7 @@
   <div class="brand">
     <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 15">v15</span></div><div class="term-label" id="termLabel">Banner template</div></div>
+    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 16">v16</span></div><div class="term-label" id="termLabel">Banner template</div></div>
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
@@ -162,7 +162,7 @@
 </div>
 
 <footer class="footer no-print">
-  <span class="ver-tag" title="Class Scheduler version 15">v15</span>
+  <span class="ver-tag" title="Class Scheduler version 16">v16</span>
   🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
@@ -216,14 +216,15 @@
     </section>
     <section>
       <h3>🎓 Student Cohorts</h3>
-      <p class="muted small">A cohort is one semester’s group of students — they usually take 3 or 4 classes together. Mapping those classes to a cohort lets the scheduler check the <b>student timetable</b> as well as instructors and rooms. Courses start <b>unassigned</b> (this is not an official OSUIT plan of study). Custom names like “Cohort A” or “Summer Cohort” are welcome. Cohort assignments stay in this browser and in JSON backups; they are <b>not</b> written into the Banner .xlsx columns.</p>
+      <p class="muted small">A cohort is one semester’s group of students — they usually take 3 or 4 classes together. The official <b>2026–27 OSUIT Instrumentation &amp; Automation</b> plan of study is pre-loaded: <b>Semesters 1–5 (AAS)</b> and <b>Semesters 6–9 (BT)</b> for every required <b>ETD</b> / <b>ETDE</b> / <b>ETDG</b> course. Technical electives such as <b>ETDE 2183 Fiber Optic Fundamentals</b> stay unassigned so you can place them where they belong. Custom names like “Cohort A” or “Summer Cohort” are welcome. Assignments stay in this browser and in JSON backups; they are <b>not</b> written into the Banner .xlsx columns.</p>
       <div class="row-gap">
         <label class="f" style="flex:1;min-width:140px"><span class="muted small">Add a cohort name</span>
           <span style="display:flex;gap:6px"><input type="text" id="newCohortName" placeholder="e.g. Summer Cohort" aria-label="New cohort name"><button type="button" class="btn small" id="btnAddCohort">Add</button></span>
         </label>
       </div>
       <div class="row-gap">
-        <button type="button" class="btn small" id="btnAutoCohort" title="A quick starter only — not official OSUIT mapping. Assigns unassigned 1xxx courses to Semester 1–2, 2xxx to Semester 3–4, and 3xxx–4xxx to Semester 5–6. You can edit every row after.">Auto-group by course level (starter — you can edit)</button>
+        <button type="button" class="btn small primary" id="btnResetOsuitCohorts" title="Replace the course-to-cohort map with the official 2026–27 OSUIT Instrumentation & Automation Plan of Study (revised 11/6/26). You can still edit any row after.">Reset to OSUIT 2026–27 degree plan</button>
+        <button type="button" class="btn small" id="btnAutoCohort" title="A rough starter only — not the official OSUIT plan. Assigns leftover unassigned 1xxx–4xxx courses by course number. Prefer “Reset to OSUIT 2026–27 degree plan” for the real map.">Auto-group leftover courses by level (starter)</button>
         <button type="button" class="btn small" id="btnClearCohorts">Clear all course mappings</button>
       </div>
       <p class="muted small" id="cohortHint">Use the dropdown beside each course to assign your 3–4 classes per semester.</p>
@@ -407,7 +408,7 @@
       <ul>
         <li><b>Left trays.</b> <b>👤 Instructors</b> and <b>🏫 Rooms</b> are collapsible lists of name and room pills. Drag a pill onto a class to assign it. <b>📊 Course counts</b> is a compact, scrollable list of every course (for example <b>ETDE 1293 · AC/DC Circuits II [2]</b>) — click a row to filter the board to that course, or <b>Show all</b> to return. A second meeting with the same CRN is not counted twice. <b>📦 Course palette</b> holds reusable catalog blocks (ETDE number + name) — drag one onto a time slot to spawn a new section; the chip stays in the palette. <b>📚 Classes</b> is your list of sections already on the schedule.</li>
         <li><b>Instructor hours</b> (a compact strip above the board) shows each person’s teaching load against the target (default 15 hours). Hover a card to see which classes add up to the total. Internships do <i>not</i> count as 9 or 12 teaching hours unless you change that in Settings.</li>
-        <li><b>Student cohorts.</b> A cohort is one semester’s group of students (they often take 3 or 4 classes together). Assign courses to <b>Semester 1–6</b> (or a custom name) in <b>⚙ Settings → Student Cohorts</b>. The <b>Cohort</b> filter shows that group’s exact student timetable. The scheduler then also avoids student conflicts, not just instructor and room clashes.</li>
+        <li><b>Student cohorts.</b> A cohort is one semester’s group of students (they often take 3 or 4 classes together). The official 2026–27 OSUIT plan is already loaded: <b>Semesters 1–5 (AAS)</b> and <b>Semesters 6–9 (BT)</b>. Open <b>⚙ Settings → Student Cohorts</b> to review or edit, or click <b>Reset to OSUIT 2026–27 degree plan</b> if a saved empty map needs to be restored. Technical electives such as Fiber Optics stay unassigned until you place them. The <b>Cohort</b> filter shows that group’s exact student timetable. The scheduler also avoids student conflicts, not just instructor and room clashes.</li>
         <li><b>Anchor Slots</b> is the default calendar: one row per department start time (the 9/9/26 anchors) plus an <b>Evening / Custom</b> row, across Monday–Friday.</li>
         <li><b>⛶ Whole calendar</b> hides the left sidebar so the entire week fits on one screen. Press <kbd>Esc</kbd> or <b>✕ Exit whole calendar</b> to come back.</li>
       </ul>
@@ -555,8 +556,8 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=15"></script>
-<script src="js/demo.js?v=15"></script>
-<script src="js/app.js?v=15"></script>
+<script src="js/core.js?v=16"></script>
+<script src="js/demo.js?v=16"></script>
+<script src="js/app.js?v=16"></script>
 </body>
 </html>
