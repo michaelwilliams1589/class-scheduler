@@ -202,6 +202,12 @@ try {
     assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '2183').v.PRIMARY_INSTRUCTOR_FIRST_NAME"), 'Amanda');
     assert.equal(await evaluate("document.querySelector('#statusSeg .on').dataset.status"), 'all');
     assert.match(await evaluate("document.querySelector('#sectionList').textContent"), /ETDE 2183.*Fiber Optic Fundamentals/);
+    await evaluate("document.querySelector('#statusSeg [data-status=unscheduled]').click()");
+    await evaluate("const labelSearch = document.querySelector('#search'); labelSearch.value = 'ETDE 2183 — Fiber Optic Fundamentals'; labelSearch.dispatchEvent(new Event('input'))");
+    assert.equal(await evaluate("Boolean(document.querySelector('[data-show-matching-classes]'))"), true);
+    await evaluate("document.querySelector('[data-show-matching-classes]').click()");
+    assert.match(await evaluate("document.querySelector('#sectionList').textContent"), /ETDE 2183.*Fiber Optic Fundamentals/);
+
     await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-next-assignment]').click()");
     assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '1363').v.PRIMARY_INSTRUCTOR_FIRST_NAME"), 'Amanda');
     await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-apply]').click()");

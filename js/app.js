@@ -523,15 +523,16 @@
   }
   function courseSearchText(value) {
     return String(value || '').trim().toLowerCase()
-      .replace(/\bfibre\b/g, 'fiber').replace(/\boptics\b/g, 'optic');
+      .replace(/\bfibre\b/g, 'fiber').replace(/\boptics\b/g, 'optic')
+      .replace(/[–—]|\s-\s/g, ' ').replace(/\s+/g, ' ').trim();
   }
-  function sidebarRows() {
+  function sidebarRows(status = ui.status) {
     var q = courseSearchText(ui.q);
     return rowsOf().filter(function (r) {
       var m = mt(r);
-      if (ui.status === 'unscheduled' && m.scheduled) return false;
-      if (ui.status === 'scheduled' && !m.scheduled) return false;
-      if (ui.status === 'problem' && !(conflictIdx[r.id] || (m.scheduled && isOffAnchor(m)) || (m.scheduled && seatProblem(r)))) return false;
+      if (status === 'unscheduled' && m.scheduled) return false;
+      if (status === 'scheduled' && !m.scheduled) return false;
+      if (status === 'problem' && !(conflictIdx[r.id] || (m.scheduled && isOffAnchor(m)) || (m.scheduled && seatProblem(r)))) return false;
       if (ui.campus && g(r, 'CAMPUS_DESC') !== ui.campus) return false;
       if (ui.subject && g(r, 'SUBJECT') !== ui.subject) return false;
       if (ui.gCourse && courseKeyOf(r) !== ui.gCourse) return false;
@@ -680,6 +681,11 @@
   // ---------- sidebar ----------
   function renderSidebar() {
     var rows = sidebarRows(), el = $('sectionList');
+    if (!rows.length && courseSearchText(ui.q) && ui.status !== 'all' && sidebarRows('all').length) {
+      el.innerHTML = '<div class="empty">Matching classes are on another tab. ' +
+        '<button class="btn small" type="button" data-show-matching-classes>Show matching classes in All</button></div>';
+      return;
+    }
     if (!rows.length) {
       el.innerHTML = '<div class="empty">' + (!rowsOf().length ? 'No classes yet. Type one above (like <b>ETDE 2113 Intro to PLCs</b>) or import your Banner file.' : ui.status === 'unscheduled' && !ui.q && !ui.campus && !ui.subject ? '🎉 Every class is placed.' : 'No classes match.') + '</div>';
       return;
@@ -2208,6 +2214,10 @@
     $('fSubject').onchange = function (e) { ui.subject = e.target.value; renderSidebar(); };
     $('statusSeg').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; ui.status = b.dataset.status; refresh(); };
     $('sectionList').onclick = function (e) {
+      if (e.target.closest('[data-show-matching-classes]')) {
+        $('statusSeg').querySelector('[data-status="all"]').click();
+        return;
+      }
       var del = e.target.closest('[data-del]');
       if (del) { e.preventDefault(); e.stopPropagation(); deleteClass(+del.dataset.del); return; }
       var snap = e.target.closest('[data-snap]');
