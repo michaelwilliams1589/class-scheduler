@@ -1050,8 +1050,8 @@
   }
   function refreshCalendar(opts) {
     opts = opts || {};
-    commitCohortStudentInputs();
     if (opts.sync && model) {
+      commitCohortStudentInputs();
       var plan = cohortSyncPlan();
       if ((plan.add && plan.add.length) || (plan.remove && plan.remove.length)) {
         applyCohortSyncPlan(plan, { flushed: true });
@@ -2198,8 +2198,8 @@
     $('btnSettings').onclick = function () { openSettings(); };
     if ($('btnCohortSizes')) $('btnCohortSizes').onclick = openSizeDrawer;
     if ($('btnCohortSizesBar')) $('btnCohortSizesBar').onclick = openSizeDrawer;
-    if ($('btnRefreshCal')) $('btnRefreshCal').onclick = function () { refreshCalendar({ sync: true }); };
-    if ($('btnRefreshCalBar')) $('btnRefreshCalBar').onclick = function () { refreshCalendar({ sync: true }); };
+    if ($('btnRefreshCal')) $('btnRefreshCal').onclick = function () { refreshCalendar(); };
+    if ($('btnRefreshCalBar')) $('btnRefreshCalBar').onclick = function () { refreshCalendar(); };
     $('btnTheme').onclick = function () {
       var dark = document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
       settings.theme = dark ? 'light' : 'dark'; saveSettings(); applyTheme();
@@ -3870,6 +3870,13 @@
     bind(); $('btnDegreePlan').onclick = openDegreePlan; if ($('btnPlanner')) $('btnPlanner').onclick = openPlanner; if ($('btnRebalance')) $('btnRebalance').onclick = openRebalance; refresh({ editor: true }); refreshAskBadge();
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   }
+  window.addEventListener('pageshow', function () {
+    var search = $('search');
+    if (search.value !== ui.q) {
+      ui.q = search.value;
+      renderSidebar();
+    }
+  });
   window.addEventListener('load', function () { if (typeof XLSX === 'undefined') $('libWarn').hidden = false; });
   init();
 })();
