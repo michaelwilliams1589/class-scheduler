@@ -228,7 +228,8 @@
   /** Official 2026–2027 OSUIT Instrumentation & Automation Plan of Study (revised 11/6/26). Semesters 1–5 = AAS; 6–9 = BT. */
   var DEFAULT_COHORTS = [
     'Semester 1 (AAS)', 'Semester 2 (AAS)', 'Semester 3 (AAS)', 'Semester 4 (AAS)', 'Semester 5 (AAS)',
-    'Semester 6 (BT)', 'Semester 7 (BT)', 'Semester 8 (BT)', 'Semester 9 (BT)'
+    'Semester 6 (BT)', 'Semester 7 (BT)', 'Semester 8 (BT)', 'Semester 9 (BT)',
+    'AAS Electrical/Electronics'
   ];
   var DEFAULT_COHORT_MAP = {
     'ETD 1012': 'Semester 1 (AAS)', 'ETDE 1003': 'Semester 1 (AAS)', 'ETDE 1283': 'Semester 1 (AAS)',
@@ -239,7 +240,8 @@
     'ETDE 3143': 'Semester 6 (BT)', 'ETDE 3223': 'Semester 6 (BT)', 'ETDE 3313': 'Semester 6 (BT)',
     'ETD 2411': 'Semester 7 (BT)', 'ETDE 3213': 'Semester 7 (BT)', 'ETDE 3233': 'Semester 7 (BT)', 'ETDE 3513': 'Semester 7 (BT)',
     'ETDE 4133': 'Semester 8 (BT)', 'ETDE 4313': 'Semester 8 (BT)', 'ETDE 4813': 'Semester 8 (BT)',
-    'ETDE 4112': 'Semester 9 (BT)'
+    'ETDE 4112': 'Semester 9 (BT)',
+    'ETDE 2809': 'AAS Electrical/Electronics'
   };
 
 
@@ -295,6 +297,9 @@
     if (isLegacyCohortList(out.cohorts)) out.cohorts = DEFAULT_COHORTS.slice();
     else DEFAULT_COHORTS.forEach(function (n) { if (out.cohorts.indexOf(n) < 0) out.cohorts.push(n); });
     if (s.cohortsCleared !== true && isEmptyCohortMap(out.cohortMap)) out.cohortMap = Object.assign({}, DEFAULT_COHORT_MAP);
+    else if (s.cohortsCleared !== true && !normalizeCohortName(out.cohortMap['ETDE 2809']) && normalizeCohortName(out.cohortMap['ETDE 4112']) === 'Semester 9 (BT)') {
+      out.cohortMap['ETDE 2809'] = DEFAULT_COHORT_MAP['ETDE 2809'];
+    }
     out.cohortsCleared = isEmptyCohortMap(out.cohortMap) ? !!s.cohortsCleared : false;
     return out;
   }
@@ -826,7 +831,7 @@
     'ETDE 2113': { t: 'Introduction to PLCs', tl: 1 }, 'ETDE 2133': { t: 'Instrumentation' },
     'ETDE 2183': { t: 'Fiber Optic Fundamentals', tl: 1 },
     'ETDE 2223': { t: 'Electrical Power Distribution' }, 'ETDE 2253': { t: 'Hydraulics & Pneumatics' },
-    'ETDE 2273': { t: 'Electronic Control Devices' }, 'ETDE 2809': { t: 'Electrical/Electronic Internship', intern: 1 },
+    'ETDE 2273': { t: 'Electronic Control Devices' }, 'ETDE 2809': { t: 'Electrical/Electronics Internship', intern: 1, cr: 9 },
     'ETDE 3143': { t: 'PLC Applications' }, 'ETDE 3213': { t: 'Project Management & Engineering Economics' },
     'ETDE 3223': { t: 'Industrial Networks' }, 'ETDE 3233': { t: 'Liquid & Gas Flow Measurement' },
     'ETDE 3313': { t: 'Heat Transfer & Fluid Mechanics' }, 'ETDE 3513': { t: 'Programming for Instrumentation' },
@@ -1775,14 +1780,14 @@
         if (internNames.indexOf(label) < 0) internNames.push(label);
       });
       var n = internRows.length;
-      var list = internNames.length ? internNames.join(', ') : 'ETDE 2809 or ETDE 4112';
+      var catalogBit = 'In the official OSUIT catalog, ETDE 2809 Electrical/Electronics Internship is 9 credit hours for the AAS Electrical/Electronics Option, and ETDE 4112 Electrical/Electronics Instrumentation Internship is 12 credit hours for BT Semester 9. The AAS Instrumentation & Automation Option has no required internship.';
       var countBit = n ? ('This schedule has ' + n + ' internship section' + (n === 1 ? '' : 's') + ' (' + internNames.join(', ') + ').') : 'There are no internship sections on this schedule right now.';
       var hoursBit = ih === 0
-        ? ('Yes — intern classes are not counted in teaching-load hours right now. Internship load hours is set to 0 per section (the default), so ' + list + ' do not inflate an instructor’s total.')
-        : ('Internships currently count as ' + ih + ' teaching-load hour' + (ih === 1 ? '' : 's') + ' per section — not the 9 or 12 student credit hours.');
+        ? 'Those are student credit hours, not teaching-load hours. Internship load hours is set to 0 per section (the default), so internships do not inflate an instructor’s total.'
+        : ('Those are student credit hours, not teaching-load hours. Internships currently count as ' + ih + ' teaching-load hour' + (ih === 1 ? '' : 's') + ' per section — not the 9 or 12 student credit hours.');
       result.intent = 'intern_load';
-      result.facts = { internshipLoadHours: ih, internLoadHours: ih, count: n, courses: internNames };
-      result.answer = hoursBit + ' ' + countBit + ' You can change this under ⚙ Settings → Seat time & teaching load → Internship load hours.';
+      result.facts = { internshipLoadHours: ih, internLoadHours: ih, count: n, courses: internNames, etde2809Credits: 9, etde4112Credits: 12, instrumentationAasHasInternship: false };
+      result.answer = catalogBit + ' ' + hoursBit + ' ' + countBit + ' You can change the teaching-load value under ⚙ Settings → Seat time & teaching load → Internship load hours.';
       return result;
     }
     if (parsed.intent === 'load') {

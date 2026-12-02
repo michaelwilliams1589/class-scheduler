@@ -274,12 +274,24 @@ t('internship teaching load is 0 by default and breakdown lists each class', () 
   assert.strictEqual(tot1['cunningham|darrel'].hours, 13);
 });
 
-t('ETDE 4112 is 12 credit hours (internship, confirmed in Banner)', () => {
-  const i = C.catalogInfo('ETDE', '4112', 'Internship');
-  assert.strictEqual(i.cr, 12); assert.strictEqual(i.kind, 'internship');
+t('official OSUIT internships: ETDE 2809 is 9 cr (AAS Electrical/Electronics) and ETDE 4112 is 12 cr (BT)', () => {
+  const i = C.catalogInfo('ETDE', '4112');
+  assert.strictEqual(i.cr, 12);
+  assert.strictEqual(i.kind, 'internship');
+  assert.strictEqual(i.isInternship, true);
+  assert.strictEqual(i.title, 'Electrical/Electronics Instrumentation Internship');
   assert.ok(C.seatTime(i, { weeks: 16 }).exempt);
-  const i9 = C.catalogInfo('ETDE', '2809', 'Internship');
+  const i9 = C.catalogInfo('ETDE', '2809');
   assert.strictEqual(i9.cr, 9);
+  assert.strictEqual(i9.kind, 'internship');
+  assert.strictEqual(i9.isInternship, true);
+  assert.strictEqual(i9.title, 'Electrical/Electronics Internship');
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 4112'], 'Semester 9 (BT)');
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 2809'], 'AAS Electrical/Electronics');
+  assert.ok(C.DEFAULT_COHORTS.indexOf('AAS Electrical/Electronics') >= 0);
+  const seeded = C.seedCohortSettings({ cohortMap: { 'ETDE 4112': 'Semester 9 (BT)' }, cohorts: C.DEFAULT_COHORTS.slice(0, 9) });
+  assert.strictEqual(seeded.cohortMap['ETDE 2809'], 'AAS Electrical/Electronics');
+  assert.ok(seeded.cohorts.indexOf('AAS Electrical/Electronics') >= 0);
 });
 t('Banner Class Search parser (synthetic DEMO data)', () => {
   const text = [
@@ -877,15 +889,17 @@ t('Banner export still has exactly 34 columns when rows carry a cohort override'
 
 
 t('official 2026–27 OSUIT cohort defaults: ETDE 1293 + ETDE 1343 share Semester 2 (AAS) and conflict when overlapping', () => {
-  assert.strictEqual(C.DEFAULT_COHORTS.length, 9);
+  assert.strictEqual(C.DEFAULT_COHORTS.length, 10);
   assert.strictEqual(C.DEFAULT_COHORTS[0], 'Semester 1 (AAS)');
   assert.strictEqual(C.DEFAULT_COHORTS[8], 'Semester 9 (BT)');
+  assert.strictEqual(C.DEFAULT_COHORTS[9], 'AAS Electrical/Electronics');
   assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 1293'], 'Semester 2 (AAS)');
   assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 1343'], 'Semester 2 (AAS)');
   assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 2253'], 'Semester 2 (AAS)');
   assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDG 1143'], 'Semester 3 (AAS)');
   assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 2113'], 'Semester 4 (AAS)');
   assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 4112'], 'Semester 9 (BT)');
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 2809'], 'AAS Electrical/Electronics');
   assert.ok(!C.DEFAULT_COHORT_MAP['ETDE 2183'], 'Fiber Optic Fundamentals stays unassigned by default');
   assert.ok(C.CATALOG['ETDG 1143'], 'ETDG 1143 is in the catalog');
   assert.strictEqual(C.CATALOG['ETDG 1143'].t, 'Introduction to Design/Drafting');
@@ -1004,10 +1018,15 @@ t('askSchedule: intern classes are not counted in instructor hours by default', 
   assert.strictEqual(res.facts.internshipLoadHours, 0);
   assert.strictEqual(res.facts.internLoadHours, 0);
   assert.strictEqual(res.facts.count, 2);
-  assert.ok(/not counted/i.test(res.answer));
-  assert.ok(/0/.test(res.answer));
+  assert.ok(/0/.test(res.answer) && /teaching-load/.test(res.answer));
+  assert.ok(/9 credit hours/.test(res.answer) && /12 credit hours/.test(res.answer));
+  assert.ok(/AAS Electrical\/Electronics/.test(res.answer));
+  assert.ok(/Instrumentation & Automation Option has no required internship/.test(res.answer));
   assert.ok(/ETDE 4112/.test(res.answer) && /ETDE 2809/.test(res.answer));
   assert.ok(/Settings/.test(res.answer) && /Internship load hours/.test(res.answer));
+  assert.strictEqual(res.facts.etde2809Credits, 9);
+  assert.strictEqual(res.facts.etde4112Credits, 12);
+  assert.strictEqual(res.facts.instrumentationAasHasInternship, false);
   assert.ok(!/ETDE 2183/.test(res.answer));
   const res2 = C.askSchedule(m, 'do internships count toward teaching load hours?', { rules: { internshipLoadHours: 3 } });
   assert.strictEqual(res2.facts.internshipLoadHours, 3);

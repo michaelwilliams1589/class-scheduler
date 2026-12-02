@@ -62,16 +62,18 @@
     out.cohortMap = (out.cohortMap && typeof out.cohortMap === 'object') ? out.cohortMap : {};
     out.cohorts = Array.isArray(out.cohorts) ? out.cohorts : [];
     var wasEmpty = C.isEmptyCohortMap(out.cohortMap) && out.cohortsCleared !== true;
+    var seedBefore = JSON.stringify({ c: out.cohorts, m: out.cohortMap });
     var seeded = C.seedCohortSettings(out);
     out.cohorts = seeded.cohorts;
     out.cohortMap = seeded.cohortMap;
     out.cohortsCleared = seeded.cohortsCleared;
+    var seedChanged = JSON.stringify({ c: out.cohorts, m: out.cohortMap }) !== seedBefore;
     var geminiMig = C.migrateGeminiModel(out);
     if (geminiMig.changed) {
       out.aiModel = geminiMig.aiModel;
       try { localStorage.removeItem('class_scheduler_ai_meta'); } catch (e) {}
     }
-    if (wasEmpty || geminiMig.changed) {
+    if (wasEmpty || geminiMig.changed || seedChanged) {
       try { localStorage.setItem(SET_KEY, JSON.stringify(out)); } catch (e) {}
     }
     return out;
