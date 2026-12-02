@@ -1872,6 +1872,93 @@
   }
 
 
+
+  // ---------- AI connection status (no secrets stored here) ----------
+  var AI_PROVIDER_LABELS = { gemini: 'Google Gemini', openai: 'OpenAI', claude: 'Anthropic Claude', grok: 'xAI Grok' };
+  var AI_KEY_PAGES = {
+    gemini: { id: 'gemini', name: 'Google Gemini', url: 'https://aistudio.google.com/apikey', button: 'Open Google Gemini API Keys ↗', note: 'free tier available' },
+    openai: { id: 'openai', name: 'OpenAI', url: 'https://platform.openai.com/api-keys', button: 'Open OpenAI API Keys ↗', note: '' },
+    claude: { id: 'claude', name: 'Anthropic Claude', url: 'https://console.anthropic.com/settings/keys', button: 'Open Anthropic Claude API Keys ↗', note: '' },
+    grok: { id: 'grok', name: 'xAI Grok', url: 'https://console.x.ai/', button: 'Open xAI Grok API Keys ↗', note: '' }
+  };
+  function aiProviderLabel(p) { return AI_PROVIDER_LABELS[p] || ''; }
+  function aiKeyPage(provider) { return AI_KEY_PAGES[provider] || null; }
+  function aiKeyFingerprint(k) {
+    var s = String(k || ''), h = 5381, i;
+    for (i = 0; i < s.length; i++) h = ((h << 5) + h) + s.charCodeAt(i);
+    return s ? (s.length + ':' + (h >>> 0).toString(16)) : '';
+  }
+  function aiMetaValid(meta, provider, model, key) {
+    if (!meta || !provider || provider === 'off' || !key) return false;
+    if (meta.provider !== provider) return false;
+    if (String(meta.model || '') !== String(model || '')) return false;
+    if (!meta.keyFp || meta.keyFp !== aiKeyFingerprint(key)) return false;
+    return !!meta.verifiedAt;
+  }
+  function aiConnectionState(opts) {
+    opts = opts || {};
+    var provider = opts.provider || 'off';
+    var key = String(opts.key || '');
+    var model = String(opts.model || '').trim();
+    var name = aiProviderLabel(provider) || 'the AI provider';
+    if (opts.testing && provider && provider !== 'off') {
+      var testing = 'Testing connection to ' + name + '…';
+      return { state: 'testing', cls: 'testing', label: testing, settingsLabel: testing, askLabel: 'Testing ' + name + '…', clickable: false };
+    }
+    if (opts.error) {
+      return { state: 'error', cls: 'err', label: String(opts.error), settingsLabel: String(opts.error), askLabel: 'Connection failed — click to fix', clickable: true };
+    }
+    if (!provider || provider === 'off' || !key) {
+      var offline = 'Offline Smart Engine active (no sign-in needed)';
+      return { state: 'offline', cls: 'offline', label: offline, settingsLabel: offline, askLabel: 'Offline Smart Engine', clickable: false };
+    }
+    if (aiMetaValid(opts.meta, provider, model, key)) {
+      var shown = model || (opts.meta && opts.meta.model) || '';
+      var connected = '✓ Connected to ' + name + (shown ? ' (' + shown + ')' : '');
+      return { state: 'connected', cls: 'ok', label: connected, settingsLabel: connected, askLabel: '✓ Connected: ' + name, clickable: false, verifiedAt: opts.meta.verifiedAt, provider: provider, model: shown };
+    }
+    var saved = 'Key saved — click Test & Connect to verify';
+    return { state: 'saved', cls: 'saved', label: saved, settingsLabel: saved, askLabel: 'Key saved: ' + name + ' (click to test)', clickable: true };
+  }
+  function explainAiError(err, provider) {
+    var raw = '', status = 0;
+    if (err && typeof err === 'object') {
+      raw = String(err.message || err.error || '');
+      status = +err.status || +err.statusCode || 0;
+    } else {
+      raw = String(err || '');
+    }
+    var low = raw.toLowerCase();
+    var name = aiProviderLabel(provider) || 'the AI provider';
+    if (/failed to fetch|networkerror|load failed|access-control-allow-origin|blocked by cors|\bcors\b/i.test(raw) || (err && err.name === 'TypeError' && /fetch/i.test(raw))) {
+      if (provider === 'claude') {
+        return 'Couldn’t reach Anthropic Claude from this browser (a CORS block is common). The app already sends the required browser-access header; if this keeps happening, try Google Gemini instead, or check your network.';
+      }
+      return 'Couldn’t reach ' + name + ' from this browser (network or CORS block). Check your connection, or try Google Gemini.';
+    }
+    if (status === 401 || status === 403 || /api[_ ]?key|invalid.?key|incorrect api key|unauthorized|permission_denied|forbidden|invalid.?authentication|api_key_invalid/i.test(low)) {
+      return 'That API key was rejected by ' + name + '. Double-check you copied the whole key, and that it belongs to this provider.';
+    }
+    if (status === 404 || /not found|model_not_found|is not found|does not exist|unknown model/i.test(low)) {
+      return 'The model name was not found at ' + name + '. Check the Model field (or leave it blank to use the default).';
+    }
+    if (status === 429 || /quota|rate limit|resource.?exhausted|billing|insufficient_quota|exceeded your current quota/i.test(low)) {
+      return name + ' says this key is out of quota or needs billing enabled. Check the provider’s account page, or try again later.';
+    }
+    if (status >= 500) {
+      return name + ' had a temporary server problem. Try Test & Connect again in a moment.';
+    }
+    var clean = raw.replace(/^Error:\s*/i, '').trim();
+    if (clean.length > 180) clean = clean.slice(0, 177) + '…';
+    return clean ? ('Couldn’t connect to ' + name + ': ' + clean) : ('Couldn’t connect to ' + name + '.');
+  }
+  var DEFAULT_EXTERNAL_AI_QUESTION = 'Please review this class schedule and suggest conflict-free placements. Prefer MWF or TR daytime times, and avoid instructor, room, and student-cohort conflicts.';
+  function formatAskPromptForExternalAI(question, summary) {
+    var q = String(question || '').trim() || DEFAULT_EXTERNAL_AI_QUESTION;
+    var body = (summary && typeof summary === 'string') ? summary : JSON.stringify(summary || {}, null, 2);
+    return 'You are helping schedule college classes for an OSUIT Instrumentation & Automation department.\n\nQuestion:\n' + q + '\n\nSchedule summary (no CRNs or employee IDs):\n' + body;
+  }
+
   var Core = {
     HEADERS: HEADERS, DAYS: DAYS, DAY_NAMES: DAY_NAMES, DEFAULT_ANCHORS_TEXT: DEFAULT_ANCHORS_TEXT, DURATION_PRESETS: DURATION_PRESETS,
     norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, clampMin: clampMin, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
@@ -1887,7 +1974,7 @@
     daysOf: daysOf, applyDays: applyDays, isInternshipRow: isInternshipRow, placementConflicts: placementConflicts,
     slotOccupancy: slotOccupancy, pickPattern: pickPattern, placeableBlank: placeableBlank, placeableTimed: placeableTimed,
     durationFor: durationFor, autoPlace: autoPlace,
-    DEFAULT_DEPT_INSTRUCTORS: DEFAULT_DEPT_INSTRUCTORS, parseAsk: parseAsk, matchInstructors: matchInstructors, matchCourses: matchCourses, findPlacements: findPlacements, askSchedule: askSchedule, scheduleSummaryForAI: scheduleSummaryForAI, formatSlot: formatSlot
+    DEFAULT_DEPT_INSTRUCTORS: DEFAULT_DEPT_INSTRUCTORS, parseAsk: parseAsk, matchInstructors: matchInstructors, matchCourses: matchCourses, findPlacements: findPlacements, askSchedule: askSchedule, scheduleSummaryForAI: scheduleSummaryForAI, formatSlot: formatSlot, AI_PROVIDER_LABELS: AI_PROVIDER_LABELS, AI_KEY_PAGES: AI_KEY_PAGES, aiProviderLabel: aiProviderLabel, aiKeyPage: aiKeyPage, aiKeyFingerprint: aiKeyFingerprint, aiMetaValid: aiMetaValid, aiConnectionState: aiConnectionState, explainAiError: explainAiError, formatAskPromptForExternalAI: formatAskPromptForExternalAI, DEFAULT_EXTERNAL_AI_QUESTION: DEFAULT_EXTERNAL_AI_QUESTION
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -908,4 +908,66 @@ t('official 2026–27 OSUIT cohort defaults: ETDE 1293 + ETDE 1343 share Semeste
   assert.strictEqual(C.officialCohortName(7), 'Semester 7 (BT)');
 });
 
+
+t('AI connection state, provider key pages, error messages, and Copy for any AI prompt', () => {
+  assert.strictEqual(C.aiProviderLabel('gemini'), 'Google Gemini');
+  assert.strictEqual(C.aiKeyPage('gemini').url, 'https://aistudio.google.com/apikey');
+  assert.strictEqual(C.aiKeyPage('openai').url, 'https://platform.openai.com/api-keys');
+  assert.strictEqual(C.aiKeyPage('claude').url, 'https://console.anthropic.com/settings/keys');
+  assert.strictEqual(C.aiKeyPage('grok').url, 'https://console.x.ai/');
+  assert.ok(/Google Gemini/.test(C.aiKeyPage('gemini').button));
+  assert.ok(C.aiKeyPage('gemini').note);
+
+  const off = C.aiConnectionState({ provider: 'off', key: '' });
+  assert.strictEqual(off.state, 'offline');
+  assert.strictEqual(off.settingsLabel, 'Offline Smart Engine active (no sign-in needed)');
+  assert.strictEqual(off.askLabel, 'Offline Smart Engine');
+
+  const saved = C.aiConnectionState({ provider: 'gemini', key: 'sk-test-key', model: 'gemini-2.0-flash' });
+  assert.strictEqual(saved.state, 'saved');
+  assert.ok(/Test & Connect/.test(saved.settingsLabel));
+  assert.strictEqual(saved.askLabel, 'Key saved: Google Gemini (click to test)');
+  assert.strictEqual(saved.clickable, true);
+
+  const testing = C.aiConnectionState({ provider: 'openai', key: 'sk-test', model: 'gpt-4o-mini', testing: true });
+  assert.strictEqual(testing.state, 'testing');
+  assert.ok(/Testing connection to OpenAI/.test(testing.settingsLabel));
+
+  const key = 'sk-live-example';
+  const meta = { provider: 'gemini', model: 'gemini-2.0-flash', verifiedAt: 1700000000000, keyFp: C.aiKeyFingerprint(key) };
+  const ok = C.aiConnectionState({ provider: 'gemini', key, model: 'gemini-2.0-flash', meta });
+  assert.strictEqual(ok.state, 'connected');
+  assert.strictEqual(ok.settingsLabel, '✓ Connected to Google Gemini (gemini-2.0-flash)');
+  assert.strictEqual(ok.askLabel, '✓ Connected: Google Gemini');
+
+  const changedKey = C.aiConnectionState({ provider: 'gemini', key: 'sk-other', model: 'gemini-2.0-flash', meta });
+  assert.strictEqual(changedKey.state, 'saved');
+  const changedProv = C.aiConnectionState({ provider: 'openai', key, model: 'gpt-4o-mini', meta });
+  assert.strictEqual(changedProv.state, 'saved');
+  const changedModel = C.aiConnectionState({ provider: 'gemini', key, model: 'gemini-1.5-pro', meta });
+  assert.strictEqual(changedModel.state, 'saved');
+
+  assert.ok(/rejected/.test(C.explainAiError({ status: 401, message: 'API_KEY_INVALID' }, 'gemini')));
+  assert.ok(/model name was not found/.test(C.explainAiError({ status: 404, message: 'model_not_found' }, 'openai')));
+  assert.ok(/quota or needs billing/.test(C.explainAiError({ status: 429, message: 'insufficient_quota' }, 'openai')));
+  assert.ok(/CORS/.test(C.explainAiError({ name: 'TypeError', message: 'Failed to fetch' }, 'claude')));
+  assert.ok(/Anthropic Claude/.test(C.explainAiError({ name: 'TypeError', message: 'Failed to fetch' }, 'claude')));
+
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const row = C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '2183', TITLE_SHORT_DESC: 'Fiber Optic Fundamentals', COURSE_REFERENCE_NUMBER: 'SECRETCRN99', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum' }).row;
+  const summary = C.scheduleSummaryForAI(m, {});
+  const packed = JSON.stringify(summary);
+  assert.ok(!/SECRETCRN99/.test(packed), 'schedule summary must not include CRNs');
+  const prompt = C.formatAskPromptForExternalAI('Where can Fiber Optics fit for Amanda Cullum?', summary);
+  assert.ok(prompt.indexOf('Where can Fiber Optics fit for Amanda Cullum?') >= 0);
+  assert.ok(/no CRNs or employee IDs/.test(prompt));
+  assert.ok(!/SECRETCRN99/.test(prompt));
+  const ready = C.formatAskPromptForExternalAI('', summary);
+  assert.ok(ready.indexOf(C.DEFAULT_EXTERNAL_AI_QUESTION) >= 0);
+  const fp1 = C.aiKeyFingerprint('abc');
+  const fp2 = C.aiKeyFingerprint('abcd');
+  assert.ok(fp1 && fp1 !== fp2);
+  assert.strictEqual(C.aiKeyFingerprint('abc'), fp1);
+});
+
 console.log(n + ' tests passed');
