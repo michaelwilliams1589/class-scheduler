@@ -1882,10 +1882,14 @@
     var groups = new Map();
     var query = courseSearchText($('wbSearch').value);
     var semester = $('wbSemester').value;
+    fillSelect($('wbFilterInstructor'), paletteInstructors().map(function (person) {
+      return {v: person.key, l: instLabel(person)};
+    }), ui.hInst, 'All instructors');
     var semesters = new Set();
     rowsOf().forEach(function (row) {
       var cohort = cohortOf(row) || 'Other courses';
       semesters.add(cohort);
+      if (ui.hInst && nameKey(g(row, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), g(row, 'PRIMARY_INSTRUCTOR_LAST_NAME')) !== ui.hInst) return;
       if ((semester && cohort !== semester) || (query && !courseSearchText(rowText(row)).includes(query))) return;
       if (!groups.has(cohort)) groups.set(cohort, new Map());
       var courses = groups.get(cohort), key = courseKeyOf(row);
@@ -1898,7 +1902,7 @@
     fillSelect($('wbSemester'), sorted(semesters), semesters.has(semester) ? semester : '', 'All semesters');
     if (!groups.size) {
       $('wbSections').innerHTML = '<p class="empty">' + (rowsOf().length ?
-        'No classes match this search and semester.' : 'Add your first section or import an existing schedule.') + '</p>';
+        'No classes match these filters.' : 'Add your first section or import an existing schedule.') + '</p>';
       return;
     }
     $('wbSections').innerHTML = sorted(groups.keys()).map(function (name) {
@@ -1934,10 +1938,12 @@
     var meeting = row && mt(row);
     $('wbTitle').textContent = row ? 'Edit ' + cname(row) : 'Add section';
     $('wbCourseField').hidden = Boolean(row);
-    $('wbCourse').value = '';
-    $('wbCatalog').innerHTML = catalogEntries().map(function (entry) {
-      return '<option value="' + esc(courseText(entry)) + '"></option>';
-    }).join('');
+    fillSelect($('wbCourse'), catalogEntries().map(function (entry) {
+      var text = courseText(entry);
+      return {v: text, l: text};
+    }).concat([{v: 'custom', l: 'Enter a custom course…'}]), '', 'Choose a course');
+    $('wbCustomCourse').value = '';
+    $('wbCustomCourseField').hidden = true;
     var days = row ? (C.isOnlineRow(model, row) ? 'online' : dayStr(meeting)) : day || '';
     var patterns = Array.from(new Set(['', 'MWF', 'TR', 'MW'].concat(C.DAYS, ['online', days])));
     fillSelect($('wbDays'), patterns.filter(Boolean).map(function (pattern) {
@@ -1947,7 +1953,7 @@
     $('wbEnd').value = !meeting || meeting.e == null ? '' : C.toHHMM(meeting.e).replace(/^(..)/, '$1:');
     fillSelect($('wbInstructor'), paletteInstructors().map(function (person) {
       return {v: person.key, l: instLabel(person)};
-    }), row ? nameKey(g(row, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), g(row, 'PRIMARY_INSTRUCTOR_LAST_NAME')) : '', 'Unassigned');
+    }), row ? nameKey(g(row, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), g(row, 'PRIMARY_INSTRUCTOR_LAST_NAME')) : ui.hInst, 'Unassigned');
     fillSelect($('wbRoom'), paletteRooms().map(function (room) {
       return {v: room.key, l: roomLabel(room)};
     }), meeting ? roomKeyOf(meeting.bld, meeting.room) : '', 'Unassigned');
@@ -1981,7 +1987,8 @@
     var online = pattern === 'online' || share === 0;
     var start = online ? null : C.parseHM($('wbStart').value);
     var days = online ? 0 : pattern.length;
-    var course = row ? '' : resolveWhiteboardCourse($('wbCourse').value.trim());
+    var selectedCourse = $('wbCourse').value;
+    var course = row ? '' : resolveWhiteboardCourse(selectedCourse === 'custom' ? $('wbCustomCourse').value.trim() : selectedCourse);
     var parsed = parseClassText(course);
     var info = row ? infoOf(row) : courseScheduleInfo(parsed.subject, parsed.number, '');
     var dates = row ? {START_DATE: g(row, 'START_DATE'), END_DATE: g(row, 'END_DATE')} : C.termDefaults(model);
@@ -2366,7 +2373,7 @@
       var b = e.target.closest('[data-hinst]'); if (!b) return;
       var k = b.dataset.hinst; ui.hInst = (k && ui.hInst !== k) ? k : '';
       refresh();
-      if (ui.hInst) { var h = hoursList().find(function (x) { return x.key === k; }); toast('Showing ' + (h ? instLabel(h) : 'this instructor') + '’s classes — the list under Instructor hours includes internships, online, and To-place sections. Click the name again to show all.'); }
+      if (ui.hInst && ui.view !== 'whiteboard') { var h = hoursList().find(function (x) { return x.key === k; }); toast('Showing ' + (h ? instLabel(h) : 'this instructor') + '’s classes — the list under Instructor hours includes internships, online, and To-place sections. Click the name again to show all.'); }
     });
     if ($('instLoadPanel')) $('instLoadPanel').addEventListener('click', function (e) {
       var clear = e.target.closest('[data-il-clear]');
@@ -2491,6 +2498,7 @@
     };
     $('wbSearch').oninput = renderWhiteboard;
     $('wbSemester').onchange = renderWhiteboard;
+    $('wbFilterInstructor').onchange = function () { ui.hInst = this.value; refresh(); };
     $('wbAdd').onclick = function () { openWhiteboardEdit(); };
     $('wbCancel').onclick = function () { $('whiteboardEdit').close(); };
     $('wbDays').onchange = function () {
@@ -2510,7 +2518,12 @@
       $('wbAutoEnd').checked = true;
       updateWhiteboardTimeInputs();
     };
-    $('wbStart').oninput = $('wbCourse').oninput = updateWhiteboardTimeInputs;
+    $('wbStart').oninput = $('wbCustomCourse').oninput = updateWhiteboardTimeInputs;
+    $('wbCourse').onchange = function () {
+      $('wbCustomCourseField').hidden = this.value !== 'custom';
+      if (this.value === 'custom') $('wbCustomCourse').focus();
+      updateWhiteboardTimeInputs();
+    };
     $('wbAutoEnd').onchange = updateWhiteboardTimeInputs;
     $('wbEnd').oninput = function () {
       $('wbAutoEnd').checked = false;
@@ -2526,8 +2539,14 @@
         if (!example) return;
         openWhiteboardEdit();
         var code = C.courseKey(g(example, 'SUBJECT'), g(example, 'COURSE_NUMBER'));
-        $('wbCourse').value = [code, g(example, 'TITLE_SHORT_DESC')].filter(Boolean).join(' ');
-        updateWhiteboardTimeInputs();
+        var entry = catalogEntry(code);
+        var course = entry ? courseText(entry) : [code, g(example, 'TITLE_SHORT_DESC')].filter(Boolean).join(' ');
+        $('wbCourse').value = course;
+        if (!$('wbCourse').value) {
+          $('wbCourse').value = 'custom';
+          $('wbCustomCourse').value = course;
+        }
+        $('wbCourse').onchange();
       }
     };
 
