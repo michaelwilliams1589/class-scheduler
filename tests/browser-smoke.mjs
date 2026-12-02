@@ -54,6 +54,12 @@ try {
     await loaded('Page.navigate', {url});
     assert.match(await evaluate("document.querySelector('.ver-tag').textContent"), /v33/);
     assert.equal(await evaluate('XLSX.version'), '0.20.3');
+    assert.equal(await evaluate("document.querySelector('#viewWhiteboard').hidden"), false);
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('#btnAsk')).display"), 'none');
+    await click('wbMoreTools');
+    assert.notEqual(await evaluate("getComputedStyle(document.querySelector('#btnAsk')).display"), 'none');
+    await click('wbMoreTools');
+    await click('wbCalendar');
     const beforePaste = await evaluate(current + '?.fileName');
     await click('welcomePaste');
     await evaluate(`window.rows = [
@@ -167,6 +173,8 @@ try {
     assert.equal(await evaluate(current + '.rows.length'), beforeSwap + 1);
     assert.equal(await evaluate(current + '.rows.at(-1).v.BEGIN_TIME'), selected.beginHHMM);
     await loaded('Page.reload', {ignoreCache: true});
+    assert.equal(await evaluate("document.querySelector('#viewWhiteboard').hidden"), false);
+    await click('wbCalendar');
     assert.ok((await evaluate(courseNumbers)).includes('1004'));
     await click('btnRebalance');
     assert.equal(await evaluate("document.querySelector('#rbFrom').value"), '');
@@ -188,6 +196,8 @@ try {
       }, {capture: true, once: true});
     }`);
     await loaded('Page.reload', {ignoreCache: true});
+    assert.equal(await evaluate("document.querySelector('#viewWhiteboard').hidden"), false);
+    await click('wbCalendar');
     await click('btnAsk');
     await evaluate("document.querySelector('#statusSeg [data-status=unscheduled]').click()");
     await evaluate("const search = document.querySelector('#search'); search.value = 'Fiber Optics'; search.dispatchEvent(new Event('input'))");
@@ -256,6 +266,14 @@ try {
     await click('btnWhiteboard');
     assert.equal(await evaluate("document.querySelector('#viewWhiteboard').hidden"), false);
     assert.match(await evaluate("document.querySelector('#wbSections').textContent"), /Semester 5.*Fiber Optic/);
+    await evaluate("const wbSearch = document.querySelector('#wbSearch'); wbSearch.value = 'Fiber Optics'; wbSearch.dispatchEvent(new Event('input'))");
+    assert.match(await evaluate("document.querySelector('#wbSections').textContent"), /ETDE 2183.*1 section/);
+    assert.doesNotMatch(await evaluate("document.querySelector('#wbSections').textContent"), /ETDE 1363/);
+    await evaluate("document.querySelector('[data-whiteboard-add-course]').click()");
+    assert.match(await evaluate("document.querySelector('#wbCourse').value"), /^ETDE 2183/);
+    await click('wbCancel');
+    await evaluate("document.querySelector('#wbSearch').value = ''; document.querySelector('#wbSearch').dispatchEvent(new Event('input'))");
+
     await click('wbAdd');
     await evaluate(`{
       document.querySelector('#wbCourse').value = 'Fiber Optics';

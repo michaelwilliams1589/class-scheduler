@@ -6,7 +6,7 @@
   var DEFAULT_SETTINGS = {
     theme: 'auto', colorMode: 'course', showWeekend: false, anchors: C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT), anchorLabel: '9/9/26',
     timeFormat: 'HHMM', dateFormat: 'MM/DD/YYYY', defaultDuration: 90, defaultBuilding: '', zoom: 1.15, snap: 7,
-    view: 'board', dropMode: 'MWF', defaultCampus: 'OSUIT-Okmulgee',
+    view: 'whiteboard', dropMode: 'MWF', defaultCampus: 'OSUIT-Okmulgee',
     seat: Object.assign({}, C.SEAT_DEFAULTS), autoEnd: true, clearCrnsOnImport: true, catOverrides: {}, cohortMap: Object.assign({}, C.DEFAULT_COHORT_MAP), cohorts: C.DEFAULT_COHORTS.slice(), cohortsCleared: false, cohortStudents: {}, cohortCap: C.DEFAULT_COHORT_CAP, courseCaps: {}, autoTrimOnCount: true, aiProvider: 'off', aiModel: ''
   };
   var DEFAULT_INSTRUCTORS = ['Amanda Cullum', 'Carlos Ize', 'Matthew Williams', 'Michael Williams', 'Darrel Cunningham'];
@@ -1877,25 +1877,49 @@
 
   function renderWhiteboard() {
     var groups = new Map();
+    var query = courseSearchText($('wbSearch').value);
+    var semester = $('wbSemester').value;
+    var semesters = new Set();
     rowsOf().forEach(function (row) {
       var cohort = cohortOf(row) || 'Other courses';
-      if (!groups.has(cohort)) groups.set(cohort, []);
-      groups.get(cohort).push(row);
+      semesters.add(cohort);
+      if ((semester && cohort !== semester) || (query && !courseSearchText(rowText(row)).includes(query))) return;
+      if (!groups.has(cohort)) groups.set(cohort, new Map());
+      var courses = groups.get(cohort), key = courseKeyOf(row);
+      if (!courses.has(key)) courses.set(key, []);
+      courses.get(key).push(row);
     });
-    $('wbSections').innerHTML = Array.from(groups.keys()).sort(function (a, b) {
-      return a.localeCompare(b, undefined, {numeric: true});
-    }).map(function (name) {
-      var rows = groups.get(name);
+    var sorted = function (items) {
+      return Array.from(items).sort(function (a, b) { return a.localeCompare(b, undefined, {numeric: true}); });
+    };
+    fillSelect($('wbSemester'), sorted(semesters), semesters.has(semester) ? semester : '', 'All semesters');
+    if (!groups.size) {
+      $('wbSections').innerHTML = '<p class="empty">' + (rowsOf().length ?
+        'No classes match this search and semester.' : 'Add your first section or import an existing schedule.') + '</p>';
+      return;
+    }
+    $('wbSections').innerHTML = sorted(groups.keys()).map(function (name) {
+      var courses = groups.get(name);
       return '<section class="whiteboard-group"><h2>' + esc(name) + '</h2>' +
-        rows.slice().sort(function (a, b) { return cname(a).localeCompare(cname(b), undefined, {numeric: true}); }).map(function (row) {
-          var meeting = mt(row);
-          var time = C.isOnlineRow(model, row) ? 'Online' : meeting.scheduled ?
-            dayStr(meeting) + ' · ' + timeRange(meeting) : C.isInternshipRow(model, row) ? 'Internship' : 'Needs days or time';
-          var conflict = conflictIdx[row.id];
-          return '<button type="button" class="whiteboard-row' + (conflict ? ' conflict' : '') + '" data-whiteboard-row="' + row.id + '">' +
-            '<span><strong>' + esc(cname(row)) + '</strong><span class="muted">' + esc(g(row, 'TITLE_SHORT_DESC')) + '</span></span>' +
-            '<span>' + esc(time) + (conflict ? '<span class="muted">Schedule conflict</span>' : '') + '</span>' +
-            '<span>' + esc(meeting.instName || 'Unassigned') + '<span class="muted">' + esc((meeting.bld + ' ' + meeting.room).trim()) + '</span></span></button>';
+        sorted(courses.keys()).map(function (key) {
+          var rows = courses.get(key);
+          var count = new Set(rows.map(function (row) {
+            var crn = g(row, 'COURSE_REFERENCE_NUMBER') || row.sourceCrn;
+            return crn ? crn + '|' + g(row, 'ACADEMIC_PERIOD') : 'row|' + row.id;
+          })).size;
+          return '<div class="whiteboard-course"><div class="whiteboard-course-head"><h3>' + esc(key) +
+            ' <span class="muted">' + count + (count === 1 ? ' section' : ' sections') + '</span></h3>' +
+            '<button type="button" class="btn small" data-whiteboard-add-course="' + rows[0].id + '">+ Add section</button></div>' +
+            rows.map(function (row) {
+              var meeting = mt(row);
+              var time = C.isOnlineRow(model, row) ? 'Online' : meeting.scheduled ?
+                dayStr(meeting) + ' · ' + timeRange(meeting) : C.isInternshipRow(model, row) ? 'Internship' : 'Needs days or time';
+              var conflict = conflictIdx[row.id];
+              return '<button type="button" class="whiteboard-row' + (conflict ? ' conflict' : '') + '" data-whiteboard-row="' + row.id + '">' +
+                '<span>' + esc(g(row, 'TITLE_SHORT_DESC') || cname(row)) + '</span>' +
+                '<span>' + esc(time) + (conflict ? '<span class="muted">Schedule conflict</span>' : '') + '</span>' +
+                '<span>' + esc(meeting.instName || 'Unassigned') + '<span class="muted">' + esc((meeting.bld + ' ' + meeting.room).trim()) + '</span></span></button>';
+            }).join('') + '</div>';
         }).join('') + '</section>';
     }).join('');
   }
@@ -2405,6 +2429,11 @@
 
     $('btnWhiteboard').onclick = function () { switchScheduleView('whiteboard'); };
     $('wbCalendar').onclick = function () { switchScheduleView('board'); };
+    $('wbMoreTools').onclick = function () {
+      this.setAttribute('aria-expanded', String(document.body.classList.toggle('whiteboard-more')));
+    };
+    $('wbSearch').oninput = renderWhiteboard;
+    $('wbSemester').onchange = renderWhiteboard;
     $('wbAdd').onclick = function () { openWhiteboardEdit(); };
     $('wbCancel').onclick = function () { $('whiteboardEdit').close(); };
     $('wbDays').onchange = updateWhiteboardTimeInputs;
@@ -2412,6 +2441,14 @@
     $('wbSections').onclick = function (event) {
       var section = event.target.closest('[data-whiteboard-row]');
       if (section) openWhiteboardEdit(rowById(+section.dataset.whiteboardRow));
+      var add = event.target.closest('[data-whiteboard-add-course]');
+      if (add) {
+        var example = rowById(+add.dataset.whiteboardAddCourse);
+        if (!example) return;
+        openWhiteboardEdit();
+        var code = C.courseKey(g(example, 'SUBJECT'), g(example, 'COURSE_NUMBER'));
+        $('wbCourse').value = [code, g(example, 'TITLE_SHORT_DESC')].filter(Boolean).join(' ');
+      }
     };
 
     // anchor-slot board
@@ -4007,7 +4044,7 @@
 
   // ---------- init ----------
   function init() {
-    applyTheme(); ui.view = settings.view || 'board';
+    applyTheme(); ui.view = 'whiteboard';
     if (typeof XLSX === 'undefined') $('libWarn').hidden = false;
     model = loadModel();
     if (model) { var mx = 0; model.rows.forEach(function (r) { mx = Math.max(mx, r.id); }); model.nextId = Math.max(model.nextId || 0, mx + 1); }
