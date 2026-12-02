@@ -6,7 +6,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=12">
+  <link rel="stylesheet" href="css/styles.css?v=13">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -102,7 +102,7 @@
       <div class="only-drop mode-box" title="Where a dropped class lands">
         <span class="muted small">Drop mode</span>
         <div class="seg" id="modeSeg">
-          <button data-mode="single" class="on">Single day</button><button data-mode="MW">MW</button><button data-mode="TR">TR</button><button data-mode="MWF">MWF</button>
+          <button data-mode="MWF" class="on" title="Monday, Wednesday, and Friday">MWF</button><button data-mode="TR" title="Tuesday and Thursday">TR</button><button data-mode="MW" title="Monday and Wednesday only">MW</button><button data-mode="single">Single day</button>
         </div>
       </div>
       <label>Room <select id="gRoom"><option value="">All</option></select></label>
@@ -396,7 +396,7 @@
         <li>Click <b>⬆ Import</b> (or <b>Choose a file…</b> on the welcome screen), or drag the file onto the page.</li>
         <li>Pick your Banner <b>.xlsx</b>, <b>.xls</b>, or <b>.csv</b>. All 34 Banner columns are kept.</li>
         <li>If the sheet already has days and times, those classes appear on the calendar right away.</li>
-        <li>If the days and times are blank, the classes land in <b>To place</b> on the left. Click <b>✨ Auto-place classes</b> to spread them across open 9/9/26 anchor slots on MW / TR, avoiding room and instructor clashes. Then drag anything that isn’t quite right.</li>
+        <li>If the days and times are blank, the classes land in <b>To place</b> on the left. Click <b>✨ Auto-place classes</b> to spread them across open 9/9/26 anchor slots on MWF / TR, avoiding room and instructor clashes. Then drag anything that isn’t quite right.</li>
         <li>Because a <i>new</i> term does not have CRN numbers yet, <b>Clear CRNs when importing a past schedule</b> is on by default in Settings. After an import you’ll see a toast: use <b>Keep CRNs</b> if this is the same term and you still need those numbers, or <b>Undo</b> to go back. You can also click <b>Clear all CRNs</b> any time in <b>⚙ Settings → Backup &amp; data</b>.</li>
       </ol>
       <div class="help-tip"><b>Tip:</b> Import never leaves your computer. You can keep importing a new file; use <b>Undo</b> if you didn’t mean to replace the current schedule. Blank CRNs are fine — each section still has its own internal ID, so hours and course counts will not smash two blank-CRN classes together.</div>
@@ -409,19 +409,20 @@
         <li>In Class Scheduler, click <b>📋 Paste from Excel / Banner</b>.</li>
         <li>Click in the box and paste (<kbd>Ctrl</kbd>+<kbd>V</kbd>). A preview will say how many sections were found. If the text includes <b>Term: Spring 2027</b> (or another term), that name is saved on the schedule.</li>
         <li>Choose <b>Replace</b> the current schedule or <b>Append</b> to add these classes to what you already have.</li>
-        <li>Leave <b>Auto-place classes on the calendar</b> checked (recommended) so timed classes land on MW or TR without room or instructor clashes. Evening classes (5:00 PM or later) go on a single night.</li>
+        <li>Leave <b>Auto-place classes on the calendar</b> checked (recommended) so timed classes land on MWF or TR without room or instructor clashes. Evening classes (5:00 PM or later) go on a single night.</li>
         <li>For an older semester whose start times don’t match today’s anchors, also check <b>Snap daytime start times to nearest 9/9/26 anchor</b>. Classes at 5:00 PM or later are left alone.</li>
         <li>Leave <b>Clear CRN numbers (new schedule)</b> checked (it is on by default) so past CRNs are stripped. Uncheck it only if you are pasting the current term and still need those numbers.</li>
         <li>Click <b>Import</b>. Internships with no meeting time stay in <b>To place</b>.</li>
       </ol>
       <div class="help-tip"><b>About blended classes:</b> Banner often lists a classroom meeting and a second <b>Web/Online</b> line. The app keeps the classroom time, building, and room, and marks the section <b>Blended</b> — it does not overwrite the room with “Online.”</div>
-      <div class="help-warn"><b>Watch out:</b> Banner’s website highlights class days in color. When you copy as plain text, every row says <kbd>SMTWTFS</kbd>, so the app cannot see the original MW / TR. Auto-place picks conflict-free days for you; you can always drag or tap <b>MW</b> / <b>TR</b> to change them.</div>
+      <div class="help-warn"><b>Watch out:</b> Banner’s website highlights class days in color. When you copy as plain text, every row says <kbd>SMTWTFS</kbd>, so the app cannot see the original MWF / TR. Auto-place picks conflict-free days for you; you can always drag or tap <b>MWF</b> / <b>TR</b> to change them.</div>
     </section>
 
     <section id="help-drag">
       <h3>4. Drag-and-drop basics</h3>
       <ul>
-        <li><b>Drop mode</b> (above the board) controls what happens when you drop a class on one day: <b>Single day</b>, <b>MW</b> (Monday and Wednesday), <b>TR</b> (Tuesday and Thursday), or <b>MWF</b>. The end time is calculated automatically (MWF sessions are shorter than TR or a single-day block) from lecture/lab hours, term length, and whether the class is Full-Time or Hybrid.</li>
+        <li><b>Drop mode</b> (above the board) controls what happens when you drop a class on one day. The usual daytime patterns are <b>MWF</b> (Monday, Wednesday, and Friday) and <b>TR</b> (Tuesday and Thursday). <b>MW</b> (Monday and Wednesday only) and <b>Single day</b> are still there if you need them. The end time is calculated automatically (MWF sessions are shorter than TR or a single-day block) from lecture/lab hours, term length, and whether the class is Full-Time or Hybrid.</li>
+        <li>Each scheduled card has quick <b>MWF</b> / <b>TR</b> buttons. Tap one to flip the class between Monday/Wednesday/Friday and Tuesday/Thursday — when auto-calc is on, the end time updates for 3 days/wk vs. 2 days/wk.</li>
         <li>From the <b>📦 Course palette</b>, drag a catalog chip (for example <b>ETDE 2113 · Intro to PLCs</b>) onto an Anchor Slot. A brand-new section is created with a blank CRN and the current Drop Mode; the chip stays in the palette so you can drop a second or third section the same way. A toast shows the calculated start–end (rounded to 5 minutes).</li>
         <li>Drag a class from the left list onto a time slot. Hold <kbd>Shift</kbd> while dropping if you do <i>not</i> want it to snap to an anchor.</li>
         <li>Drag a card from one slot to another to move it. Drag it back to the <b>Classes</b> tray (or click <b>×</b> on the card) to clear its days and times — the class itself stays in the list.</li>
@@ -464,7 +465,7 @@
 
     <section id="help-ask">
       <h3>8. ✨ Ask Schedule</h3>
-      <p>Click <b>✨ Ask Schedule</b> (or press <kbd>Ctrl</kbd>+<kbd>/</kbd>) to open a chat drawer on the right. The calendar stays visible so you can watch a class land on the board.</p>
+      <p>Click <b>✨ Ask Schedule</b> (or press <kbd>Ctrl</kbd>+<kbd>/</kbd>) to open a chat drawer on the right. The calendar stays visible so you can watch a class land on the board. Daytime suggestions use <b>MWF</b> and <b>TR</b> first. If you type <b>MW</b> or “Monday Wednesday” without Friday, it will use Monday and Wednesday only.</p>
       <ul>
         <li><b>Offline Smart Engine</b> (green badge) works with no internet and no API key. It understands questions like “Where can Fiber Optics fit for Amanda Cullum?”, “Add a Fiber Optics class for Amanda”, “Who has room under 15 hours?”, “What rooms are open TR 9:15?”, and “Show conflicts.”</li>
         <li><b>Auto-place best match</b> is on by default. If you use an action verb (<b>add</b>, <b>put</b>, <b>place</b>, <b>schedule</b>) — or leave the toggle on — the best conflict-free slot is put on the calendar automatically, the new card flashes, and you get <b>Undo</b> plus 1-click <b>Swap</b> chips for the runner-up times.</li>
@@ -484,8 +485,9 @@
           <tr><td>See all classes on the calendar at once</td><td><b>✨ Auto-place classes</b> (or leave Auto-place checked when pasting)</td></tr>
           <tr><td>Fix old start times to today’s anchors</td><td><b>Snap daytime to anchors</b> (or the checkbox in Paste)</td></tr>
           <tr><td>Strip CRNs from a past schedule</td><td>Leave <b>Clear CRNs</b> on when importing / pasting, or <b>⚙ Settings → Clear all CRNs</b></td></tr>
-          <tr><td>Add a class from the catalog (like a PLC component)</td><td>Drag from the <b>📦 Course palette</b> onto a time slot (Drop Mode sets MW / TR / MWF)</td></tr>
+          <tr><td>Add a class from the catalog (like a PLC component)</td><td>Drag from the <b>📦 Course palette</b> onto a time slot (Drop Mode sets MWF / TR / MW)</td></tr>
           <tr><td>Add a class by typing (e.g. Fiber Optics)</td><td>Type in <b>+ Add class</b>, example <kbd>ETDE 2183 Fiber Optic Fundamentals</kbd></td></tr>
+          <tr><td>Switch a class to Mon/Wed/Fri or Tue/Thu</td><td><b>MWF</b> / <b>TR</b> on the card (end time recalculates automatically)</td></tr>
           <tr><td>Change Full-Time to Hybrid (or back)</td><td><b>Full-Time</b> / <b>Hybrid</b> on the card, or the Delivery box in the editor</td></tr>
           <tr><td>Remove a class completely</td><td><b>🗑 Delete class</b> — then <b>Undo</b> if you change your mind</td></tr>
           <tr><td>Clear a time but keep the class</td><td><b>×</b> on the calendar card, or drag it back to the tray</td></tr>
@@ -526,8 +528,8 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=12"></script>
-<script src="js/demo.js?v=12"></script>
-<script src="js/app.js?v=12"></script>
+<script src="js/core.js?v=13"></script>
+<script src="js/demo.js?v=13"></script>
+<script src="js/app.js?v=13"></script>
 </body>
 </html>

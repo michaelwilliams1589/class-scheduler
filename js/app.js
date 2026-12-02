@@ -6,7 +6,7 @@
   var DEFAULT_SETTINGS = {
     theme: 'auto', colorMode: 'course', showWeekend: false, anchors: C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT), anchorLabel: '9/9/26',
     timeFormat: 'HHMM', dateFormat: 'MM/DD/YYYY', defaultDuration: 90, defaultBuilding: '', zoom: 1.15, snap: 7,
-    view: 'board', dropMode: 'single', defaultCampus: 'OSUIT-Okmulgee',
+    view: 'board', dropMode: 'MWF', defaultCampus: 'OSUIT-Okmulgee',
     seat: Object.assign({}, C.SEAT_DEFAULTS), autoEnd: true, clearCrnsOnImport: true, catOverrides: {}, aiProvider: 'off', aiModel: ''
   };
   var DEFAULT_INSTRUCTORS = ['Amanda Cullum', 'Carlos Ize', 'Matthew Williams', 'Michael Williams', 'Darrel Cunningham'];
@@ -357,7 +357,7 @@
       if (m.scheduled) pills.push('<span class="pill ok">' + esc(dayStr(m)) + ' ' + esc(timeRange(m)) + '</span>');
       else if (m.b != null && m.e != null) {
         pills.push('<span class="pill ok" title="Times are loaded — pick days to place this on the board">' + esc(timeRange(m)) + '</span>');
-        pills.push('<span class="place-days">' + ['MW', 'TR', 'M', 'T', 'W', 'R', 'F'].map(function (pat) {
+        pills.push('<span class="place-days">' + ['MWF', 'TR', 'MW', 'M', 'T', 'W', 'R', 'F'].map(function (pat) {
           return '<button type="button" class="act" data-pat="' + pat + '" title="Place on ' + pat + ' at ' + esc(timeRange(m)) + '">' + pat + '</button>';
         }).join('') + '</span>');
       } else pills.push('<span class="pill warn">Not scheduled</span>');
@@ -368,7 +368,7 @@
       if (snapBtn) pills.push(snapBtn);
       if (m.scheduled && seatProblem(r)) pills.push('<span class="pill bad">⏱ short ' + seatOf(r).chk.short + ' min/wk</span>');
       pills.push('<span class="pill hrs" title="OSUIT catalog hours">' + esc(C.plainHours(infoOf(r))) + '</span>');
-      if (r.autoPlaced) pills.push('<span class="pill auto-dot" title="Auto-placed — click MW/TR or drag to confirm the days">auto</span>');
+      if (r.autoPlaced) pills.push('<span class="pill auto-dot" title="Auto-placed — click MWF/TR or drag to confirm the days">auto</span>');
       if (r.isNew) pills.push('<span class="pill">new</span>');
       var crn = g(r, 'COURSE_REFERENCE_NUMBER');
       return '<div class="' + cls + ' dz' + (ui.flashId === r.id ? ' flash' : '') + '" draggable="true" data-id="' + r.id + '"><div class="t1"><span><span class="grip" aria-hidden="true">⋮⋮</span>' + esc(cname(r)) + '</span><span class="muted small">' + (crn ? 'CRN ' + esc(crn) : '<span class="no-crn">No CRN</span>') + '</span><button type="button" class="icon-btn del" data-del="' + r.id + '" title="Delete this class (you can undo)" aria-label="Delete class">🗑</button></div>' +
@@ -576,7 +576,7 @@
   }
 
   // ---------- editor ----------
-  var PATTERNS = ['MW', 'TR', 'MWF', 'MTWR', 'M', 'T', 'W', 'R', 'F'];
+  var PATTERNS = ['MWF', 'TR', 'MW', 'MTWR', 'M', 'T', 'W', 'R', 'F'];
   function durationOf(m) { return m.b != null && m.e != null && m.e > m.b ? m.e - m.b : null; }
   function currentRow() { return ui.selected ? rowById(ui.selected) : null; }
 
@@ -912,7 +912,7 @@
     ui.status = 'all';
     var placed = res ? res.placed : 0;
     var left = intern ? ' (' + intern + ' internship' + (intern === 1 ? '' : 's') + ' left in To place)' : '';
-    toast(placed ? ('Placed ' + placed + ' class' + (placed === 1 ? '' : 'es') + ' on the calendar' + left + '. Drag any card or click MW / TR to adjust.') : 'Nothing new to place.', { undo: !!placed });
+    toast(placed ? ('Placed ' + placed + ' class' + (placed === 1 ? '' : 'es') + ' on the calendar' + left + '. Drag any card or click MWF / TR to adjust.') : 'Nothing new to place.', { undo: !!placed });
   }
   function unschedule(id) {
     var row = rowById(id); if (!row) return;
@@ -1248,7 +1248,7 @@
     if (!rows.length) {
       var nPlace = placeableCount();
       html += nPlace
-        ? '<div class="board-hint board-cta"><p><b>Nothing on the calendar yet.</b> ' + nPlace + ' class' + (nPlace === 1 ? ' is' : 'es are') + ' ready to lay out.</p><button type="button" class="btn primary" data-act="autoplace">✨ Auto-place classes</button><p class="muted small">They will land on MW / TR (or a single evening night) while avoiding room and instructor clashes. You can drag anything from there.</p></div>'
+        ? '<div class="board-hint board-cta"><p><b>Nothing on the calendar yet.</b> ' + nPlace + ' class' + (nPlace === 1 ? ' is' : 'es are') + ' ready to lay out.</p><button type="button" class="btn primary" data-act="autoplace">✨ Auto-place classes</button><p class="muted small">They will land on MWF / TR (or a single evening night) while avoiding room and instructor clashes. You can drag anything from there.</p></div>'
         : '<div class="board-hint">Nothing placed yet. Drag a class from the left tray into any slot.</div>';
     }
     if (hidden) html += '<div class="board-hint">' + hidden + ' class' + (hidden > 1 ? 'es are' : ' is') + ' only on Sat/Sun. Turn on Sat / Sun to see ' + (hidden > 1 ? 'them' : 'it') + '.</div>';
@@ -1260,12 +1260,12 @@
     var crn = g(r, 'COURSE_REFERENCE_NUMBER'), title = g(r, 'TITLE_SHORT_DESC');
     var dur = m.e - m.b, pat = dayStr(m);
     return '<div class="' + cls + '" draggable="true" data-id="' + r.id + '" data-day="' + day + '" style="--h:' + hueOf(r, m) + '">' +
-      '<div class="c1"><span class="grip" aria-hidden="true">⋮⋮</span><b>' + esc(cname(r)) + '</b>' + (crn ? '<span class="crn">' + esc(crn) + '</span>' : '') + (r.autoPlaced ? '<span class="auto-dot" title="Auto-placed — click MW/TR or drag to confirm the days">auto</span>' : '') + '<button class="x" data-bact="x" title="Unschedule (back to tray)" aria-label="Unschedule">×</button></div>' +
+      '<div class="c1"><span class="grip" aria-hidden="true">⋮⋮</span><b>' + esc(cname(r)) + '</b>' + (crn ? '<span class="crn">' + esc(crn) + '</span>' : '') + (r.autoPlaced ? '<span class="auto-dot" title="Auto-placed — click MWF/TR or drag to confirm the days">auto</span>' : '') + '<button class="x" data-bact="x" title="Unschedule (back to tray)" aria-label="Unschedule">×</button></div>' +
       (title && cname(r) !== title ? '<div class="c2">' + esc(title) + '</div>' : '') +
       '<div class="c3">' + (m.instName ? '<span class="tag' + (ci ? ' bad' : '') + '">👤 ' + esc(m.instName) + (ci ? ' ⚠' : '') + '</span>' : '<span class="tag empty">👤 drop name</span>') +
       ((m.bld || m.room) ? '<span class="tag' + (cr ? ' bad' : '') + '">🏫 ' + esc((m.bld + ' ' + m.room).trim()) + (cr ? ' ⚠' : '') + '</span>' : '<span class="tag empty">🏫 drop room</span>') + '</div>' +
       '<div class="c4"><span class="tm" title="Start – end">' + esc(C.fmt12(m.b)) + ' → ' + esc(C.fmt12(m.e)) + ' <span class="muted">(' + C.fmtDur(dur) + ')</span></span>' +
-      '<button class="act' + (pat === 'MW' ? ' on' : '') + '" data-bact="MW" title="Meet Mon + Wed">MW</button><button class="act' + (pat === 'TR' ? ' on' : '') + '" data-bact="TR" title="Meet Tue + Thu">TR</button>' +
+      '<button class="act' + (pat === 'MWF' ? ' on' : '') + '" data-bact="MWF" title="Meet Mon, Wed + Fri">MWF</button><button class="act' + (pat === 'TR' ? ' on' : '') + '" data-bact="TR" title="Meet Tue + Thu">TR</button>' +
       (infoOf(r).kind === 'internship' ? '' : '<button class="act deliv' + (deliveryPctOf(r) >= 100 ? ' on' : '') + '" data-bact="full" title="Full-Time in-person (100%). Click to set; the end time recalculates.">Full-Time</button><button class="act deliv' + (deliveryPctOf(r) > 0 && deliveryPctOf(r) < 100 ? ' on' : '') + '" data-bact="hybrid" title="Hybrid (' + settings.seat.blendedPct + '% in person by default). Click to set; the end time recalculates.">Hybrid</button>') +
       '<button class="act" data-bact="edit" title="Open the editor">✎</button></div>' +
       '<div class="c5">' + seatBadge(r, true) + (seatProblem(r) ? '<button class="act fix" data-bact="autoend" title="Set the end time so this class meets its required seat time">Auto-fill end</button>' : '') + (snapButtonHTML(r, m) || '') + '<span class="hrs" title="Catalog credit hours">' + esc(C.plainHours(infoOf(r))) + '</span></div></div>';
@@ -1925,7 +1925,7 @@
     p.model.sheetName = (model && model.sheetName) || 'Sheet1';
     var from = p.source === 'banner-search' ? 'Banner Class Search' : 'the paste';
     var snapNote = snapped ? ' · snapped ' + snapped + ' daytime start' + (snapped === 1 ? '' : 's') + ' to the nearest anchor' : '';
-    var placeNote = placed ? ('Placed ' + placed + ' class' + (placed === 1 ? '' : 'es') + ' on the calendar' + (intern ? ' (' + intern + ' internship' + (intern === 1 ? '' : 's') + ' left in To place)' : '') + '. Drag any card or click MW / TR to adjust.') : '';
+    var placeNote = placed ? ('Placed ' + placed + ' class' + (placed === 1 ? '' : 'es') + ' on the calendar' + (intern ? ' (' + intern + ' internship' + (intern === 1 ? '' : 's') + ' left in To place)' : '') + '. Drag any card or click MWF / TR to adjust.') : '';
     if (mode === 'append' && model && model.rows.length) {
       mutate(function () {
         C.appendModel(model, p.model);
@@ -1945,7 +1945,7 @@
       undoStack.push(prev);
       if (placed) ui.status = 'all';
       refresh();
-      toast((placeNote || ('Imported ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + '.' + (p.smtwtfs ? ' Pick MW/TR on each card to place it.' : ''))) + crnNote, { undo: true });
+      toast((placeNote || ('Imported ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + '.' + (p.smtwtfs ? ' Pick MWF/TR on each card to place it.' : ''))) + crnNote, { undo: true });
     }
   }
   function copyForExcel() {
@@ -2176,7 +2176,7 @@
     var provider = settings.aiProvider, key = loadAiKey(), modelName = (settings.aiModel || '').trim() || AI_MODELS[provider] || '';
     if (!provider || provider === 'off' || !key) return Promise.resolve(null);
     var summary = C.scheduleSummaryForAI(model, { anchors: settings.anchors, rules: settings.seat });
-    var system = 'You are a class scheduling assistant for an OSUIT Instrumentation & Automation department tool. Answer briefly in plain English. If you recommend placing or changing a class, also output one JSON object in a fenced json code block with type add_section, toggle_hybrid, or delete_section. For add_section include subject, number, title, first, last, days (MW, TR, MWF, or day letters), beginHHMM, endHHMM, building, room, and share (0 to 1). Never include CRNs or employee IDs. Prefer conflict-free 9/9/26 anchor times.';
+    var system = 'You are a class scheduling assistant for an OSUIT Instrumentation & Automation department tool. Answer briefly in plain English. If you recommend placing or changing a class, also output one JSON object in a fenced json code block with type add_section, toggle_hybrid, or delete_section. For add_section include subject, number, title, first, last, days (prefer MWF or TR; MW or day letters only if the user asked for them), beginHHMM, endHHMM, building, room, and share (0 to 1). Never include CRNs or employee IDs. Prefer conflict-free 9/9/26 anchor times on MWF or TR (Monday/Wednesday/Friday or Tuesday/Thursday) unless the user explicitly asks for MW only.';
     var user = 'Question: ' + question + '\n\nSchedule summary (no CRNs or IDs):\n' + JSON.stringify(summary) + (offline && offline.answer ? '\n\nOffline engine suggestion: ' + offline.answer : '');
     var req;
     if (provider === 'gemini') {

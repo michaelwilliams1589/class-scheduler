@@ -309,7 +309,7 @@ t('Banner Class Search parser (synthetic DEMO data)', () => {
   assert.strictEqual(p.source, 'banner-search');
   assert.strictEqual(p.rows, 3);
   assert.ok(p.smtwtfs);
-  assert.ok(/pick MW\/TR days/.test(p.message));
+  assert.ok(/pick MWF\/TR days/.test(p.message));
   const row = (crn) => p.model.rows.find(r => String(C.get(p.model, r, 'COURSE_REFERENCE_NUMBER')) === crn);
   const a = row('90001'), m = C.meetingOf(p.model, a);
   assert.strictEqual(C.courseName(p.model, a), 'DEMO 2113');
@@ -415,7 +415,7 @@ t('snap daytime starts to nearest anchor, leave evening classes alone', () => {
   assert.strictEqual(eve.b, 18 * 60); assert.strictEqual(eve.e, 21 * 60);
 });
 
-t('auto-place timed classes: MW then TR, evening single night, skip internships, snap', () => {
+t('auto-place timed classes: MWF then TR, evening single night, skip internships, snap', () => {
   const m = C.modelFromAOA([C.HEADERS.slice()]);
   const add = (f) => C.addRow(m, f).row;
   add({ SUBJECT: 'DEMO', COURSE_NUMBER: '2113', TITLE_SHORT_DESC: 'A', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Pat', PRIMARY_INSTRUCTOR_LAST_NAME: 'Example', BEGIN_TIME: '0800', END_TIME: '0930', BUILDING: 'SET', ROOM: '1' });
@@ -426,14 +426,17 @@ t('auto-place timed classes: MW then TR, evening single night, skip internships,
   const r = C.autoPlace(m, { anchors: anchors, snap: true });
   assert.strictEqual(r.placed, 3); assert.strictEqual(r.internships, 1);
   const days = m.rows.map(row => C.meetingOf(m, row).days.join(''));
-  assert.deepStrictEqual(days, ['MW', 'TR', 'M', '']);
+  assert.deepStrictEqual(days, ['MWF', 'TR', 'M', '']);
+  assert.deepStrictEqual(C.meetingOf(m, m.rows[0]).days, ['M', 'W', 'F']);
+  assert.strictEqual(C.get(m, m.rows[0], 'F'), 'F');
+
   const a = C.meetingOf(m, m.rows[0]);
   assert.strictEqual(a.b, 7 * 60 + 30); assert.strictEqual(a.e - a.b, 90); // 8:00-9:30 snapped, duration kept
   assert.strictEqual(C.meetingOf(m, m.rows[2]).b, 18 * 60); // 6:00 PM untouched
   assert.ok(m.rows[0].autoPlaced && m.rows[1].autoPlaced && m.rows[2].autoPlaced && !m.rows[3].autoPlaced);
   assert.strictEqual(C.findConflicts(m).length, 0);
 });
-t('auto-place blank classes across anchors (MW/TR, seat-time length)', () => {
+t('auto-place blank classes across anchors (MWF/TR, seat-time length)', () => {
   const m = C.modelFromAOA([C.HEADERS.slice()]);
   for (let i = 0; i < 4; i++) {
     C.addRow(m, { SUBJECT: 'DEMO', COURSE_NUMBER: '10' + i + '3', TITLE_SHORT_DESC: 'C' + i, PRIMARY_INSTRUCTOR_FIRST_NAME: 'P' + i, PRIMARY_INSTRUCTOR_LAST_NAME: 'Ex', SCHEDULE_DESC: 'Lecture' });
@@ -448,6 +451,15 @@ t('auto-place blank classes across anchors (MW/TR, seat-time length)', () => {
   assert.ok(placed.every(row => row.autoPlaced));
   assert.ok(!C.meetingOf(m, m.rows[4]).scheduled);
   assert.strictEqual(C.findConflicts(m).length, 0);
+  const pats = placed.map(row => C.meetingOf(m, row).days.join(''));
+  assert.ok(pats.every(p => p === 'MWF' || p === 'TR'), 'daytime auto-place should use MWF or TR, got ' + pats.join(','));
+  assert.ok(pats.includes('MWF') && pats.includes('TR'), 'should use both MWF and TR');
+  const mwfRow = placed.find(row => C.meetingOf(m, row).days.join('') === 'MWF');
+  const trRow = placed.find(row => C.meetingOf(m, row).days.join('') === 'TR');
+  const mwfM = C.meetingOf(m, mwfRow), trM = C.meetingOf(m, trRow);
+  assert.deepStrictEqual(mwfM.days, ['M', 'W', 'F']);
+  assert.strictEqual(C.get(m, mwfRow, 'F'), 'F');
+  assert.ok(mwfM.e - mwfM.b < trM.e - trM.b, 'MWF per-session time should be shorter than TR');
 });
 
 t('courseCounts groups unique sections, dedupes same-CRN meetings, and formats the tooltip', () => {
@@ -638,9 +650,12 @@ t('askSchedule: where Fiber Optics fits for Amanda Cullum finds conflict-free sl
   assert.strictEqual(tr.room, '210');
   assert.ok(/fiber|2183/i.test(res.answer));
   assert.ok(/Amanda/i.test(res.answer));
-  // MW 7:30 REYN 210 is taken by Amanda herself — must not be a zero-conflict pick
-  const clash = res.options.find(o => o.days === 'MW' && o.start === 7 * 60 + 30 && o.room === '210' && o.conflicts === 0);
-  assert.ok(!clash, 'must not offer Amanda a slot she is already teaching');
+  // Amanda already teaches MW 7:30 in REYN 210 — MWF (and MW) at that time overlap Mon/Wed
+  const clashMWF = res.options.find(o => o.days === 'MWF' && o.start === 7 * 60 + 30 && o.room === '210' && o.conflicts === 0);
+  assert.ok(!clashMWF, 'must not offer Amanda a MWF 7:30 slot that overlaps her existing MW class');
+  const clashMW = res.options.find(o => o.days === 'MW' && o.start === 7 * 60 + 30 && o.room === '210' && o.conflicts === 0);
+  assert.ok(!clashMW, 'must not offer Amanda a slot she is already teaching');
+  assert.ok(res.options.every(o => o.days === 'MWF' || o.days === 'TR'), 'default daytime options should be MWF or TR');
 });
 
 t('askSchedule: "Add a fiber optic class for amanda cullum" returns autoApply placement with zero conflicts', () => {
@@ -656,7 +671,7 @@ t('askSchedule: "Add a fiber optic class for amanda cullum" returns autoApply pl
   assert.strictEqual(res.action.last, 'Cullum');
   assert.strictEqual(res.action.conflicts, 0);
   assert.ok(res.action.end > res.action.begin);
-  assert.ok(['MW', 'TR', 'MWF'].includes(res.action.days));
+  assert.ok(['MWF', 'TR'].includes(res.action.days), 'preferred days should be MWF or TR, got ' + res.action.days);
 });
 
 t('askSchedule: hybrid Fiber Optics for Amanda has a shorter duration than full-time', () => {
@@ -692,5 +707,34 @@ t('askSchedule: instructor hours and room availability queries', () => {
   assert.strictEqual(cfs.facts.count, 0);
 });
 
+
+
+t('parseAsk and askSchedule prefer MWF/TR, honor explicit MW, and use shorter MWF sessions', () => {
+  const fri = C.parseAsk('Add a class Monday, Wednesday, and Friday');
+  assert.strictEqual(fri.pattern, 'MWF');
+  const mwfWord = C.parseAsk('Add a fiber optic class on MWF');
+  assert.strictEqual(mwfWord.pattern, 'MWF');
+  const mwOnly = C.parseAsk('Add a class Monday Wednesday');
+  assert.strictEqual(mwOnly.pattern, 'MW');
+  const mwCode = C.parseAsk('Add a fiber optic class for Amanda on MW');
+  assert.strictEqual(mwCode.pattern, 'MW');
+  const tr = C.parseAsk('Add a class Tuesday and Thursday');
+  assert.strictEqual(tr.pattern, 'TR');
+
+  const m = schedWithBusySlots();
+  const def = C.askSchedule(m, 'Add a fiber optic class for amanda cullum');
+  assert.ok(['MWF', 'TR'].includes(def.action.days));
+  const explicit = C.askSchedule(m, 'Add a fiber optic class for amanda cullum on MW');
+  assert.strictEqual(explicit.autoApply, true);
+  assert.strictEqual(explicit.action.days, 'MW');
+  assert.strictEqual(explicit.action.conflicts, 0);
+  const mwf = C.askSchedule(m, 'Add a fiber optic class for amanda cullum on MWF');
+  const trAsk = C.askSchedule(m, 'Add a fiber optic class for amanda cullum on TR');
+  assert.strictEqual(mwf.action.days, 'MWF');
+  assert.strictEqual(trAsk.action.days, 'TR');
+  assert.ok(mwf.action.end - mwf.action.begin < trAsk.action.end - trAsk.action.begin, 'MWF per-session time should be shorter than TR');
+  assert.strictEqual(mwf.action.conflicts, 0);
+  assert.strictEqual(trAsk.action.conflicts, 0);
+});
 
 console.log(n + ' tests passed');

@@ -4,10 +4,10 @@
   var H = root.Core.HEADERS;
   // [subject, number, title, crn, campus, scheduleDesc, method, enroll, pre-scheduled meeting or null]
   var COURSES = [
-    ['DEMO', '1013', 'Intro to Widgets', '90001', 'OSUIT-Okmulgee', 'Lecture', 'Traditional', 24, { d: 'MW', b: '0845', e: '0955', bld: 'DEMO', room: '101', i: 0 }],
+    ['DEMO', '1013', 'Intro to Widgets', '90001', 'OSUIT-Okmulgee', 'Lecture', 'Traditional', 24, { d: 'MWF', b: '0845', e: '0955', bld: 'DEMO', room: '101', i: 0 }],
     ['DEMO', '1023', 'Widget Lab', '90002', 'OSUIT-Okmulgee', 'Combined lecture and lab', 'Traditional', 12, { d: 'TR', b: '0925', e: '1135', bld: 'DEMO', room: 'LAB 2', i: 1 }],
     ['DEMO', '1113', 'Circuits for Beginners', '90003', 'OSUIT-Okmulgee', 'Combined lecture and lab', 'Traditional', 12, null],
-    ['DEMO', '1213', 'Applied Gizmos', '90004', 'OSUIT-Okmulgee', 'Lecture', 'Traditional', 20, { d: 'MW', b: '0845', e: '0955', bld: 'DEMO', room: '101', i: 1, title: 'conflict' }],
+    ['DEMO', '1213', 'Applied Gizmos', '90004', 'OSUIT-Okmulgee', 'Lecture', 'Traditional', 20, { d: 'MWF', b: '0845', e: '0955', bld: 'DEMO', room: '101', i: 1, title: 'conflict' }],
     ['DEMO', '1313', 'Control Systems Sampler', '90005', 'OSUIT-Okmulgee', 'Lecture', 'Traditional', 18, null],
     ['DEMO', '2013', 'Sample Programming', '90006', 'OSUIT-Okmulgee', 'Combined lecture and lab', 'Blended', 12, null],
     ['DEMO', '2113', 'Evening Fundamentals', '90007', 'OSUIT-Okmulgee', 'Combined lecture and lab', 'Traditional', 15, null],

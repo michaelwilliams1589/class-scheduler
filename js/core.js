@@ -517,7 +517,7 @@
     var n = recs.length;
     var msg = 'Detected ' + n + ' Banner Class Search section' + (n === 1 ? '' : 's') +
       (termName ? ' (' + termName + ')' : '') +
-      ' (times, rooms, instructors & dates loaded; pick MW/TR days on each card since Banner plain-text doesn\'t include highlighted days).';
+      ' (times, rooms, instructors & dates loaded; pick MWF/TR days on each card since Banner plain-text doesn\'t include highlighted days).';
     return {
       error: null, rows: n, cols: HEADERS.length, hasHeader: true, delim: '\t',
       warnings: warnings, aoa: modelToAOA(model, { timeFormat: 'HHMM', dateFormat: 'YYYY-MM-DD' }),
@@ -837,8 +837,8 @@
   /**
    * Conflict-aware auto-placement.
    * opts: { anchors, snap, blank, defaultDuration, rules }
-   *  - timed classes (have start/end, no days): daytime → MW then TR; evening → M,T,W,R.
-   *  - if opts.blank, also spread classes with no times across daytime anchors (MW/TR, seat-time length).
+   *  - timed classes (have start/end, no days): daytime → MWF then TR; evening → M,T,W,R.
+   *  - if opts.blank, also spread classes with no times across daytime anchors (MWF/TR, seat-time length).
    * Internships / no-time TBA rows are left in the tray. Mutates the model. Returns {placed, internships, blank, already}.
    */
   function autoPlace(model, opts) {
@@ -860,16 +860,16 @@
       if (isInternshipRow(model, row) && (m.b == null || m.e == null)) { internships++; return; }
       if (m.scheduled) { already++; return; }
       if (m.b == null || m.e == null) return;
-      var pat = (m.b >= EVENING_START) ? pickPattern(model, row, ['M', 'T', 'W', 'R']) : pickPattern(model, row, ['MW', 'TR']);
+      var pat = (m.b >= EVENING_START) ? pickPattern(model, row, ['M', 'T', 'W', 'R']) : pickPattern(model, row, ['MWF', 'TR']);
       applyDays(model, row, pat);
       row.autoPlaced = true;
       placed++;
     });
     if (opts.blank) {
       var todo = (model.rows || []).filter(function (row) { return placeableBlank(model, row); });
-      var patterns = ['MW', 'TR'];
+      var patterns = ['MWF', 'TR'];
       todo.forEach(function (row, ci) {
-        var dur = durationFor(model, row, 2, opts), i, k, a, pat, e, conf, occ, found = null, best = null, bestSc = 1e9, sc;
+        var i, k, a, pat, e, conf, occ, found = null, best = null, bestSc = 1e9, sc, dur;
         if (!dayAnchors.length) return;
         var list = [];
         for (k = 0; k < dayAnchors.length; k++) {
@@ -878,7 +878,9 @@
           list.push({ a: a, pat: patterns[(ci + 1) % 2] });
         }
         for (i = 0; i < list.length; i++) {
-          a = list[i].a; pat = list[i].pat; e = Math.min(a + dur, 24 * 60 - 1);
+          a = list[i].a; pat = list[i].pat;
+          dur = durationFor(model, row, daysOf(pat).length, opts);
+          e = Math.min(a + dur, 24 * 60 - 1);
           conf = placementConflicts(model, row, pat, a, e);
           occ = slotOccupancy(model, pat, a, e, row.id);
           sc = conf * 1000 + occ * 10 + i;
@@ -1156,9 +1158,9 @@
     else if (fullTime) share = 1;
     else if (pct != null && pct < 100) share = pct / 100;
     var pattern = null, timeOfDay = null, start = null;
-    if (/\bmwf\b/.test(q)) pattern = 'MWF';
+    if (/\bmwf\b/.test(q) || /mondays?\b[\s,and]*wednesdays?\b[\s,and]*fridays?\b/.test(q)) pattern = 'MWF';
     else if (/\btr\b/.test(q) || /tues?days?\s*(and)?\s*thurs?days?/.test(q)) pattern = 'TR';
-    else if (/\bmw\b/.test(q) || /mondays?\s*(and)?\s*wednesdays?/.test(q)) pattern = 'MW';
+    else if (/\bmw\b/.test(q) || (/mondays?\s*(and)?\s*wednesdays?/.test(q) && !/fridays?\b/.test(q))) pattern = 'MW';
     else if (/\bfridays?\b|\b\bfri\b/.test(q)) pattern = 'F';
     else if (/\bthurs?days?\b|\bthu\b|\bthur\b/.test(q)) pattern = 'R';
     else if (/\bwednesdays?\b|\bwed\b/.test(q)) pattern = 'W';
@@ -1249,7 +1251,7 @@
     var weeks = termWeeks(sd, ed, rules.weeks);
     var share = req.share != null ? req.share : 1;
     var instKey = instKeyOf(req.first, req.last);
-    var pats = req.pattern ? [req.pattern] : (req.timeOfDay === 'evening' ? ['M', 'T', 'W', 'R'] : ['MW', 'TR', 'MWF']);
+    var pats = req.pattern ? [req.pattern] : (req.timeOfDay === 'evening' ? ['M', 'T', 'W', 'R'] : ['MWF', 'TR']);
     var starts = anchors.slice();
     if (req.timeOfDay === 'evening') {
       [17 * 60, 18 * 60, 18 * 60 + 30, 19 * 60].forEach(function (t) { if (starts.indexOf(t) < 0) starts.push(t); });
@@ -1287,7 +1289,7 @@
           var score = 0;
           if (cf.n) score -= 1000 * cf.n;
           score += (pref[rm.key] || 0) * 12;
-          if (pat === 'MW' || pat === 'TR') score += 20; else if (pat === 'MWF') score += 10;
+          if (pat === 'MWF' || pat === 'TR') score += 20; else if (pat === 'MW') score += 8;
           if (st >= EVENING_START && req.timeOfDay !== 'evening') score -= 40;
           if (st === 9 * 60 + 15 || st === 9 * 60 + 25 || st === 10 * 60) score += 6;
           if (loadAfter > rules.overload) score -= 30; else if (loadAfter > rules.target) score -= 10; else score += 5;
