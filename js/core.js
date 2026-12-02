@@ -236,7 +236,7 @@
     'ETDE 1293': 'Semester 2 (AAS)', 'ETDE 1343': 'Semester 2 (AAS)', 'ETDE 2253': 'Semester 2 (AAS)',
     'ETDE 1363': 'Semester 3 (AAS)', 'ETDE 2223': 'Semester 3 (AAS)', 'ETDG 1143': 'Semester 3 (AAS)',
     'ETDE 1373': 'Semester 4 (AAS)', 'ETDE 2113': 'Semester 4 (AAS)',
-    'ETDE 2133': 'Semester 5 (AAS)', 'ETDE 2273': 'Semester 5 (AAS)',
+    'ETDE 2133': 'Semester 5 (AAS)', 'ETDE 2273': 'Semester 5 (AAS)', 'ETDE 2183': 'Semester 5 (AAS)',
     'ETDE 3143': 'Semester 6 (BT)', 'ETDE 3223': 'Semester 6 (BT)', 'ETDE 3313': 'Semester 6 (BT)',
     'ETD 2411': 'Semester 7 (BT)', 'ETDE 3213': 'Semester 7 (BT)', 'ETDE 3233': 'Semester 7 (BT)', 'ETDE 3513': 'Semester 7 (BT)',
     'ETDE 4133': 'Semester 8 (BT)', 'ETDE 4313': 'Semester 8 (BT)', 'ETDE 4813': 'Semester 8 (BT)',
@@ -246,6 +246,21 @@
 
 
   function normalizeCohortName(name) { return String(name == null ? '' : name).trim(); }
+  /** Map “Semester 2”, “Sem 2”, or “semester 2 (aas)” to the official “Semester 2 (AAS)” name. */
+  function canonicalCohortName(name) {
+    name = normalizeCohortName(name);
+    if (!name) return '';
+    var i, official, m;
+    for (i = 0; i < DEFAULT_COHORTS.length; i++) {
+      if (DEFAULT_COHORTS[i].toLowerCase() === name.toLowerCase()) return DEFAULT_COHORTS[i];
+    }
+    m = /^(?:sem(?:ester)?s?)\s*([1-9])(?:\s*\((AAS|BT)\))?$/i.exec(name);
+    if (m) {
+      official = officialCohortName(m[1]);
+      if (official) return official;
+    }
+    return name;
+  }
 
   var DEFAULT_COHORT_CAP = 12;
   var DEFAULT_INSTRUCTOR_RULES = [{ name: 'Carlos', earliestStart: '09:00', protectFromTrim: true }];
@@ -256,29 +271,28 @@
   }
   function cohortStudentsMap(settings) {
     var map = {}, s = settings || {};
+    function put(k, raw) {
+      var name = canonicalCohortName(k) || normalizeCohortName(k);
+      if (!name) return;
+      if (raw === '' || raw == null) return;
+      var n = +raw;
+      if (!isFinite(n) || n < 0) return;
+      if (map[name] == null) map[name] = Math.round(n);
+    }
     if (s.cohortStudents && typeof s.cohortStudents === 'object') {
-      Object.keys(s.cohortStudents).forEach(function (k) {
-        var n = s.cohortStudents[k];
-        if (n === '' || n == null) return;
-        n = +n;
-        if (n > 0) map[normalizeCohortName(k)] = n;
-      });
+      Object.keys(s.cohortStudents).forEach(function (k) { put(k, s.cohortStudents[k]); });
     }
     (s.cohorts || []).forEach(function (entry) {
       if (!(entry && typeof entry === 'object')) return;
-      var name = cohortNameOf(entry);
-      if (!name) return;
-      if (entry.students === '' || entry.students == null) return;
-      var n = +entry.students;
-      if (n > 0 && map[name] == null) map[name] = n;
+      put(cohortNameOf(entry), entry.students);
     });
     return map;
   }
   function studentsInCohort(settings, name) {
-    name = normalizeCohortName(name);
+    name = canonicalCohortName(name) || normalizeCohortName(name);
     if (!name) return null;
     var n = cohortStudentsMap(settings)[name];
-    return n > 0 ? n : null;
+    return n != null ? n : null;
   }
   function cohortCapOf(settings, courseKey) {
     var cap = settings && settings.cohortCap != null && settings.cohortCap !== '' ? +settings.cohortCap : DEFAULT_COHORT_CAP;
@@ -383,7 +397,7 @@
         intern: intern, online: online, evening: !!(m.b != null && isEveningStart(m.b)),
         scheduled: !!m.scheduled, first: nm.first, last: nm.last,
         instructor: (nm.first + ' ' + nm.last).trim(),
-        cohort: cohortOf(model, row, settings)
+        cohort: canonicalCohortName(cohortOf(model, row, settings)) || cohortOf(model, row, settings)
       };
       seen[dedupe] = e;
       list.push(e);
@@ -411,14 +425,14 @@
       }
       if (s.title && s.title.length > (g.title || '').length) g.title = s.title;
       g.sections.push(s);
-      if (s.cohort) g.cohorts[s.cohort] = true;
-      var mapped = (settings.cohortMap && settings.cohortMap[s.key]) || '';
-      if (mapped) g.cohorts[normalizeCohortName(mapped)] = true;
+      if (s.cohort) g.cohorts[canonicalCohortName(s.cohort) || s.cohort] = true;
+      var mapped = (settings.cohortMap && (settings.cohortMap[s.key] || settings.cohortMap[courseKey(s.key)])) || '';
+      if (mapped) g.cohorts[canonicalCohortName(mapped) || normalizeCohortName(mapped)] = true;
     });
     // Courses in the map but not yet on the schedule still get a need line
     Object.keys(settings.cohortMap || {}).forEach(function (k) {
-      var coh = normalizeCohortName(settings.cohortMap[k]);
-      if (!coh || !studentsMap[coh]) return;
+      var coh = canonicalCohortName(settings.cohortMap[k]) || normalizeCohortName(settings.cohortMap[k]);
+      if (!coh || studentsMap[coh] == null) return;
       if (!byCourse[k]) {
         var info0 = catalogInfo.apply(null, k.split(/\s+/).length > 1 ? [k.split(/\s+/)[0], k.split(/\s+/).slice(1).join(' ')] : ['', k]);
         byCourse[k] = { key: k, code: k, title: (info0 && info0.title) || '', sections: [], cohorts: {} };
@@ -434,9 +448,9 @@
       var cap = cohortCapOf(Object.assign({}, settings, opts.cap ? { cohortCap: opts.cap } : {}), k);
       if (opts.cap > 0 && !(settings.courseCaps && settings.courseCaps[k])) cap = +opts.cap;
       var uncapped = courseIsUncapped(g.sections, info);
-      var sized = Object.keys(g.cohorts).filter(function (c) { return studentsMap[c] > 0; });
+      var sized = Object.keys(g.cohorts).filter(function (c) { return studentsMap[c] != null; });
       var needed = 0;
-      if (uncapped) needed = (g.sections.length || sized.length) ? 1 : 0;
+      if (uncapped) needed = (g.sections.length || sized.some(function (c) { return studentsMap[c] > 0; })) ? 1 : 0;
       else {
         sized.forEach(function (c) { needed += sectionsNeeded(studentsMap[c], cap); });
       }
@@ -446,7 +460,7 @@
       var evening = inPerson.filter(function (s) { return s.evening; }).length;
       var online = g.sections.filter(function (s) { return s.online; }).length;
       var intern = g.sections.filter(function (s) { return s.intern; }).length;
-      var extra = (!uncapped && needed > 0 && current > needed) ? (current - needed) : 0;
+      var extra = (!uncapped && sized.length && current > needed) ? (current - needed) : 0;
       var short = (!uncapped && needed > 0 && current < needed) ? (needed - current) : 0;
       var status = !sized.length && !uncapped ? 'unsized' : uncapped ? 'uncapped' : (extra ? 'extra' : (short ? 'short' : 'ok'));
       courses.push({
@@ -694,6 +708,10 @@
     else if (s.cohortsCleared !== true && !normalizeCohortName(out.cohortMap['ETDE 2809']) && normalizeCohortName(out.cohortMap['ETDE 4112']) === 'Semester 9 (BT)') {
       out.cohortMap['ETDE 2809'] = DEFAULT_COHORT_MAP['ETDE 2809'];
     }
+    if (s.cohortsCleared !== true && s._migratedFiberOpticsElective !== true && !normalizeCohortName(out.cohortMap['ETDE 2183'])) {
+      out.cohortMap['ETDE 2183'] = DEFAULT_COHORT_MAP['ETDE 2183'];
+    }
+    out._migratedFiberOpticsElective = true;
     out.cohortsCleared = isEmptyCohortMap(out.cohortMap) ? !!s.cohortsCleared : false;
     return out;
   }
@@ -701,8 +719,13 @@
   function resolveCohortSettings(model, settings) {
     settings = settings || {};
     var map = {};
-    if (settings.cohortMap) Object.keys(settings.cohortMap).forEach(function (k) { map[k] = normalizeCohortName(settings.cohortMap[k]); });
-    if (model && model.ext && model.ext.cohortMap) Object.keys(model.ext.cohortMap).forEach(function (k) { map[k] = normalizeCohortName(model.ext.cohortMap[k]); });
+    function putCohort(k, v) {
+      var key = courseKey(k) || normalizeCohortName(k);
+      var coh = canonicalCohortName(v) || normalizeCohortName(v);
+      if (key && coh) map[key] = coh;
+    }
+    if (settings.cohortMap) Object.keys(settings.cohortMap).forEach(function (k) { putCohort(k, settings.cohortMap[k]); });
+    if (model && model.ext && model.ext.cohortMap) Object.keys(model.ext.cohortMap).forEach(function (k) { putCohort(k, model.ext.cohortMap[k]); });
     return { cohortMap: map, cohorts: cohortNameList(settings, model) };
   }
 
@@ -713,9 +736,13 @@
   /** Effective cohort for a section: per-section override, then course→cohort map. */
   function cohortOf(model, row, settings) {
     if (!row) return '';
-    if (Object.prototype.hasOwnProperty.call(row, 'cohort')) return normalizeCohortName(row.cohort);
-    var ctx = resolveCohortSettings(model, settings);
-    return normalizeCohortName(ctx.cohortMap[courseKeyOfRow(model, row)] || '');
+    var raw = '';
+    if (Object.prototype.hasOwnProperty.call(row, 'cohort')) raw = normalizeCohortName(row.cohort);
+    else {
+      var ctx = resolveCohortSettings(model, settings);
+      raw = normalizeCohortName(ctx.cohortMap[courseKeyOfRow(model, row)] || '');
+    }
+    return canonicalCohortName(raw) || raw;
   }
 
   /** 1xxx → Sem 1–2, 2xxx → Sem 3–4, 3xxx → Sem 5, 4xxx+ → Sem 6. Starter only — not official OSUIT mapping. */
@@ -1261,7 +1288,21 @@
   /** Seat-time and load rules. Defaults follow the OSU credit-hour rule (1 lecture credit = 50 min/wk for 16 weeks;
    *  1 lab credit = 3 contact hrs of 50 min). All values are editable in Settings. */
   var SEAT_DEFAULTS = { weeks: 16, lecMin: 50, labMin: 150, blendedPct: 50, labLoad: 1, internshipLoadHours: null, target: 15, overload: 18 };
-  function courseKey(subj, num) { return (String(subj || '').trim().toUpperCase() + ' ' + String(num || '').trim()).trim(); }
+  function normalizeCourseNumber(num) {
+    num = String(num == null ? '' : num).trim();
+    if (/^\d+\.0+$/.test(num)) num = String(parseInt(num, 10));
+    return num;
+  }
+  function courseKey(subj, num) {
+    subj = String(subj || '').trim().toUpperCase().replace(/\s+/g, ' ');
+    num = normalizeCourseNumber(num);
+    var glued;
+    if (subj && !num) {
+      glued = /^(.*?)\s*(\d{4})$/.exec(subj);
+      if (glued) { subj = glued[1].trim(); num = glued[2]; }
+    }
+    return (subj + (num ? ' ' + num : '')).replace(/\s+/g, ' ').trim();
+  }
   /** Catalog info for a course: {key,title,cr,lec,lab,kind,source}. `sched` = SCHEDULE_DESC text; `ov` = {cr,lec,lab} override. */
   function catalogInfo(subj, num, sched, ov) {
     var key = courseKey(subj, num), c = CATALOG[key] || null, n = String(num || '').trim();
@@ -2054,7 +2095,8 @@
       key: course.key || course.subj + ' ' + course.num, subj: course.subj, num: course.num, info: course.info,
       first: inst.first, last: inst.last, timeOfDay: opts.timeOfDay || '',
       anchors: opts.anchors, rules: opts.rules || (settings && settings.seat) || {},
-      settings: settings, cohort: course.cohort || opts.cohort || '', share: 1
+      settings: settings, cohort: course.cohort || opts.cohort || '', share: 1,
+      strictCohort: opts.strictCohort !== false
     });
     var open = placements.filter(function (p) { return p.conflicts === 0; });
     return (open.length ? open : [])[0] || null;
@@ -2305,6 +2347,20 @@
       pattern: pattern, timeOfDay: timeOfDay, start: start, building: bld, room: room, cohort: askedCohort
     };
   }
+  function cohortOverlapCountForCandidate(model, cand, settings) {
+    if (!cand || !cand.cohort || !cand.courseKey) return 0;
+    var n = 0;
+    (model && model.rows ? model.rows : []).forEach(function (other) {
+      if (cand.exceptId != null && other.id === cand.exceptId) return;
+      if (courseKeyOfRow(model, other) === cand.courseKey) return;
+      if ((canonicalCohortName(cohortOf(model, other, settings)) || cohortOf(model, other, settings)) !== cand.cohort) return;
+      if (isInternshipRow(model, other) || isOnlineOrTbaRow(model, other)) return;
+      var m = meetingOf(model, other);
+      if (!m.scheduled) return;
+      if (overlaps(cand, m)) n++;
+    });
+    return n;
+  }
   function slotConflicts(model, cand, settings) {
     var inst = 0, room = 0;
     (model && model.rows ? model.rows : []).forEach(function (other) {
@@ -2314,10 +2370,13 @@
       if (cand.instKey && cand.instKey === m.instKey) inst++;
       if (cand.roomKey && cand.roomKey === m.roomKey) room++;
     });
-    var cohort = 0;
-    if (cand.cohort && cand.courseKey) cohort = cohortHardCountForCandidate(model, cand, settings);
+    var cohort = 0, cohortOverlap = 0;
+    if (cand.cohort && cand.courseKey) {
+      cohortOverlap = cohortOverlapCountForCandidate(model, cand, settings);
+      cohort = (cand.strictCohort || (settings && settings.strictCohort)) ? cohortOverlap : cohortHardCountForCandidate(model, cand, settings);
+    }
     var avail = availabilityConflictN(settings, cand.first, cand.last, cand.b);
-    return { inst: inst, room: room, cohort: cohort, avail: avail, n: inst + room + cohort + avail };
+    return { inst: inst, room: room, cohort: cohort, cohortOverlap: cohortOverlap, avail: avail, n: inst + room + cohort + avail };
   }
   function knownRooms(model) {
     var map = {}, out = [];
@@ -2394,10 +2453,11 @@
         var en = isEveningStart(st) ? eveningEndFor(st, st + calc.duration) : clampMin(st + calc.duration);
         if (en <= st) return;
         rooms.forEach(function (rm) {
-          var cand = { days: days, b: st, e: en, instKey: instKey, roomKey: rm.key, sd: parseDate(sd), ed: parseDate(ed), courseKey: placeKey, cohort: placeCohort, first: req.first || '', last: req.last || '' };
+          var cand = { days: days, b: st, e: en, instKey: instKey, roomKey: rm.key, sd: parseDate(sd), ed: parseDate(ed), courseKey: placeKey, cohort: placeCohort, first: req.first || '', last: req.last || '', strictCohort: !!req.strictCohort };
           var cf = slotConflicts(model, cand, placeSettings);
           var score = 0;
           if (cf.n) score -= 1000 * cf.n;
+          if (cf.cohortOverlap) score -= 80 * cf.cohortOverlap;
           score += (pref[rm.key] || 0) * 12;
           if (pat === 'MWF' || pat === 'TR') score += 20; else if (pat === 'MW') score += 8;
           if (st >= EVENING_START && req.timeOfDay !== 'evening') score -= 40;
@@ -2966,7 +3026,7 @@
     norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, clampMin: clampMin, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
     parseAnchorList: parseAnchorList, parseDate: parseDate, formatDateOut: formatDateOut, fmtDateShort: fmtDateShort,
     modelFromAOA: modelFromAOA, normalizeRow: normalizeRow, get: get, set: set, meetingOf: meetingOf, courseName: courseName,
-    DEFAULT_COHORTS: DEFAULT_COHORTS, DEFAULT_COHORT_MAP: DEFAULT_COHORT_MAP, officialCohortName: officialCohortName, isEmptyCohortMap: isEmptyCohortMap, seedCohortSettings: seedCohortSettings, cohortNameList: cohortNameList, cohortNameOf: cohortNameOf, shortCohort: shortCohort, cohortOf: cohortOf, DEFAULT_COHORT_CAP: DEFAULT_COHORT_CAP, DEFAULT_INSTRUCTOR_RULES: DEFAULT_INSTRUCTOR_RULES, cohortStudentsMap: cohortStudentsMap, studentsInCohort: studentsInCohort, cohortCapOf: cohortCapOf, sectionsNeeded: sectionsNeeded, seedInstructorRules: seedInstructorRules, instructorRulesOf: instructorRulesOf, ruleMatchesInstructor: ruleMatchesInstructor, instructorRuleFor: instructorRuleFor, earliestStartMin: earliestStartMin, availabilityConflictN: availabilityConflictN, availabilityMessage: availabilityMessage, sectionIsProtectedFromTrim: sectionIsProtectedFromTrim, uniqueCourseSections: uniqueCourseSections, cohortSectionNeeds: cohortSectionNeeds, planCohortTrim: planCohortTrim, applyCohortTrim: applyCohortTrim, planCohortSync: planCohortSync, applyCohortSync: applyCohortSync, syncCohortSections: syncCohortSections, rankedInstructorsForCourse: rankedInstructorsForCourse, mergeAskResult: mergeAskResult, applyScheduleAction: applyScheduleAction, isCalendarAskAction: isCalendarAskAction, askActionConflicts: askActionConflicts, combineSections: combineSections, otherSectionsOfCourse: otherSectionsOfCourse, sectionSnapshot: sectionSnapshot, autoCohortForNumber: autoCohortForNumber, autoGroupCohorts: autoGroupCohorts, extractCohortFromQuestion: extractCohortFromQuestion, resolveCohortSettings: resolveCohortSettings, canCohortTakeBoth: canCohortTakeBoth, findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,
+    DEFAULT_COHORTS: DEFAULT_COHORTS, DEFAULT_COHORT_MAP: DEFAULT_COHORT_MAP, officialCohortName: officialCohortName, isEmptyCohortMap: isEmptyCohortMap, seedCohortSettings: seedCohortSettings, cohortNameList: cohortNameList, cohortNameOf: cohortNameOf, canonicalCohortName: canonicalCohortName, shortCohort: shortCohort, cohortOf: cohortOf, DEFAULT_COHORT_CAP: DEFAULT_COHORT_CAP, DEFAULT_INSTRUCTOR_RULES: DEFAULT_INSTRUCTOR_RULES, cohortStudentsMap: cohortStudentsMap, studentsInCohort: studentsInCohort, cohortCapOf: cohortCapOf, sectionsNeeded: sectionsNeeded, seedInstructorRules: seedInstructorRules, instructorRulesOf: instructorRulesOf, ruleMatchesInstructor: ruleMatchesInstructor, instructorRuleFor: instructorRuleFor, earliestStartMin: earliestStartMin, availabilityConflictN: availabilityConflictN, availabilityMessage: availabilityMessage, sectionIsProtectedFromTrim: sectionIsProtectedFromTrim, uniqueCourseSections: uniqueCourseSections, cohortSectionNeeds: cohortSectionNeeds, planCohortTrim: planCohortTrim, applyCohortTrim: applyCohortTrim, planCohortSync: planCohortSync, applyCohortSync: applyCohortSync, syncCohortSections: syncCohortSections, rankedInstructorsForCourse: rankedInstructorsForCourse, mergeAskResult: mergeAskResult, applyScheduleAction: applyScheduleAction, isCalendarAskAction: isCalendarAskAction, askActionConflicts: askActionConflicts, combineSections: combineSections, otherSectionsOfCourse: otherSectionsOfCourse, sectionSnapshot: sectionSnapshot, autoCohortForNumber: autoCohortForNumber, autoGroupCohorts: autoGroupCohorts, extractCohortFromQuestion: extractCohortFromQuestion, resolveCohortSettings: resolveCohortSettings, canCohortTakeBoth: canCohortTakeBoth, findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,
     parseDelimited: parseDelimited, looksLikeHeader: looksLikeHeader, parsePaste: parsePaste, modelToTSV: modelToTSV,
     looksLikeBannerSearch: looksLikeBannerSearch, parseBannerSearch: parseBannerSearch, shortBuilding: shortBuilding, decodeHtml: decodeHtml,
     EVENING_START: EVENING_START, EVENING_BLOCK_START: EVENING_BLOCK_START, EVENING_BLOCK_END: EVENING_BLOCK_END, isEveningStart: isEveningStart, isEveningMeeting: isEveningMeeting, eveningEndFor: eveningEndFor, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,

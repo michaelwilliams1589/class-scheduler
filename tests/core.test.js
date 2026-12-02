@@ -910,7 +910,7 @@ t('official 2026–27 OSUIT cohort defaults: ETDE 1293 + ETDE 1343 share Semeste
   assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 2113'], 'Semester 4 (AAS)');
   assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 4112'], 'Semester 9 (BT)');
   assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 2809'], 'AAS Electrical/Electronics');
-  assert.ok(!C.DEFAULT_COHORT_MAP['ETDE 2183'], 'Fiber Optic Fundamentals stays unassigned by default');
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 2183'], 'Semester 5 (AAS)', 'Fiber Optic Fundamentals is the AAS technical elective in Semester 5');
   assert.ok(C.CATALOG['ETDG 1143'], 'ETDG 1143 is in the catalog');
   assert.strictEqual(C.CATALOG['ETDG 1143'].t, 'Introduction to Design/Drafting');
   const seeded = C.seedCohortSettings({ cohortMap: {}, cohorts: ['Semester 1', 'Semester 2', 'Semester 3', 'Semester 4', 'Semester 5', 'Semester 6'] });
@@ -1627,6 +1627,138 @@ t('askSchedule drop/remove skips protected evening and Carlos sections', () => {
   assert.ok(C.applyScheduleAction(m, res.action, { settings }).ok);
   assert.ok(!m.rows.some(r => r.id === day.id));
   assert.ok(m.rows.some(r => r.id === eve.id), 'evening section stays');
+});
+
+
+t('canonicalCohortName and courseKey normalize aliases used in real Banner files', () => {
+  assert.strictEqual(C.canonicalCohortName('Semester 2'), 'Semester 2 (AAS)');
+  assert.strictEqual(C.canonicalCohortName('Sem 2'), 'Semester 2 (AAS)');
+  assert.strictEqual(C.canonicalCohortName('semester 2 (aas)'), 'Semester 2 (AAS)');
+  assert.strictEqual(C.canonicalCohortName('Semester 9 (BT)'), 'Semester 9 (BT)');
+  assert.strictEqual(C.courseKey('ETDE', '1293.0'), 'ETDE 1293');
+  assert.strictEqual(C.courseKey('ETDE1293', ''), 'ETDE 1293');
+  assert.strictEqual(C.courseKey('ETDE  1293', ''), 'ETDE 1293');
+});
+
+t('ETDE 2183 Fiber Optic Fundamentals is the AAS technical elective in Semester 5', () => {
+  const info = C.catalogInfo('ETDE', '2183');
+  assert.strictEqual(info.title, 'Fiber Optic Fundamentals');
+  assert.strictEqual(info.cr, 3);
+  assert.strictEqual(info.lec, 2);
+  assert.strictEqual(info.lab, 1);
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 2183'], 'Semester 5 (AAS)');
+  const seeded = C.seedCohortSettings({
+    cohorts: C.DEFAULT_COHORTS.slice(),
+    cohortMap: { 'ETDE 2133': 'Semester 5 (AAS)', 'ETDE 2273': 'Semester 5 (AAS)', 'ETDE 4112': 'Semester 9 (BT)' },
+    _migratedFiberOpticsElective: undefined
+  });
+  assert.strictEqual(seeded.cohortMap['ETDE 2183'], 'Semester 5 (AAS)');
+  assert.strictEqual(seeded._migratedFiberOpticsElective, true);
+  // After the one-time migration, a later clear of just that row is not re-forced if the flag is already set and the user removed it? 
+  // The flag is set after adding. A second seed with the flag and no mapping should not re-add if we honored a deliberate blank.
+  const kept = C.seedCohortSettings({
+    cohorts: C.DEFAULT_COHORTS.slice(),
+    cohortMap: { 'ETDE 2133': 'Semester 5 (AAS)' },
+    _migratedFiberOpticsElective: true,
+    cohortsCleared: false
+  });
+  assert.ok(!kept.cohortMap['ETDE 2183'], 'do not re-insert after the one-time migration if the user removed it');
+});
+
+t('syncCohortSections actually removes extra daytime ETDE 1293/1343 sections from model.rows and updates hours', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (subj, num, title, crn, start, end, first, days) => C.addRow(m, {
+    SUBJECT: subj, COURSE_NUMBER: num, TITLE_SHORT_DESC: title, COURSE_REFERENCE_NUMBER: crn,
+    PRIMARY_INSTRUCTOR_FIRST_NAME: first, PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100,
+    M: days.indexOf('M') >= 0 ? 'M' : '', W: days.indexOf('W') >= 0 ? 'W' : '', F: days.indexOf('F') >= 0 ? 'F' : '',
+    T: days.indexOf('T') >= 0 ? 'T' : '', R: days.indexOf('R') >= 0 ? 'R' : '',
+    BEGIN_TIME: start, END_TIME: end, BUILDING: 'CEC', ROOM: '101'
+  }).row;
+  // Excel-like course number "1293.0" plus a glued subject should still count as ETDE 1293
+  const cEarly = add('ETDE', '1293.0', 'AC/DC Circuits II', '6101', '0730', '0910', 'Amanda', 'MWF');
+  const cLate = add('ETDE', '1293', 'AC/DC Circuits II', '6102', '1530', '1710', 'Darrel', 'MWF');
+  const cEve = add('ETDE', '1293', 'AC/DC Circuits II', '6103', '1800', '2100', 'Matthew', 'M');
+  const mEarly = add('ETDE', '1343', 'Motors & Controls', '6201', '0730', '0910', 'Amanda', 'MWF');
+  const mLate = add('ETDE', '1343', 'Motors & Controls', '6202', '1300', '1440', 'Darrel', 'MWF');
+  const mCarlos = add('ETDE', '1343', 'Motors & Controls', '6203', '1010', '1150', 'Carlos', 'MWF');
+  const hoursBefore = C.instructorTotals(m);
+  assert.ok((hoursBefore['|darrel'] && hoursBefore['|darrel'].hours) >= 3);
+  // Headcount stored under the short name "Semester 2" must still apply to official Semester 2 (AAS) courses
+  const settings = {
+    cohortMap: { 'ETDE 1293': 'Semester 2 (AAS)', 'ETDE 1343': 'Semester 2 (AAS)' },
+    cohortStudents: { 'Semester 2': 12 }, // need 1 in-person section of each
+    cohortCap: 12,
+    instructorRules: [{ name: 'Carlos', earliestStart: '09:00', protectFromTrim: true }]
+  };
+  const needs = C.cohortSectionNeeds(m, settings);
+  const cii = needs.courses.find(x => x.key === 'ETDE 1293');
+  const mot = needs.courses.find(x => x.key === 'ETDE 1343');
+  assert.ok(cii && mot, 'courses must be recognized despite 1293.0 / Semester 2 alias');
+  assert.strictEqual(cii.needed, 1);
+  assert.ok(cii.current >= 3 && cii.extra >= 1);
+  assert.strictEqual(mot.needed, 1);
+  const out = C.syncCohortSections(m, settings);
+  assert.ok(out.removedCount >= 2, 'extra daytime sections must actually be deleted, removed=' + out.removedCount);
+  // Latest unprotected daytime sections go first
+  assert.ok(!m.rows.some(r => r.id === cLate.id), 'later Circuits II 3:30 must leave model.rows');
+  assert.ok(!m.rows.some(r => r.id === mLate.id), 'later Motors 1:00 must leave model.rows');
+  // Evening and Carlos stay
+  assert.ok(m.rows.some(r => r.id === cEve.id), 'evening Circuits II stays');
+  assert.ok(m.rows.some(r => r.id === mCarlos.id), 'Carlos’s Motors section stays');
+  // Calendar scheduled rows no longer include the trimmed classes
+  const scheduledIds = m.rows.filter(r => C.meetingOf(m, r).scheduled).map(r => r.id);
+  assert.ok(scheduledIds.indexOf(cLate.id) < 0 && scheduledIds.indexOf(mLate.id) < 0);
+  const hoursAfter = C.instructorTotals(m);
+  assert.ok(!hoursAfter['|darrel'] || hoursAfter['|darrel'].hours < hoursBefore['|darrel'].hours, 'Darrel’s hours decrease after the trim');
+  // 7:30 cards may remain if they were kept as the earliest needed daytime sections, plus evening/Carlos
+});
+
+t('entering 0 students trims unprotected daytime sections for that cohort', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const a = C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PERCENTAGE_OF_RESPONSIBILITY: 100, M: 'M', W: 'W', F: 'F', BEGIN_TIME: '0730', END_TIME: '0910' }).row;
+  const eve = C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Matthew', PERCENTAGE_OF_RESPONSIBILITY: 100, M: 'M', BEGIN_TIME: '1800', END_TIME: '2100' }).row;
+  const settings = {
+    cohortMap: { 'ETDE 1343': 'Semester 2 (AAS)' },
+    cohortStudents: { 'Semester 2 (AAS)': 0 },
+    cohortCap: 12,
+    instructorRules: [{ name: 'Carlos', earliestStart: '09:00', protectFromTrim: true }]
+  };
+  const needs = C.cohortSectionNeeds(m, settings);
+  const c = needs.courses.find(x => x.key === 'ETDE 1343');
+  assert.strictEqual(c.needed, 0);
+  assert.ok(c.extra >= 1);
+  const out = C.syncCohortSections(m, settings);
+  assert.ok(!m.rows.some(r => r.id === a.id), 'daytime section removed when student count is 0');
+  assert.ok(m.rows.some(r => r.id === eve.id), 'evening section is still protected');
+  assert.ok(out.removedCount >= 1);
+});
+
+t('cohort auto-add does not stack a new Sem 2 section on top of another Sem 2 class at 7:30 AM', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '1293', TITLE_SHORT_DESC: 'AC/DC Circuits II',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, M: 'M', W: 'W', F: 'F', BEGIN_TIME: '0730', END_TIME: '0910',
+    BUILDING: 'CEC', ROOM: '101'
+  });
+  // Motors is short: 20 students need 2, none exist yet
+  const settings = {
+    cohortMap: { 'ETDE 1293': 'Semester 2 (AAS)', 'ETDE 1343': 'Semester 2 (AAS)' },
+    cohortStudents: { 'Semester 2 (AAS)': 20 },
+    cohortCap: 12,
+    instructorRules: [{ name: 'Carlos', earliestStart: '09:00', protectFromTrim: true }]
+  };
+  const out = C.syncCohortSections(m, settings, { strictCohort: true });
+  assert.ok(out.addedCount >= 1, 'missing Motors sections should be added');
+  const motors = m.rows.filter(r => C.courseKey(C.get(m, r, 'SUBJECT'), C.get(m, r, 'COURSE_NUMBER')) === 'ETDE 1343');
+  assert.ok(motors.length >= 1);
+  motors.forEach(r => {
+    const meet = C.meetingOf(m, r);
+    if (!meet.scheduled) return;
+    const on730MWF = meet.b === 7 * 60 + 30 && meet.days.join('') === 'MWF';
+    assert.ok(!on730MWF, 'new Motors section must not be stacked on the Sem 2 Circuits II 7:30 AM MWF slot');
+  });
 });
 
 console.log(n + ' tests passed');

@@ -122,6 +122,7 @@
     out.cohortMap = seeded.cohortMap;
     out.cohortsCleared = seeded.cohortsCleared;
     out.cohortStudents = seeded.cohortStudents || {};
+    if (seeded._migratedFiberOpticsElective) out._migratedFiberOpticsElective = true;
     if (!(out.cohortCap > 0)) out.cohortCap = C.DEFAULT_COHORT_CAP;
     if (out.autoTrimOnCount == null) out.autoTrimOnCount = true;
     out.courseCaps = (out.courseCaps && typeof out.courseCaps === 'object') ? out.courseCaps : {};
@@ -945,7 +946,7 @@
   }
   function setCohortStudentCount(name, raw, opts) {
     opts = opts || {};
-    name = String(name || '').trim();
+    name = C.canonicalCohortName(name) || String(name || '').trim();
     if (!name) return;
     settings.cohortStudents = settings.cohortStudents || {};
     if (raw === '' || raw == null) delete settings.cohortStudents[name];
@@ -955,17 +956,42 @@
       settings.cohortStudents[name] = Math.round(n);
     }
     persistCohortSettings();
-    if (opts.trim !== false && settings.autoTrimOnCount !== false && model) applyAutoSyncIfNeeded();
-    updateSizePanels();
+    if (opts.trim !== false && settings.autoTrimOnCount !== false && model) applyAutoSyncIfNeeded({ flushed: true });
+    if (opts.update !== false) updateSizePanels();
   }
-  function cohortSyncPlan() { return model ? C.planCohortSync(model, settings, { anchors: settings.anchors, rules: settings.seat, instructors: paletteInstructors() }) : { remove: [], add: [] }; }
-  function applyAutoSyncIfNeeded() {
+  function commitCohortStudentInputs() {
+    var changed = false;
+    document.querySelectorAll('[data-cohort-students]').forEach(function (inp) {
+      var name = C.canonicalCohortName(inp.getAttribute('data-cohort-students')) || inp.getAttribute('data-cohort-students');
+      if (!name) return;
+      settings.cohortStudents = settings.cohortStudents || {};
+      var raw = inp.value;
+      var prev = settings.cohortStudents[name];
+      if (raw === '' || raw == null) {
+        if (prev != null) { delete settings.cohortStudents[name]; changed = true; }
+      } else {
+        var n = +raw;
+        if (!isFinite(n) || n < 0) return;
+        n = Math.round(n);
+        if (prev !== n) { settings.cohortStudents[name] = n; changed = true; }
+      }
+      inp.dataset.applied = inp.value;
+    });
+    if (changed) persistCohortSettings();
+    return changed;
+  }
+  function cohortSyncPlan() { return model ? C.planCohortSync(model, settings, { anchors: settings.anchors, rules: settings.seat, instructors: paletteInstructors(), strictCohort: true }) : { remove: [], add: [] }; }
+  function applyAutoSyncIfNeeded(opts) {
+    opts = opts || {};
     if (!model) return;
+    if (!opts.flushed) commitCohortStudentInputs();
     var plan = cohortSyncPlan();
     if (!(plan.remove && plan.remove.length) && !(plan.add && plan.add.length)) return;
-    applyCohortSyncPlan(plan);
+    applyCohortSyncPlan(plan, { flushed: true });
   }
-  function applyCohortSyncPlan(plan) {
+  function applyCohortSyncPlan(plan, opts) {
+    opts = opts || {};
+    if (!opts.flushed) commitCohortStudentInputs();
     plan = plan || cohortSyncPlan();
     var nAdd = (plan.add || []).length, nRem = (plan.remove || []).length;
     if (!nAdd && !nRem) return toast('Nothing to sync — the calendar already matches your cohort sizes. Evening, Online, Internship, and protected instructors are left alone.', { ms: 5000 });
@@ -984,10 +1010,11 @@
   }
   function refreshCalendar(opts) {
     opts = opts || {};
+    commitCohortStudentInputs();
     if (opts.sync && model) {
       var plan = cohortSyncPlan();
       if ((plan.add && plan.add.length) || (plan.remove && plan.remove.length)) {
-        applyCohortSyncPlan(plan);
+        applyCohortSyncPlan(plan, { flushed: true });
         if (!opts.silent) return;
       }
     }
@@ -1015,7 +1042,12 @@
       };
       inp.addEventListener('change', apply);
       inp.addEventListener('blur', apply);
-      inp.addEventListener('input', function () { if (inp.dataset.applied === inp.value) return; delete inp.dataset.applied; });
+      inp.addEventListener('input', function () {
+        if (inp.dataset.applied === inp.value) return;
+        delete inp.dataset.applied;
+        if (inp._csTimer) clearTimeout(inp._csTimer);
+        inp._csTimer = setTimeout(apply, 600);
+      });
     });
   }
   function sizeNeedsHTML() {
@@ -3283,6 +3315,7 @@
           var seededRest = C.seedCohortSettings(settings);
           settings.cohorts = seededRest.cohorts; settings.cohortMap = seededRest.cohortMap; settings.cohortsCleared = seededRest.cohortsCleared;
           settings.cohortStudents = seededRest.cohortStudents || settings.cohortStudents || {};
+          if (seededRest._migratedFiberOpticsElective) settings._migratedFiberOpticsElective = true;
           if (!(settings.cohortCap > 0)) settings.cohortCap = C.DEFAULT_COHORT_CAP;
           if (settings.autoTrimOnCount == null) settings.autoTrimOnCount = true;
           settings.instructorRules = C.seedInstructorRules(settings).instructorRules;

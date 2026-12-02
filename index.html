@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=24">
+  <link rel="stylesheet" href="css/styles.css?v=25">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -18,7 +18,7 @@
   <div class="brand">
     <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 24">v24</span></div><div class="term-label" id="termLabel">Banner template</div></div>
+    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 25">v25</span></div><div class="term-label" id="termLabel">Banner template</div></div>
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
@@ -167,7 +167,7 @@
 </div>
 
 <footer class="footer no-print">
-  <span class="ver-tag" title="Class Scheduler version 24">v24</span>
+  <span class="ver-tag" title="Class Scheduler version 25">v25</span>
   🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
@@ -236,7 +236,7 @@
     </section>
     <section>
       <h3>🎓 Student Cohorts</h3>
-      <p class="muted small">A cohort is one semester’s group of students — they usually take 3 or 4 classes together. The official <b>2026–27 OSUIT Instrumentation &amp; Automation</b> plan of study is pre-loaded: <b>Semesters 1–5 (AAS)</b> and <b>Semesters 6–9 (BT)</b> for every required <b>ETD</b> / <b>ETDE</b> / <b>ETDG</b> course. Technical electives such as <b>ETDE 2183 Fiber Optic Fundamentals</b> stay unassigned so you can place them where they belong. Custom names like “Cohort A” or “Summer Cohort” are welcome. Assignments stay in this browser and in JSON backups; they are <b>not</b> written into the Banner .xlsx columns.</p>
+      <p class="muted small">A cohort is one semester’s group of students — they usually take 3 or 4 classes together. The official <b>2026–27 OSUIT Instrumentation &amp; Automation</b> plan of study is pre-loaded: <b>Semesters 1–5 (AAS)</b> and <b>Semesters 6–9 (BT)</b> for every required <b>ETD</b> / <b>ETDE</b> / <b>ETDG</b> course. <b>ETDE 2183 Fiber Optic Fundamentals</b> is mapped as the Associate-level technical elective in <b>Semester 5 (AAS)</b>. Custom names like “Cohort A” or “Summer Cohort” are welcome. Assignments stay in this browser and in JSON backups; they are <b>not</b> written into the Banner .xlsx columns.</p>
       <div class="two">
         <label class="field"><span>Default face-to-face section cap</span><input type="number" id="setCohortCap" min="1" max="200" value="12"></label>
         <label class="check" style="align-self:end"><input type="checkbox" id="setAutoTrim"> Auto-sync sections when student counts change (add missing and trim extras)</label>
@@ -541,13 +541,13 @@
 
     <section id="help-cohorts">
       <h3>7. Student cohorts (OSUIT 2026–27 plan)</h3>
-      <p>A <b>cohort</b> is one semester’s group of students. Those students usually take 3 or 4 department classes in the same term, so a time that is free for the instructor and the room can still be a problem for the students. The official <b>2026–27 OSUIT Instrumentation &amp; Automation Plan of Study</b> (revised 11/6/26) is pre-loaded: <b>Semesters 1–5</b> are the <b>AAS</b>, and <b>Semesters 6–9</b> complete the <b>BT</b>. Required <b>ETD</b> / <b>ETDE</b> / <b>ETDG</b> courses already know their cohort. Technical electives such as <b>ETDE 2183 Fiber Optic Fundamentals</b> stay unassigned until you place them. General-education classes (Math, English, and so on) are not mapped, because this board is for the Instrumentation schedule.</p>
+      <p>A <b>cohort</b> is one semester’s group of students. Those students usually take 3 or 4 department classes in the same term, so a time that is free for the instructor and the room can still be a problem for the students. The official <b>2026–27 OSUIT Instrumentation &amp; Automation Plan of Study</b> (revised 11/6/26) is pre-loaded: <b>Semesters 1–5</b> are the <b>AAS</b>, and <b>Semesters 6–9</b> complete the <b>BT</b>. Required <b>ETD</b> / <b>ETDE</b> / <b>ETDG</b> courses already know their cohort. <b>ETDE 2183 Fiber Optic Fundamentals</b> is the Associate-level (AAS) technical elective, pre-mapped to <b>Semester 5 (AAS)</b>. General-education classes (Math, English, and so on) are not mapped, because this board is for the Instrumentation schedule.</p>
       <ul>
         <li><b>Semester 1 (AAS):</b> <kbd>ETD 1012</kbd> Safety Applications, <kbd>ETDE 1003</kbd> Intro to Instrumentation Tech, <kbd>ETDE 1283</kbd> AC/DC Circuits I</li>
         <li><b>Semester 2 (AAS):</b> <kbd>ETDE 1293</kbd> AC/DC Circuits II, <kbd>ETDE 1343</kbd> Motors &amp; Controls, <kbd>ETDE 2253</kbd> Hydraulics &amp; Pneumatics</li>
         <li><b>Semester 3 (AAS):</b> <kbd>ETDE 1363</kbd> Electronic Devices &amp; Standards, <kbd>ETDE 2223</kbd> Electrical Power Distribution, <kbd>ETDG 1143</kbd> Intro to Design/Drafting</li>
         <li><b>Semester 4 (AAS):</b> <kbd>ETDE 1373</kbd> Digital Systems &amp; Microcontrollers, <kbd>ETDE 2113</kbd> Intro to PLCs</li>
-        <li><b>Semester 5 (AAS):</b> <kbd>ETDE 2133</kbd> Instrumentation, <kbd>ETDE 2273</kbd> Electronic Control Devices</li>
+        <li><b>Semester 5 (AAS):</b> <kbd>ETDE 2133</kbd> Instrumentation, <kbd>ETDE 2273</kbd> Electronic Control Devices, <kbd>ETDE 2183</kbd> Fiber Optic Fundamentals (AAS technical elective)</li>
         <li><b>Semester 6 (BT):</b> <kbd>ETDE 3143</kbd> PLC Applications, <kbd>ETDE 3223</kbd> Industrial Networks, <kbd>ETDE 3313</kbd> Heat Transfer &amp; Fluid Mechanics</li>
         <li><b>Semester 7 (BT):</b> <kbd>ETD 2411</kbd> Employment Exploration, <kbd>ETDE 3213</kbd> Project Management &amp; Eng. Economics, <kbd>ETDE 3233</kbd> Liquid &amp; Gas Flow Measurement, <kbd>ETDE 3513</kbd> Programming for Instrumentation</li>
         <li><b>Semester 8 (BT):</b> <kbd>ETDE 4133</kbd> Process Measurement &amp; Control, <kbd>ETDE 4313</kbd> Process Management, <kbd>ETDE 4813</kbd> Instrumentation Capstone</li>
@@ -567,10 +567,10 @@
       </ul>
       <p><b>Edit or reset the map.</b> Open <b>⚙ Settings → Student Cohorts</b> for a course-by-course table. Change any dropdown, add a custom name such as “Summer Cohort”, or open a class and use the <b>Student Cohort</b> box in the Quick Editor (you can apply it to every section of that course). If an older saved map in this browser is empty, the official plan is loaded automatically. Click <b>Reset to OSUIT 2026–27 degree plan</b> any time to restore the nine official semesters in one step. Cohort assignments stay in this browser and in JSON backups; they are <b>not</b> written into the 34 Banner .xlsx columns.</p>
       <p><b>Cohort sizes &amp; how many sections you need.</b> Open <b>👥 Cohort Sizes</b> (in the header or next to the Cohort filter) or use the student-count boxes in <b>⚙ Settings → Student Cohorts</b>. Enter the headcount for each semester (for example 20 students in Semester 2). Face-to-face classes default to a cap of <b>12</b>, so 20 students need 2 sections of Motors &amp; Controls and 2 of Hydraulics &amp; Pneumatics (30 students need 3). <b>Online and Internship classes are uncapped</b> — they stay as a single section and are never auto-trimmed for headcount. A live table shows needed vs. current sections for each course.</p>
-      <p><b>Auto-sync both ways (add and trim).</b> When a student count (or the cap) changes, the calendar updates immediately and so do everyone’s teaching hours. If the cohort is <i>short</i> sections, the app <b>creates and places</b> the missing face-to-face classes on a conflict-free daytime <b>MWF</b> or <b>TR</b> slot (CRN left blank, copying course details from an existing section or the catalog, preferring an instructor who already teaches that course or has the most room under the hour target, and never starting Carlos before 9:00 AM). If the cohort has <i>extra</i> sections, the latest unprotected daytime section is removed first. <b>Evening classes (6:00–9:00 PM)</b>, <b>Online / Internships</b>, and <b>protected instructors</b> are never auto-removed. <b>Carlos</b> can only work after 9:00 AM and is protected from auto-trim by default — edit that under <b>⚙ Settings → Instructor availability &amp; protection</b>. Every sync has 1-click <b>Undo</b>. Auto-sync is on by default; you can also press <b>🔄 Apply &amp; Refresh Calendar</b> in Cohort Sizes or <b>🔄 Refresh</b> in the toolbar to apply pending adds/trims and redraw the grid, instructor hours, load breakdown, course counts, and conflicts. Try asking Ask Schedule “How many sections do we need for 20 students?” or “When can Carlos work?”</p>
+      <p><b>Auto-sync both ways (add and trim).</b> When a student count (or the cap) changes, the calendar updates immediately and so do everyone’s teaching hours. If the cohort is <i>short</i> sections, the app <b>creates and places</b> the missing face-to-face classes on a conflict-free daytime <b>MWF</b> or <b>TR</b> slot (CRN left blank, copying course details from an existing section or the catalog, preferring an instructor who already teaches that course or has the most room under the hour target, and never starting Carlos before 9:00 AM). If the cohort has <i>extra</i> sections, the latest unprotected daytime section is removed first. <b>Evening classes (6:00–9:00 PM)</b>, <b>Online / Internships</b>, and <b>protected instructors</b> are never auto-removed. <b>Carlos</b> can only work after 9:00 AM and is protected from auto-trim by default — edit that under <b>⚙ Settings → Instructor availability &amp; protection</b>. Every sync has 1-click <b>Undo</b>. Auto-sync is on by default; you can also press <b>🔄 Apply &amp; Refresh Calendar</b> in Cohort Sizes or <b>🔄 Refresh</b> in the toolbar to apply pending adds/trims (it first saves any number you just typed) and redraw the grid, instructor hours, load breakdown, course counts, and conflicts. New sections are placed in a conflict-free slot and will not be stacked on top of another class in the same cohort (for example two Semester 2 classes at 7:30 AM). Try asking Ask Schedule “How many sections do we need for 20 students?” or “When can Carlos work?”</p>
       <p><b>✨ Ask Schedule can add (or remove) a class on the calendar.</b> Say “add a Circuits I class”, “add ETDE 2113”, “schedule another PLC class”, or “add a section of Hydraulics for Darrel.” With <b>Auto-place best match</b> on (the default), the Offline Smart Engine creates the section, places it in the best conflict-free slot, flashes the new card, and refreshes instructor hours — even if Google Gemini or another AI is connected. If Auto-place is off, use the <b>✅ Add &amp; Refresh Calendar</b> button. You can also say “drop a section of Motors and Controls” (evening classes and Carlos’s protected sections stay). Every add or remove has <b>Undo</b> and, for placements, <b>Swap slot</b> chips.</p>
       <p><b>Combine sections</b> if an instructor quits or is fired last minute (or you simply want two sections of the same course merged). Open the section you want to <i>keep</i> in the Quick Editor and use <b>🔗 Combine with another section…</b> (it lists the other sections of that course with instructor, day/time, and room), then <b>Combine into this section</b>. The surviving section keeps its days, time, room, instructor, and CRN; enrollment caps and headcounts are added together; the absorbed section is removed so that instructor’s hours and the room/time slot are freed. You can also click the departing instructor in the Instructor hours strip and use <b>🔗 Combine this section into</b> on their class list to fold it into a colleague’s section. Every combine has 1-click <b>Undo</b>.</p>
-      <div class="help-tip"><b>Tip:</b> You can still add a section that is not on the official list (such as a technical elective). Leave it unassigned, or pick a semester in Settings or the editor so student conflicts are checked for that class too.</div>
+      <div class="help-tip"><b>Tip:</b> <b>ETDE 2183 Fiber Optic Fundamentals</b> is already the Associate-level technical elective in Semester 5. You can still add another elective and pick a semester in Settings or the editor so student conflicts are checked for that class too.</div>
     </section>
 
     <section id="help-print">
@@ -661,8 +661,8 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=24"></script>
-<script src="js/demo.js?v=24"></script>
-<script src="js/app.js?v=24"></script>
+<script src="js/core.js?v=25"></script>
+<script src="js/demo.js?v=25"></script>
+<script src="js/app.js?v=25"></script>
 </body>
 </html>
