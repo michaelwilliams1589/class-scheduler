@@ -763,6 +763,18 @@
     <p class="small muted" id="wbSeatTime" aria-live="polite"></p>
     <div class="two">
       <label class="field"><span>Instructor</span><select id="wbInstructor"></select></label>
+      <div id="wbInternshipLoadField" hidden>
+        <div id="wbInternshipCalculator" hidden>
+          <label class="field"><span>Students enrolled in this section</span><input id="wbInternshipEnrollment" type="number" min="1" step="1" inputmode="numeric"></label>
+          <button class="btn" id="wbCalculateInternshipLoad" type="button">Calculate base hours</button>
+          <p class="muted small">The OSUIT revised draft gives 1 base hour per 5 students, rounded up to the next whole hour and capped at the course credits. Enter any approved additional hours in the teaching-load field.</p>
+        </div>
+        <label class="field"><span>Internship teaching-load hours</span><input id="wbInternshipLoad" type="number" min="0" step="any" inputmode="decimal"></label>
+        <p id="wbInternshipLoadHint" class="muted small">Enter hours for 100% instructor responsibility. Leave blank to use the default in Settings. Catalog credits stay the same.</p>
+        <output id="wbInternshipLoadPreview" class="field" aria-live="polite"></output>
+        <button class="btn" id="wbSaveInternshipLoad" type="button">Save internship hours</button>
+        <p id="wbInternshipLoadStatus" role="status" class="small"></p>
+      </div>
       <label class="field"><span>Room</span><select id="wbRoom"></select></label>
     </div>
     <p id="wbError" role="alert" hidden></p>
@@ -801,11 +813,11 @@
   <button class="btn" id="rbApply">Apply assignments</button>
   <button class="btn" type="button" onclick="this.closest('dialog').close()">Close</button>
 </dialog>
-<script src="js/core.js?v=33.19"></script>
+<script src="js/core.js?v=33.22"></script>
 <script src="js/demo.js?v=33.2"></script>
 <script src="js/rebalance.js?v=33.2"></script>
 <script src="js/offline-plus.js?v=33.8"></script>
 <script src="js/planner.js?v=33.2"></script>
-<script src="js/app.js?v=33.21"></script>
+<script src="js/app.js?v=33.22"></script>
 </body>
 </html>

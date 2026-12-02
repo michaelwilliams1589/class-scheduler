@@ -379,12 +379,15 @@ try {
     await evaluate(`{
       const book = XLSX.utils.book_new();
       const row = (code, title, crn) => Core.HEADERS.map(header => ({
-        SUBJECT: 'DEMO', COURSE_NUMBER: code, TITLE_SHORT_DESC: title,
+        SUBJECT: code === '4112' ? 'ETDE' : 'DEMO', COURSE_NUMBER: code, TITLE_SHORT_DESC: title,
+        PRIMARY_INSTRUCTOR_FIRST_NAME: code === '4112' ? 'Pat' : '',
+        PRIMARY_INSTRUCTOR_LAST_NAME: code === '4112' ? 'Example' : '',
+        PERCENTAGE_OF_RESPONSIBILITY: code === '4112' ? '50' : '',
         COURSE_REFERENCE_NUMBER: crn, M: 'M', BEGIN_TIME: '1000', END_TIME: '1050'
       })[header] || '');
       XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([['Notes'], ['Planning draft']]), 'Notes');
       XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([Core.HEADERS, row('8103', 'First sheet', '90011')]), 'First term');
-      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([Core.HEADERS, row('8203', 'Second sheet', '90012'), row('8303', 'Another section', '90013')]), 'Second term');
+      XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([Core.HEADERS, row('8203', 'Second sheet', '90012'), row('4112', 'Internship', '90013')]), 'Second term');
       const transfer = new DataTransfer();
       transfer.items.add(new File([XLSX.write(book, {type: 'array', bookType: 'xlsx'})], 'whiteboard-fixture.xlsx'));
       const input = document.querySelector('#wbExcelInput');
@@ -403,11 +406,31 @@ try {
     await evaluate("window.confirm = () => true; document.querySelector('#wbExcelSheet').value = '1'; document.querySelector('#wbExcelForm').requestSubmit()");
     assert.equal(await evaluate(current + '.sheetName'), 'Second term');
     assert.equal(await evaluate(current + '.rows.length'), 2);
-    assert.match(await evaluate("document.querySelector('#wbSections').textContent"), /8203.*8303/);
-    await evaluate("document.querySelector('[data-whiteboard-row]').click()");
-    assert.equal(await evaluate("document.querySelector('#wbStart').value"), '10:00');
+    assert.match(await evaluate("document.querySelector('#wbSections').textContent"), /8203.*4112|4112.*8203/);
+    const internshipBefore = await evaluate(current + ".rows[1]");
+    await evaluate(`document.querySelector('[data-whiteboard-row="${internshipBefore.id}"]').click()`);
+    assert.equal(await evaluate("document.querySelector('#wbInternshipLoadField').hidden"), false);
+    await evaluate("document.querySelector('#wbInternshipEnrollment').value = '12'");
+    await click('wbCalculateInternshipLoad');
+    assert.equal(await evaluate("document.querySelector('#wbInternshipLoad').value"), '3');
+    assert.match(await evaluate("document.querySelector('#wbInternshipLoadPreview').textContent"), /Pat Example receives 1.5 teaching-load hours at 50%/);
+    assert.deepEqual(await evaluate(current + ".rows[1]"), internshipBefore);
+    await evaluate(`{
+      const input = document.querySelector('#wbInternshipLoad');
+      input.value = '4.5';
+      input.dispatchEvent(new Event('input'));
+    }`);
+    assert.match(await evaluate("document.querySelector('#wbInternshipLoadPreview').textContent"), /Pat Example receives 2.25 teaching-load hours at 50%/);
+    await click('wbSaveInternshipLoad');
+    assert.deepEqual(await evaluate(current + ".rows[1]"), {...internshipBefore, internshipLoadHours: 4.5});
+    assert.equal(await evaluate("Core.instructorTotals(" + current + ")['example|pat'].hours"), 2.25);
     await click('wbCancel');
     assert.equal(await evaluate(current + '.rows[0].v.COURSE_REFERENCE_NUMBER'), '90012');
+    await click('btnUndo');
+    assert.deepEqual(await evaluate(current + ".rows[1]"), internshipBefore);
+    await click('btnRedo');
+    assert.equal(await evaluate(current + ".rows[1].internshipLoadHours"), 4.5);
+    await click('btnUndo');
     await click('btnUndo');
     assert.deepEqual(await evaluate(current), previousWorkbook);
     console.log('Passed tablet-sized Chromium checks for ' + url + ': paste, undo, drag/drop, Carlos availability, Excel import/export, offline Ask follow-up, setup link, reload, rebalance.');

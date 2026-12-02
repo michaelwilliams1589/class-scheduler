@@ -1698,7 +1698,7 @@
   /** Teaching load for a section: credits × (% responsibility / 100); lab credits weighted by rules.labLoad.
    *  Internships default to 3 teaching-load hours per section × % responsibility.
    *  A numeric override changes that load; an explicit null uses catalog credit hours. */
-  function loadHours(info, pct, rules) {
+  function loadHours(info, pct, rules, sectionInternshipHours) {
     var r = Object.assign({}, SEAT_DEFAULTS, rules || {});
     var intern = !!(info && (info.kind === 'internship' || info.isInternship));
     if (!info || (info.cr == null && !intern)) return 0;
@@ -1706,6 +1706,7 @@
     if (intern) {
       var useOverride = r.internshipLoadHours != null && r.internshipLoadHours !== '';
       var ih = useOverride ? +r.internshipLoadHours : (info.cr != null ? +info.cr : 0);
+      if (Number.isFinite(sectionInternshipHours) && sectionInternshipHours >= 0) ih = sectionInternshipHours;
       if (!isFinite(ih)) ih = 0;
       return Math.round(ih * p / 100 * 100) / 100;
     }
@@ -1742,7 +1743,7 @@
       if (!(info && (info.kind === 'internship' || info.isInternship)) && isInternshipRow(model, row)) {
         info = Object.assign({}, info || {}, { kind: 'internship', isInternship: true });
       }
-      var hrs = loadHours(info, get(model, row, 'PERCENTAGE_OF_RESPONSIBILITY'), opts.rules);
+      var hrs = loadHours(info, get(model, row, 'PERCENTAGE_OF_RESPONSIBILITY'), opts.rules, row.internshipLoadHours);
       var intern = !!(info && (info.kind === 'internship' || info.isInternship));
       e.hours = Math.round((e.hours + hrs) * 100) / 100;
       e.sections++; if (crn) e.crns.push(crn);
@@ -1783,7 +1784,7 @@
     var s = parts.join(', ') || (e.sections && !e.internCount ? 'No hours' : '');
     var n = e.internCount || internParts.length;
     if (n) {
-      if (internLoadIsExcluded(r)) {
+      if (internLoadIsExcluded(r) && !internLoadHoursOf(e)) {
         var internBit = n + ' internship' + (n === 1 ? '' : 's') + ' not counted';
         s = s ? (s + '; ' + internBit) : internBit;
       } else {
@@ -1851,7 +1852,7 @@
       if (!(info && (info.kind === 'internship' || info.isInternship)) && isInternshipRow(model, row)) {
         info = Object.assign({}, info || {}, { kind: 'internship', isInternship: true });
       }
-      var hrs = loadHours(info, get(model, row, 'PERCENTAGE_OF_RESPONSIBILITY'), opts.rules);
+      var hrs = loadHours(info, get(model, row, 'PERCENTAGE_OF_RESPONSIBILITY'), opts.rules, row.internshipLoadHours);
       var intern = !!(info && (info.kind === 'internship' || info.isInternship));
       var f2f = (opts.f2fMap && opts.f2fMap[row.id] != null) ? opts.f2fMap[row.id] : undefined;
       var online = isOnlineRow(model, row, { rules: opts.rules, f2f: f2f });
@@ -2764,7 +2765,7 @@
       room = entry.placement.room;
     }
     var before = instructorTotals(model, { rules: rules });
-    var add = loadHours(catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER')), get(model, row, 'PERCENTAGE_OF_RESPONSIBILITY'), rules);
+    var add = loadHours(catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER')), get(model, row, 'PERCENTAGE_OF_RESPONSIBILITY'), rules, row.internshipLoadHours);
     var fromBefore = hoursOfTotals(before, from.first, from.last);
     var toBefore = hoursOfTotals(before, toInst.first, toInst.last);
     return {
