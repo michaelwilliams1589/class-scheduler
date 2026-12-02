@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=25">
+  <link rel="stylesheet" href="css/styles.css?v=26">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -18,7 +18,7 @@
   <div class="brand">
     <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 25">v25</span></div><div class="term-label" id="termLabel">Banner template</div></div>
+    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 26">v26</span></div><div class="term-label" id="termLabel">Banner template</div></div>
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
@@ -167,7 +167,7 @@
 </div>
 
 <footer class="footer no-print">
-  <span class="ver-tag" title="Class Scheduler version 25">v25</span>
+  <span class="ver-tag" title="Class Scheduler version 26">v26</span>
   🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
@@ -189,6 +189,7 @@
   <div class="ask-toolbar">
     <label class="radio"><input type="checkbox" id="askAutoPlace" checked> Auto-place best match</label>
     <button type="button" class="btn small" id="btnAskCopyExternal" title="Copy your question plus a schedule summary (no CRNs or IDs) to paste into ChatGPT, Grok, Claude, or Gemini">📋 Copy for any AI</button>
+    <button type="button" class="btn small" id="btnAskClear" title="Clear the chat (keeps the schedule)">Clear chat</button>
   </div>
   <div class="ask-chips" id="askChips">
     <button type="button" class="chip" data-ask="Where can Fiber Optics fit for Amanda Cullum?">Where can Fiber Optics fit for Amanda Cullum?</button>
@@ -197,6 +198,7 @@
     <button type="button" class="chip" data-ask="Who has room under 15 hours?">Who has room under 15 hours?</button>
     <button type="button" class="chip" data-ask="What rooms are open TR 9:15?">What rooms are open TR 9:15?</button>
     <button type="button" class="chip" data-ask="Show conflicts">Show conflicts</button>
+    <button type="button" class="chip" data-ask="can you give it to Matthew">Give it to Matthew</button>
   </div>
   <div class="ask-log" id="askLog" role="log" aria-live="polite"></div>
   <div class="ai-setup ask-gemini-setup" id="askGeminiSetup">
@@ -585,10 +587,10 @@
 
     <section id="help-ask">
       <h3>9. ✨ Ask Schedule</h3>
-      <p>Click <b>✨ Ask Schedule</b> (or press <kbd>Ctrl</kbd>+<kbd>/</kbd>) to open a chat drawer on the right. The calendar stays visible so you can watch a class land on the board. Daytime suggestions use <b>MWF</b> and <b>TR</b> first, and they also check the <b>student cohort</b> timetable (as well as the instructor and the room). If you type <b>MW</b> or “Monday Wednesday” without Friday, it will use Monday and Wednesday only. Short names work too: “Show Semester 2 schedule” means <b>Semester 2 (AAS)</b>. You can also say <b>convert MW to MWF</b>, <b>Any cohort conflicts?</b>, or <b>Assign ETDE 2183 to Semester 5</b>.</p>
+      <p>Click <b>✨ Ask Schedule</b> (or press <kbd>Ctrl</kbd>+<kbd>/</kbd>) to open a chat drawer on the right. The calendar stays visible so you can watch a class land on the board. Daytime suggestions use <b>MWF</b> and <b>TR</b> first, and they also check the <b>student cohort</b> timetable (as well as the instructor and the room). If you type <b>MW</b> or “Monday Wednesday” without Friday, it will use Monday and Wednesday only. Short names work too: “Show Semester 2 schedule” means <b>Semester 2 (AAS)</b>. You can also say <b>convert MW to MWF</b>, <b>Any cohort conflicts?</b>, <b>Assign ETDE 2183 to Semester 5</b>, <b>give it to Matthew</b>, <b>move it to TR</b>, or <b>remove it</b>. Ask Schedule remembers the last class it placed and your recent messages, so “it” and “that” mean that class. After a change it redraws the calendar and instructor hours immediately and shows the before→after hours with <b>Undo</b>.</p>
       <ul>
         <li><b>Offline Smart Engine</b> (green badge) works with no internet and no API key. It understands questions like “Where can Fiber Optics fit for Amanda Cullum?”, “Add a Fiber Optics class for Amanda”, “Who has room under 15 hours?”, “What rooms are open TR 9:15?”, and “Show conflicts.”</li>
-        <li><b>Auto-place best match</b> is on by default. If you use an action verb (<b>add</b>, <b>put</b>, <b>place</b>, <b>schedule</b>) — or leave the toggle on — the best conflict-free slot is put on the calendar automatically, the new card flashes, and you get <b>Undo</b> plus 1-click <b>Swap</b> chips for the runner-up times.</li>
+        <li><b>Auto-place best match</b> is on by default. If you use an action verb (<b>add</b>, <b>put</b>, <b>place</b>, <b>schedule</b>, <b>give</b>, <b>move</b>, <b>remove</b>) — or leave the toggle on — the change is put on the calendar automatically, the card flashes, instructor hours update immediately, and you get <b>Undo</b> plus 1-click <b>Swap</b> chips when there are runner-up times.</li>
         <li>If you only ask “where will it fit” and turn Auto-place <i>off</i>, you get the top 5 open slots with a <b>Place it here</b> button on each one.</li>
         <li><b>Optional Full AI:</b> In the Ask Schedule drawer (when Gemini is not connected) and in <b>⚙ Settings → ✨ AI Assistant</b>, a box walks you through connecting free Google Gemini in three steps: (1) open <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener"><b>Open Google AI Studio API Keys ↗</b></a> (free tier available) and sign in with Google, (2) click <b>Create API key</b> and copy it, (3) click <b>Connect in Settings</b> (or stay in Settings), paste the key into <b>API key</b>, leave <b>Model</b> at the default <code>gemini-3.5-flash-lite</code> (or pick <code>gemini-3.8-flash</code>), and click <b>🔌 Test &amp; Connect</b>. You can also choose OpenAI, Claude, or Grok — the key-page link updates with the provider. A green <b>✓ Connected</b> badge means you are signed in — it stays after a reload until you change the key or click <b>Disconnect</b>. The key stays in this browser only and is never written into a JSON backup. If the AI call fails (CORS, a busy 500/503, a bad key, or no network), the Offline Smart Engine answers instead and tells you why (for a temporary Gemini outage, try again or switch between <code>gemini-3.5-flash-lite</code> and <code>gemini-3.8-flash</code>).</li>
         <li><b>📋 Copy for any AI:</b> In the Ask Schedule drawer, this copies your question plus a stripped schedule summary (no CRNs or employee IDs) so you can paste it into ChatGPT, Grok, Claude, or Gemini where you are already signed in — no API key needed.</li>
@@ -622,6 +624,7 @@
           <tr><td>See one semester’s student timetable</td><td><b>Cohort</b> filter, or ask “Show Semester 2 schedule” (that means Semester 2 (AAS))</td></tr>
           <tr><td>Review or reset the official degree-plan cohorts</td><td><b>⚙ Settings → Student Cohorts</b>, or <b>Reset to OSUIT 2026–27 degree plan</b></td></tr>
           <tr><td>Assign a class (or elective) to a student cohort</td><td>The Student Cohort box in the editor, or ask “Assign ETDE 2183 to Semester 5”</td></tr>
+          <tr><td>Give a class to another instructor or move it</td><td>Ask “give it to Matthew”, “move it to TR 10:00”, or “remove it” (it remembers the last class)</td></tr>
           <tr><td>Enter cohort headcounts and see how many sections you need</td><td><b>👥 Cohort Sizes</b>, or <b>⚙ Settings → Student Cohorts</b> (default cap 12; Online / Internships uncapped)</td></tr>
           <tr><td>Add or trim sections from a cohort headcount</td><td>Enter counts in <b>👥 Cohort Sizes</b> (auto-sync is on), or press <b>🔄 Apply &amp; Refresh Calendar</b> / toolbar <b>🔄 Refresh</b></td></tr>
           <tr><td>Add a class from Ask Schedule (offline or Gemini)</td><td>Ask “add a Circuits I class” or “add ETDE 2113” — it is placed on the calendar and hours update (or tap <b>✅ Add &amp; Refresh Calendar</b>)</td></tr>
@@ -661,8 +664,8 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=25"></script>
-<script src="js/demo.js?v=25"></script>
-<script src="js/app.js?v=25"></script>
+<script src="js/core.js?v=26"></script>
+<script src="js/demo.js?v=26"></script>
+<script src="js/app.js?v=26"></script>
 </body>
 </html>

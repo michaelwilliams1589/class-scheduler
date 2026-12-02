@@ -862,7 +862,7 @@
         if (!datesOverlap(a, b)) continue;
         var shared = a.days.filter(function (d) { return b.days.indexOf(d) >= 0; });
         if (a.roomKey && a.roomKey === b.roomKey) out.push({ type: 'room', a: ms[i].row.id, b: ms[j].row.id, days: shared, label: 'Room ' + (a.bld ? a.bld + ' ' : '') + a.room });
-        if (a.instKey && a.instKey === b.instKey) out.push({ type: 'instructor', a: ms[i].row.id, b: ms[j].row.id, days: shared, label: a.instName });
+        if (instKeysMatch(a.instKey, b.instKey)) out.push({ type: 'instructor', a: ms[i].row.id, b: ms[j].row.id, days: shared, label: a.instName });
       }
     }
     var pairs = hardCohortCoursePairs(cohortSectionsByCourse(model, settings));
@@ -1639,7 +1639,7 @@
       if (!m.scheduled) return;
       if (!overlaps(cand, m)) return;
       if (cand.roomKey && cand.roomKey === m.roomKey) n++;
-      if (cand.instKey && cand.instKey === m.instKey) n++;
+      if (instKeysMatch(cand.instKey, m.instKey, cand.first, cand.last)) n++;
     });
     if (cand.cohort && !isInternshipRow(model, row) && !isOnlineOrTbaRow(model, row)) n += cohortHardCountForCandidate(model, cand, settings);
     var nm = rowInstructorNames(model, row);
@@ -1915,6 +1915,33 @@
     first = String(first || '').trim(); last = String(last || '').trim();
     return (last || first) ? 'nm:' + (last + '|' + first).toLowerCase() : '';
   }
+  function parseInstKey(k) {
+    k = String(k || '');
+    if (k.indexOf('nm:') !== 0) return null;
+    var parts = k.slice(3).split('|');
+    return { last: parts[0] || '', first: parts.slice(1).join('|') || '' };
+  }
+  /** Same person even when one record has only a first name and another has a last name too (e.g. Matthew vs Matthew Williams). */
+  function instKeysMatch(aKey, bKey, aFirst, aLast) {
+    if (aKey && bKey && aKey === bKey) return true;
+    var a = parseInstKey(aKey);
+    if (!a) a = { first: String(aFirst || '').trim().toLowerCase(), last: String(aLast || '').trim().toLowerCase() };
+    var b = parseInstKey(bKey);
+    if (!a || !b) return false;
+    if (a.first && b.first && a.first === b.first && (!a.last || !b.last || a.last === b.last)) return true;
+    return false;
+  }
+  function preferScheduledInstructor(model, inst) {
+    if (!inst || !model) return inst;
+    var first = askNorm(inst.first), last = askNorm(inst.last), found = null;
+    (model.rows || []).forEach(function (row) {
+      var n = instructorNameOf(model, row);
+      if (!first || askNorm(n.first) !== first) return;
+      if (last && n.last && askNorm(n.last) !== last) return;
+      if (!found || (n.last && !found.last)) found = n;
+    });
+    return found || inst;
+  }
   function roomKeyOf(bld, room) {
     bld = String(bld || '').trim(); room = String(room || '').trim();
     if (!room || /^(online|tba|web|n\/?a)$/i.test(room)) return '';
@@ -2096,7 +2123,8 @@
       first: inst.first, last: inst.last, timeOfDay: opts.timeOfDay || '',
       anchors: opts.anchors, rules: opts.rules || (settings && settings.seat) || {},
       settings: settings, cohort: course.cohort || opts.cohort || '', share: 1,
-      strictCohort: opts.strictCohort !== false
+      strictCohort: opts.strictCohort !== false, exceptId: opts.exceptId,
+      pattern: opts.pattern || '', start: opts.start, building: opts.building, room: opts.room
     });
     var open = placements.filter(function (p) { return p.conflicts === 0; });
     return (open.length ? open : [])[0] || null;
@@ -2190,8 +2218,260 @@
     applied.plan = plan;
     return applied;
   }
+
+  function rowByIdOf(model, id) {
+    if (!model || id == null) return null;
+    var n = +id;
+    return (model.rows || []).find(function (r) { return r.id === id || r.id === n; }) || null;
+  }
+  function instructorNameOf(model, row) {
+    var f = String(get(model, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME') || '').trim();
+    var l = String(get(model, row, 'PRIMARY_INSTRUCTOR_LAST_NAME') || '').trim();
+    return { first: f, last: l, instKey: instKeyOf(f, l), label: (f + ' ' + l).trim(), key: (l + '|' + f).toLowerCase() };
+  }
+  function askSectionSnapshot(model, row, settings) {
+    if (!row) return null;
+    var m = meetingOf(model, row);
+    var inst = instructorNameOf(model, row);
+    return {
+      rowId: row.id,
+      course: courseKey(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER')),
+      subject: String(get(model, row, 'SUBJECT') || ''),
+      number: String(get(model, row, 'COURSE_NUMBER') || ''),
+      title: courseName(model, row),
+      first: inst.first, last: inst.last, instructor: inst.label, instKey: inst.instKey,
+      days: m.days.join(''), begin: m.b, end: m.e,
+      startLabel: m.b != null ? fmt12(m.b) : '', endLabel: m.e != null ? fmt12(m.e) : '',
+      building: m.bld || '', room: m.room || '',
+      scheduled: !!m.scheduled,
+      cohort: cohortOf(model, row, settings) || '',
+      method: String(get(model, row, 'INSTRUCTION_METHOD_DESC') || '')
+    };
+  }
+  function hoursOfTotals(tot, first, last) {
+    var k = (String(last || '').trim() + '|' + String(first || '').trim()).toLowerCase();
+    return (tot && tot[k] && tot[k].hours) ? tot[k].hours : 0;
+  }
+  function formatHoursDelta(before, after) {
+    var keys = {}, bits = [];
+    Object.keys(before || {}).forEach(function (k) { keys[k] = 1; });
+    Object.keys(after || {}).forEach(function (k) { keys[k] = 1; });
+    Object.keys(keys).forEach(function (k) {
+      var b = (before[k] && before[k].hours) || 0, a = (after[k] && after[k].hours) || 0;
+      if (b === a) return;
+      var e = after[k] || before[k] || {};
+      var name = ((e.first || '') + ' ' + (e.last || '')).trim() || 'Instructor';
+      bits.push(name + ' ' + b + 'h→' + a + 'h');
+    });
+    return bits.join(', ');
+  }
+  function formatAskActionConfirm(action, hoursText) {
+    if (!action) return '';
+    var label = action.label || ((action.subject && action.number) ? (action.subject + ' ' + action.number) : (action.course || 'section'));
+    var who = ((action.first || '') + ' ' + (action.last || '')).trim();
+    var body = '';
+    if (action.type === 'reassign_section') body = 'Reassigned ' + label + (who ? ' → ' + who : '');
+    else if (action.type === 'move_section' || action.type === 'update_section') body = 'Moved ' + label + (action.days ? ' to ' + action.days : '') + (action.begin != null ? ' ' + fmt12(action.begin) : '');
+    else if (action.type === 'add_section') body = 'Added ' + label + (who ? ' for ' + who : '') + (action.days ? ' · ' + action.days : '') + (action.begin != null ? ' ' + fmt12(action.begin) : '');
+    else if (action.type === 'delete_section') body = 'Removed ' + label;
+    else if (action.type === 'toggle_hybrid') body = 'Updated delivery for ' + label;
+    else return hoursText || '';
+    return '✅ ' + body + (hoursText ? ' · ' + hoursText : '');
+  }
+  function extractSchedulerAction(text) {
+    var raw = String(text || '');
+    var m = raw.match(/```(?:scheduler-action|json)\s*([\s\S]*?)```/i);
+    if (!m) {
+      m = raw.match(/(\{[\s\S]*"type"\s*:\s*"(?:add_section|toggle_hybrid|delete_section|update_section|move_section|reassign_section|convert_mw|filter_cohort|assign_cohort)"[\s\S]*\})/);
+    }
+    if (!m) return { action: null, text: raw.trim() };
+    var action = null;
+    try { action = JSON.parse(m[1]); } catch (err) { action = null; }
+    var visible = (raw.slice(0, m.index) + raw.slice(m.index + m[0].length)).replace(/\n{3,}/g, '\n\n').trim();
+    return { action: action, text: visible };
+  }
+  function lastAskRowFromOpts(model, opts) {
+    opts = opts || {};
+    if (opts.lastAskSection && opts.lastAskSection.rowId != null) {
+      var r0 = rowByIdOf(model, opts.lastAskSection.rowId);
+      if (r0) return r0;
+    }
+    if (opts.lastAskRowId != null) return rowByIdOf(model, opts.lastAskRowId);
+    return null;
+  }
+  function instructorsMentionedInHistory(opts, model, extras) {
+    var hist = (opts && opts.askHistory) || [];
+    var hits = [];
+    for (var i = hist.length - 1; i >= 0; i--) {
+      hits = matchInstructors(hist[i] && hist[i].text, model, extras);
+      if (hits.length) return hits;
+    }
+    return [];
+  }
+  function possessiveInstructor(q, model, extras) {
+    var nq = askNorm(q), people = knownInstructors(model, extras), hits = [];
+    people.forEach(function (p) {
+      var first = askNorm(p.first), last = askNorm(p.last), score = 0;
+      if (first && first.length > 2 && new RegExp('\\b' + escapeRe(first) + ' s\\b').test(nq)) score = 80;
+      else if (last && last.length > 2 && new RegExp('\\b' + escapeRe(last) + ' s\\b').test(nq)) score = 60;
+      if (score) hits.push({ score: score, first: p.first, last: p.last, instKey: p.instKey, label: p.label, key: p.key });
+    });
+    hits.sort(function (a, b) { return b.score - a.score; });
+    return hits[0] || null;
+  }
+  function instructorsForReassign(question, model, extras, opts) {
+    var q = askNorm(question);
+    var toM = q.match(/\bto\s+(.+)$/);
+    var toQ = toM ? String(toM[1] || '').replace(/\b(his|her|their)(?: schedule)?\b/g, '').trim() : '';
+    var to = toQ ? matchInstructors(toQ, model, extras) : [];
+    if (!to.length && (/\b(his|her|their)\b/.test(q) || !toM)) to = instructorsMentionedInHistory(opts, model, extras);
+    if (!to.length) to = matchInstructors(q, model, extras);
+    var beforeTo = toM ? q.slice(0, toM.index) : q;
+    var fromPoss = possessiveInstructor(question, model, extras) || possessiveInstructor(beforeTo, model, extras);
+    var from = fromPoss ? [fromPoss] : matchInstructors(beforeTo, model, extras);
+    if (to[0]) {
+      to[0] = preferScheduledInstructor(model, to[0]);
+      from = from.filter(function (p) { return !instKeysMatch(p.instKey, to[0].instKey, p.first, p.last); });
+      if (to.length > 1 && !toM) {
+        // "give it to matthew" should not treat a second same-score name as the source
+        to = [to[0]];
+      }
+    }
+    if (from[0]) from[0] = preferScheduledInstructor(model, from[0]);
+    return { to: to[0] || null, from: from[0] || null, toList: to, fromList: from };
+  }
+  function isReassignAsk(q) {
+    q = askNorm(q);
+    if (/\b(which\s*ever|whichever|whatever)\b/.test(q) && /\bfit/.test(q)) return true;
+    if (/\b(give|hand|reassign|re assign|transfer)\b/.test(q) && /\bto\b/.test(q)) return true;
+    if (/\bswitch\b/.test(q) && /\bto\b/.test(q) && !/\bmwf\b/.test(q)) return true;
+    if (/\bassign\b/.test(q) && /\bto\b/.test(q) && !/\bsemester\b|\bcohort\b/.test(q)) return true;
+    if (/\bone of\b/.test(q) && /\b(class|section|course)/.test(q) && /\bto\b/.test(q)) return true;
+    return false;
+  }
+  function applyMeetingFields(model, row, action) {
+    if (!row || !action) return;
+    if (action.days) applyDays(model, row, action.days);
+    if (action.beginHHMM || action.begin != null) set(model, row, 'BEGIN_TIME', action.beginHHMM || toHHMM(action.begin));
+    if (action.endHHMM || action.end != null) set(model, row, 'END_TIME', action.endHHMM || toHHMM(action.end));
+    if (action.building != null && String(action.building).trim() !== '') set(model, row, 'BUILDING', action.building);
+    if (action.room != null && String(action.room).trim() !== '') set(model, row, 'ROOM', action.room);
+    if (action.method) set(model, row, 'INSTRUCTION_METHOD_DESC', action.method);
+    if (action.first != null) set(model, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME', action.first);
+    if (action.last != null) set(model, row, 'PRIMARY_INSTRUCTOR_LAST_NAME', action.last);
+  }
+  function candidateSlotConflicts(model, row, inst, settings) {
+    var m = meetingOf(model, row);
+    if (!m.scheduled) return { n: 0, inst: 0, room: 0, cohort: 0, avail: 0, unscheduled: true };
+    var cand = {
+      days: m.days.slice(), b: m.b, e: m.e, sd: m.sd, ed: m.ed,
+      instKey: inst.instKey, roomKey: m.roomKey, first: inst.first, last: inst.last,
+      courseKey: courseKeyOfRow(model, row), cohort: cohortOf(model, row, settings),
+      exceptId: row.id
+    };
+    return slotConflicts(model, cand, settings);
+  }
+  function isEligibleAutoReassign(model, row, settings) {
+    var prot = sectionIsProtectedFromTrim(model, row, settings || {});
+    if (prot.protected) return false;
+    if (isInternshipRow(model, row) || isOnlineOrTbaRow(model, row) || isEveningMeeting(model, row)) return false;
+    return true;
+  }
+  function planReassignForInstructor(model, settings, toInst, opts) {
+    opts = opts || {};
+    var rules = Object.assign({}, SEAT_DEFAULTS, opts.rules || (settings && settings.seat) || {});
+    var lastRow = lastAskRowFromOpts(model, opts);
+    var fitBest = !!opts.fitBest;
+    var fromInst = opts.fromInst || null;
+    var courseKeyStr = opts.courseKey || '';
+    var rows = [];
+    function addRowCand(row) {
+      if (!row || rows.some(function (r) { return r.id === row.id; })) return;
+      rows.push(row);
+    }
+    if (!fitBest && lastRow && !courseKeyStr && !fromInst) addRowCand(lastRow);
+    if (courseKeyStr || fromInst) {
+      findExistingSections(model, courseKeyStr, fromInst).forEach(addRowCand);
+    }
+    if (fitBest || (!rows.length && (fromInst || lastRow))) {
+      if (lastRow && !fromInst) {
+        var owner = instructorNameOf(model, lastRow);
+        if (owner.instKey && (!toInst || owner.instKey !== toInst.instKey)) findExistingSections(model, '', owner).forEach(addRowCand);
+      }
+      if (!rows.length || fitBest) {
+        var tot = instructorTotals(model, { rules: rules });
+        var target = rules.target || 15;
+        var people = knownInstructors(model, opts.instructors);
+        var sources = fromInst ? [fromInst] : people.filter(function (p) {
+          if (toInst && instKeysMatch(p.instKey, toInst.instKey, p.first, p.last)) return false;
+          return tot[p.key] && tot[p.key].hours > target;
+        }).sort(function (a, b) { return tot[b.key].hours - tot[a.key].hours; });
+        sources.forEach(function (p) { findExistingSections(model, courseKeyStr, p).forEach(addRowCand); });
+      }
+    }
+    if (!rows.length && lastRow) addRowCand(lastRow);
+    var scored = [];
+    rows.forEach(function (row) {
+      if (toInst) { var owner = instructorNameOf(model, row); if (instKeysMatch(owner.instKey, toInst.instKey, owner.first, owner.last)) return; }
+      if ((fitBest || rows.length > 1) && !isEligibleAutoReassign(model, row, settings) && row !== lastRow) return;
+      var same = candidateSlotConflicts(model, row, toInst, settings);
+      var info = catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'));
+      var entry = { row: row, snap: askSectionSnapshot(model, row, settings), same: same, placement: null, moved: false, conflicts: same.n };
+      if (same.n && (opts.autoPlace !== false)) {
+        var place = bestPlacementForInstructor(model, settings, {
+          key: courseKeyOfRow(model, row),
+          subj: get(model, row, 'SUBJECT'),
+          num: get(model, row, 'COURSE_NUMBER'),
+          info: info,
+          cohort: cohortOf(model, row, settings)
+        }, toInst, { anchors: opts.anchors, rules: rules, exceptId: row.id });
+        if (place && place.conflicts === 0) {
+          entry.placement = place;
+          entry.moved = true;
+          entry.conflicts = 0;
+        }
+      }
+      var preferLast = lastRow && row.id === lastRow.id ? 8 : 0;
+      var sameBonus = (!entry.moved && entry.conflicts === 0) ? 20 : 0;
+      var moveBonus = (entry.moved && entry.conflicts === 0) ? 10 : 0;
+      entry.score = sameBonus + moveBonus + preferLast - (entry.conflicts * 50);
+      scored.push(entry);
+    });
+    scored.sort(function (a, b) { return b.score - a.score; });
+    var best = scored.filter(function (e) { return e.conflicts === 0; })[0] || scored[0] || null;
+    return { best: best, options: scored, to: toInst };
+  }
+  function buildReassignAction(model, entry, toInst, settings, rules) {
+    var row = entry.row, snap = entry.snap || askSectionSnapshot(model, row, settings);
+    var from = instructorNameOf(model, row);
+    var days = snap.days, begin = snap.begin, end = snap.end, building = snap.building, room = snap.room;
+    if (entry.moved && entry.placement) {
+      days = entry.placement.days;
+      begin = entry.placement.start;
+      end = entry.placement.end;
+      building = entry.placement.building;
+      room = entry.placement.room;
+    }
+    var before = instructorTotals(model, { rules: rules });
+    var add = loadHours(catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER')), get(model, row, 'PERCENTAGE_OF_RESPONSIBILITY'), rules);
+    var fromBefore = hoursOfTotals(before, from.first, from.last);
+    var toBefore = hoursOfTotals(before, toInst.first, toInst.last);
+    return {
+      type: 'reassign_section',
+      rowId: row.id,
+      course: snap.course, subject: snap.subject, number: snap.number, title: snap.title, label: snap.title || snap.course,
+      first: toInst.first, last: toInst.last,
+      fromFirst: from.first, fromLast: from.last, fromLabel: from.label,
+      days: days, begin: begin, end: end, beginHHMM: begin != null ? toHHMM(begin) : '', endHHMM: end != null ? toHHMM(end) : '',
+      building: building || '', room: room || '',
+      moved: !!entry.moved, conflicts: entry.conflicts || 0,
+      loadFromBefore: fromBefore, loadFromAfter: Math.round((fromBefore - add) * 100) / 100,
+      loadToBefore: toBefore, loadToAfter: Math.round((toBefore + add) * 100) / 100
+    };
+  }
+
   function isCalendarAskAction(action) {
-    return !!(action && /^(add_section|delete_section|toggle_hybrid|convert_mw|assign_cohort|filter_cohort)$/.test(action.type));
+    return !!(action && /^(add_section|delete_section|toggle_hybrid|convert_mw|assign_cohort|filter_cohort|reassign_section|move_section|update_section)$/.test(action.type));
   }
   function askActionConflicts(action) {
     if (!action) return 1;
@@ -2250,13 +2530,31 @@
     if (action.type === 'delete_section') {
       var id = action.rowId;
       if (id == null) return { ok: false, error: 'No section to remove.' };
-      var row = (model.rows || []).find(function (r) { return r.id === id; });
+      var row = rowByIdOf(model, id);
       if (opts.settings && row) {
         var prot = sectionIsProtectedFromTrim(model, row, opts.settings);
         if (prot.protected) return { ok: false, error: 'That section is protected (' + prot.reason + ') and was not removed.', protected: true };
       }
       var ok = removeRow(model, id);
       return { ok: ok, type: action.type, id: id };
+    }
+    if (action.type === 'reassign_section' || action.type === 'move_section' || action.type === 'update_section' || action.type === 'toggle_hybrid') {
+      var mid = action.rowId;
+      if (mid == null) return { ok: false, error: 'No section to update.' };
+      var mrow = rowByIdOf(model, mid);
+      if (!mrow) return { ok: false, error: 'That section is no longer on the schedule.' };
+      if (action.type === 'toggle_hybrid') {
+        var share = action.share != null ? +action.share : 0.5;
+        set(model, mrow, 'INSTRUCTION_METHOD_DESC', action.method || methodFromShare(Math.round(share * 100)));
+        var mt0 = meetingOf(model, mrow);
+        if (mt0.b != null && mt0.days.length) {
+          var se = calcSeatEnd(mt0.b, mt0.days.length, catalogInfo(get(model, mrow, 'SUBJECT'), get(model, mrow, 'COURSE_NUMBER')), { weeks: (opts.rules && opts.rules.weeks) || SEAT_DEFAULTS.weeks, share: share, rules: opts.rules || SEAT_DEFAULTS });
+          if (se && se.end != null) set(model, mrow, 'END_TIME', toHHMM(se.end));
+        }
+        return { ok: true, type: action.type, id: mrow.id, row: mrow };
+      }
+      applyMeetingFields(model, mrow, action);
+      return { ok: true, type: action.type, id: mrow.id, row: mrow, moved: !!action.moved };
     }
     return { ok: false, error: 'Unsupported action.' };
   }
@@ -2322,6 +2620,9 @@
       bld = maybeBld; room = rm[2].toUpperCase();
     }
     var askedCohort = extractCohortFromQuestion(q, settings, model);
+    var itRef = /\b(it|that|this|the (?:class|section|one))\b/.test(q);
+    var fitBest = /\b(which\s*ever|whichever|whatever)\b/.test(q) && /\bfit/.test(q);
+    var putIt = /\bput\b/.test(q) && itRef && !!(bld || room || pattern || start != null) && !/\b(add|create|insert|schedule)\b/.test(q) && !/\bclass for\b/.test(q);
     var intent = 'unknown';
     if (/\b(convert|change|make|turn|flip|switch)\b/.test(q) && /\bmw\b/.test(q) && /\bmwf\b/.test(q) && !/\badd\b/.test(q) && !/\bclass for\b/.test(q) && !/\bcohort\b|\bsemester\b/.test(q)) intent = 'convert_mw';
     else if ((/\b(assign|set|map)\b/.test(q) || (/\bput\b/.test(q) && /\bto\b/.test(q))) && askedCohort && !/\bclass for\b/.test(q) && !/\bwhere\b|\bfit\b/.test(q)) intent = 'assign_cohort';
@@ -2337,14 +2638,16 @@
     else if (/\b(show|list|what('s| is))\b/.test(q) && /\bschedule\b/.test(q) && !/\bfiber|plc|class for\b/.test(q)) intent = 'schedule';
     else if (/\brooms? (are )?open\b|\bwhen is\b.*\bfree\b|\bfree in\b|\bopen(?:\s+at)?\b/.test(q) && !/\bwho has room\b/.test(q)) intent = 'rooms';
     else if ((hybrid || fullTime || online) && change && !action && !/\badd\b/.test(q) && !/\bclass for\b/.test(q)) intent = 'hybrid';
-    else if (/\bmove\b/.test(q) && !action) intent = 'move';
+    else if ((/\bmove\b/.test(q) || putIt) && !/\b(add|create|insert)\b/.test(q)) intent = 'move';
     else if (/\b(remove|delete|drop)\b/.test(q) && !/\badd\b/.test(q) && !/\bdrop in\b/.test(q)) intent = 'delete';
+    else if (isReassignAsk(q)) intent = 'reassign';
     else if (action || findFit || /\bneed a\b|\bneed an\b|\bclass for\b/.test(q)) intent = 'place';
-    var autoApply = !!(action && intent === 'place') || intent === 'hybrid' || intent === 'move' || intent === 'delete' || intent === 'convert_mw' || intent === 'assign_cohort' || intent === 'show_cohort';
+    var autoApply = !!(action && intent === 'place') || intent === 'hybrid' || intent === 'move' || intent === 'delete' || intent === 'reassign' || intent === 'convert_mw' || intent === 'assign_cohort' || intent === 'show_cohort';
     return {
       raw: raw, q: q, intent: intent, autoApply: autoApply, action: action, findFit: findFit, change: change,
       hybrid: hybrid, fullTime: fullTime, online: online, share: share, pct: pct,
-      pattern: pattern, timeOfDay: timeOfDay, start: start, building: bld, room: room, cohort: askedCohort
+      pattern: pattern, timeOfDay: timeOfDay, start: start, building: bld, room: room, cohort: askedCohort,
+      itRef: itRef, fitBest: fitBest
     };
   }
   function cohortOverlapCountForCandidate(model, cand, settings) {
@@ -2367,7 +2670,7 @@
       if (cand.exceptId != null && other.id === cand.exceptId) return;
       var m = meetingOf(model, other);
       if (!m.scheduled || !overlaps(cand, m)) return;
-      if (cand.instKey && cand.instKey === m.instKey) inst++;
+      if (instKeysMatch(cand.instKey, m.instKey, cand.first, cand.last)) inst++;
       if (cand.roomKey && cand.roomKey === m.roomKey) room++;
     });
     var cohort = 0, cohortOverlap = 0;
@@ -2453,7 +2756,7 @@
         var en = isEveningStart(st) ? eveningEndFor(st, st + calc.duration) : clampMin(st + calc.duration);
         if (en <= st) return;
         rooms.forEach(function (rm) {
-          var cand = { days: days, b: st, e: en, instKey: instKey, roomKey: rm.key, sd: parseDate(sd), ed: parseDate(ed), courseKey: placeKey, cohort: placeCohort, first: req.first || '', last: req.last || '', strictCohort: !!req.strictCohort };
+          var cand = { days: days, b: st, e: en, instKey: instKey, roomKey: rm.key, sd: parseDate(sd), ed: parseDate(ed), courseKey: placeKey, cohort: placeCohort, first: req.first || '', last: req.last || '', strictCohort: !!req.strictCohort, exceptId: req.exceptId };
           var cf = slotConflicts(model, cand, placeSettings);
           var score = 0;
           if (cf.n) score -= 1000 * cf.n;
@@ -2750,10 +3053,61 @@
       result.answer = rm.answer; result.facts = rm.facts;
       return result;
     }
+    if (parsed.intent === 'reassign') {
+      var who = instructorsForReassign(question, model, opts.instructors, opts);
+      var toInst = who.to;
+      result.intent = 'reassign';
+      if (!toInst) {
+        result.answer = 'Who should I give it to? Try “give it to Matthew” or “give one of Amanda’s classes to Darrel.”';
+        return result;
+      }
+      var plan = planReassignForInstructor(model, opts.settings || opts, toInst, {
+        lastAskRowId: opts.lastAskRowId, lastAskSection: opts.lastAskSection, askHistory: opts.askHistory,
+        fromInst: who.from, courseKey: course ? course.key : '', fitBest: !!parsed.fitBest,
+        autoPlace: opts.autoPlace !== false, anchors: opts.anchors, rules: rules, instructors: opts.instructors
+      });
+      if (!plan.best) {
+        result.answer = 'I could not find a section to give to ' + toInst.label + '. Name the course, or add a class first.';
+        return result;
+      }
+      if (plan.best.conflicts) {
+        var conflictRow = plan.best.row;
+        result.autoApply = false;
+        result.action = buildReassignAction(model, plan.best, toInst, opts.settings || opts, rules);
+        result.action.conflicts = plan.best.conflicts;
+        var alts = findPlacements(model, {
+          key: courseKeyOfRow(model, conflictRow), subj: get(model, conflictRow, 'SUBJECT'), num: get(model, conflictRow, 'COURSE_NUMBER'),
+          info: catalogInfo(get(model, conflictRow, 'SUBJECT'), get(model, conflictRow, 'COURSE_NUMBER')),
+          first: toInst.first, last: toInst.last, anchors: opts.anchors, rules: rules,
+          settings: opts.settings || opts, exceptId: conflictRow.id, share: 1
+        }).filter(function (p) { return p.conflicts === 0; }).slice(0, 5);
+        result.options = alts;
+        result.answer = courseName(model, conflictRow) + ' overlaps ' + toInst.label + '’s schedule at its current time. I can move it to a free slot — pick one below, or turn Auto-place on and ask again.';
+        return result;
+      }
+      result.autoApply = true;
+      result.action = buildReassignAction(model, plan.best, toInst, opts.settings || opts, rules);
+      var hoursNote = toInst.label + ' ' + result.action.loadToBefore + 'h→' + result.action.loadToAfter + 'h';
+      if (result.action.fromLabel) hoursNote = result.action.fromLabel + ' ' + result.action.loadFromBefore + 'h→' + result.action.loadFromAfter + 'h, ' + hoursNote;
+      result.facts = { hours: hoursNote, rowId: result.action.rowId, to: toInst.label };
+      result.answer = (plan.best.moved
+        ? ('I can give ' + result.action.label + ' to ' + toInst.label + ' and move it to ' + formatSlot(plan.best.placement) + ' so it fits (' + hoursNote + ').')
+        : ('I can give ' + result.action.label + ' to ' + toInst.label + ' at its current time (' + hoursNote + ').'));
+      return result;
+    }
+
     if (parsed.intent === 'hybrid' || parsed.intent === 'move' || parsed.intent === 'delete') {
-      if (!course && !inst) { result.answer = 'Tell me which class (and instructor, if you can) to change.'; return result; }
-      var rows = findExistingSections(model, course ? course.key : '', inst);
-      if (!rows.length) { result.answer = 'I could not find a matching section on the schedule to change.'; return result; }
+      var lastRow = lastAskRowFromOpts(model, opts);
+      var rows = [];
+      if (course || inst) rows = findExistingSections(model, course ? course.key : '', inst);
+      if (lastRow && (parsed.itRef || !rows.length) && (!course || courseKeyOfRow(model, lastRow) === (course && course.key))) {
+        if (!rows.some(function (r) { return r.id === lastRow.id; })) rows = [lastRow].concat(rows);
+        else rows = [lastRow].concat(rows.filter(function (r) { return r.id !== lastRow.id; }));
+      }
+      if (!rows.length) {
+        result.answer = lastRow ? 'Tell me which class to change, or say “it” for the one we just placed.' : 'Tell me which class (and instructor, if you can) to change.';
+        return result;
+      }
       var row = rows[0], m = meetingOf(model, row);
       if (parsed.intent === 'delete') {
         var pick = pickDeletableSection(model, rows, opts.settings || opts);
@@ -2774,11 +3128,60 @@
         result.answer = 'I can switch ' + courseName(model, row) + ' to ' + (parsed.share >= 1 ? 'Full-Time (100% in-person)' : parsed.share <= 0 ? 'Online' : ('Hybrid ' + Math.round(parsed.share * 100) + '%')) + ' and recalculate the end time.';
         return result;
       }
-      result.answer = 'Say where to move ' + courseName(model, row) + ', for example “Move Amanda’s Fiber Optics class to TR 9:15.”';
+      if (!parsed.pattern && parsed.start == null && !parsed.building && !parsed.room) {
+        result.answer = 'Say where to move ' + courseName(model, row) + ', for example “Move it to TR 9:15” or “Put it in SET 007.”';
+        return result;
+      }
+      var daysPat = parsed.pattern || m.days.join('');
+      var startMin = parsed.start != null ? parsed.start : m.b;
+      if (startMin == null) {
+        result.answer = 'What start time should I use for ' + courseName(model, row) + '? Try “Move it to 10:00 AM.”';
+        return result;
+      }
+      var infoM = catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'));
+      var shareM = f2fShare(get(model, row, 'INSTRUCTION_METHOD_DESC'), null, rules);
+      var seM = calcSeatEnd(startMin, daysOf(daysPat).length, infoM, { weeks: termWeeks(null, null, rules.weeks), share: shareM, rules: rules });
+      var endMin = isEveningStart(startMin) ? eveningEndFor(startMin, startMin + (seM.duration || 180)) : (seM.end != null ? seM.end : startMin + (seM.duration || 90));
+      var bldM = parsed.building || m.bld || '', roomM = parsed.room || m.room || '';
+      var instM = instructorNameOf(model, row);
+      var candM = {
+        days: daysOf(daysPat), b: startMin, e: endMin, instKey: instM.instKey, roomKey: roomKeyOf(bldM, roomM),
+        first: instM.first, last: instM.last, courseKey: courseKeyOfRow(model, row), cohort: cohortOf(model, row, opts.settings || opts),
+        exceptId: row.id, sd: m.sd, ed: m.ed
+      };
+      var cfM = slotConflicts(model, candM, opts.settings || opts);
+      result.action = {
+        type: 'move_section', rowId: row.id, course: courseKeyOfRow(model, row), label: courseName(model, row),
+        first: instM.first, last: instM.last, days: daysPat, begin: startMin, end: endMin,
+        beginHHMM: toHHMM(startMin), endHHMM: toHHMM(endMin), building: bldM, room: roomM,
+        share: shareM, conflicts: cfM.n
+      };
+      if (cfM.n) {
+        result.autoApply = false;
+        var openM = findPlacements(model, {
+          key: courseKeyOfRow(model, row), subj: get(model, row, 'SUBJECT'), num: get(model, row, 'COURSE_NUMBER'),
+          info: infoM, first: instM.first, last: instM.last, pattern: parsed.pattern, start: parsed.start,
+          building: parsed.building, room: parsed.room, anchors: opts.anchors, rules: rules,
+          settings: opts.settings || opts, exceptId: row.id, share: shareM
+        }).filter(function (p) { return p.conflicts === 0; }).slice(0, 5);
+        result.options = openM;
+        result.answer = 'That time has ' + cfM.n + ' conflict' + (cfM.n === 1 ? '' : 's') + ' for ' + courseName(model, row) + '. Pick a free slot below, or I can leave it where it is.';
+        return result;
+      }
+      result.autoApply = true;
+      result.answer = 'I can move ' + courseName(model, row) + ' to ' + daysPat + ' ' + fmt12(startMin) + '–' + fmt12(endMin) + ((bldM || roomM) ? ' in ' + (bldM + ' ' + roomM).trim() : '') + ' (0 conflicts). Instructor hours stay the same unless delivery changes.';
       return result;
     }
 
     // place / find
+    if (!course) {
+      var lastForPlace = lastAskRowFromOpts(model, opts);
+      if (lastForPlace && (parsed.itRef || parsed.intent === 'place')) {
+        var ls = askSectionSnapshot(model, lastForPlace, opts.settings || opts);
+        course = { key: ls.course, subj: ls.subject, num: ls.number, title: ls.title, info: catalogInfo(ls.subject, ls.number) };
+        if (!inst) inst = instructorNameOf(model, lastForPlace);
+      }
+    }
     if (!course) {
       result.intent = 'place';
       result.answer = 'Which course? Try “Fiber Optics”, “ETDE 2183”, “PLC”, or another catalog name.';
@@ -2826,7 +3229,7 @@
     result.action = best.action;
     result.autoApply = !!parsed.autoApply;
     if (parsed.autoApply) {
-      result.answer = 'Placed ' + course.key + (course.title ? ' ' + course.title : '') + (inst ? ' for ' + inst.label : '') + ' on ' + formatSlot(best) + ' (0 instructor, room, or ' + (best.cohort ? best.cohort + ' student' : 'student-cohort') + ' conflicts' + loadNote + ').';
+      result.answer = 'Placed ' + course.key + (course.title ? ' ' + course.title : '') + (inst ? ' for ' + inst.label : '') + ' on ' + formatSlot(best) + ' (0 instructor, room, or ' + (best.cohort ? best.cohort + ' student' : 'student-cohort') + ' conflicts' + loadNote + ').' + (inst && best.addLoad ? ' ' + inst.label + ': ' + best.loadBefore + 'h → ' + best.loadAfter + 'h.' : '');
     } else {
       var alts = top.slice(0, 5).map(function (o, i) { return (i + 1) + '. ' + formatSlot(o) + (o.share < 1 ? ' · Hybrid ' + Math.round(o.share * 100) + '%' : ''); });
       result.answer = 'Best fit for ' + course.key + (course.title ? ' (' + course.title + ')' : '') + (inst ? ' with ' + inst.label : '') + ' is ' + formatSlot(best) + ' (0 instructor, room, or ' + (best.cohort ? best.cohort + ' student' : 'student-cohort') + ' conflicts' + loadNote + '). Other open slots: ' + alts.join('; ') + '.';
@@ -3015,10 +3418,39 @@
     return clean ? ('Couldn’t connect to ' + name + ': ' + clean) : ('Couldn’t connect to ' + name + '.');
   }
   var DEFAULT_EXTERNAL_AI_QUESTION = 'Please review this class schedule and suggest conflict-free placements. Prefer MWF or TR daytime times, and avoid instructor, room, and student-cohort conflicts.';
-  function formatAskPromptForExternalAI(question, summary) {
+  function formatAskPromptForExternalAI(question, summary, opts) {
+    opts = opts || {};
     var q = String(question || '').trim() || DEFAULT_EXTERNAL_AI_QUESTION;
     var body = (summary && typeof summary === 'string') ? summary : JSON.stringify(summary || {}, null, 2);
-    return 'You are helping schedule college classes for an OSUIT Instrumentation & Automation department.\n\nQuestion:\n' + q + '\n\nSchedule summary (no CRNs or employee IDs):\n' + body;
+    var hist = (opts.askHistory || []).slice(-10).map(function (t) {
+      var role = (t && t.role) === 'assistant' ? 'Assistant' : 'User';
+      return role + ': ' + String((t && t.text) || '').slice(0, 500);
+    }).filter(function (line) { return line.length > 10; });
+    var last = opts.lastAskSection || null;
+    var lastLine = '';
+    if (last && (last.course || last.title || last.rowId != null)) {
+      lastLine = (last.course || '') + (last.title && last.title !== last.course ? ' ' + last.title : '') +
+        (last.instructor ? ', currently ' + last.instructor : '') +
+        (last.days ? ', ' + last.days : '') +
+        (last.startLabel ? ' ' + last.startLabel : '') +
+        (last.endLabel ? '–' + last.endLabel : '') +
+        ((last.building || last.room) ? ' in ' + ((last.building || '') + ' ' + (last.room || '')).trim() : '') +
+        (last.rowId != null ? ' (rowId ' + last.rowId + ')' : '');
+    }
+    var protocol = 'You are helping schedule college classes for an OSUIT Instrumentation & Automation department.\n' +
+      'Answer briefly in plain English. Never invent CRNs, employee IDs, internships, or classes that were not discussed.\n' +
+      'When the user asks to add, reassign, move, drop/remove, or rebalance a section, also output one fenced scheduler-action JSON block in this exact form:\n\n' +
+      '```scheduler-action\n' +
+      '{ "type": "reassign_section", "rowId": 12, "first": "Matthew", "last": "Williams" }\n' +
+      '```\n\n' +
+      'Supported types: add_section, reassign_section, move_section, delete_section, toggle_hybrid, convert_mw, filter_cohort, assign_cohort.\n' +
+      'For add_section include subject, number, title, first, last, days (prefer MWF or TR unless the user asked for MW), beginHHMM, endHHMM, building, room, and share (0 to 1).\n' +
+      'For reassign_section / move_section / delete_section include rowId when you know it. If the user says "it", "that", or "whichever one fits", use the last acted-on section below and do not ask them to re-specify the course.\n' +
+      'Prefer conflict-free MWF or TR daytime anchor times. Avoid instructor, room, and student-cohort conflicts. Honor Carlos’s earliest start of 9:00 AM. Mention before→after teaching hours for affected instructors.\n';
+    var extra = '';
+    if (hist.length) extra += '\nConversation so far:\n' + hist.join('\n') + '\n';
+    if (lastLine) extra += '\nLast acted-on section:\n' + lastLine + '\n';
+    return protocol + extra + '\nQuestion:\n' + q + '\n\nSchedule summary (no CRNs or employee IDs):\n' + body;
   }
 
   var Core = {
@@ -3026,7 +3458,7 @@
     norm: norm, buildMap: buildMap, parseTime: parseTime, parseHM: parseHM, toHHMM: toHHMM, clampMin: clampMin, toColon: toColon, fmt12: fmt12, fmtDur: fmtDur, formatTimeOut: formatTimeOut,
     parseAnchorList: parseAnchorList, parseDate: parseDate, formatDateOut: formatDateOut, fmtDateShort: fmtDateShort,
     modelFromAOA: modelFromAOA, normalizeRow: normalizeRow, get: get, set: set, meetingOf: meetingOf, courseName: courseName,
-    DEFAULT_COHORTS: DEFAULT_COHORTS, DEFAULT_COHORT_MAP: DEFAULT_COHORT_MAP, officialCohortName: officialCohortName, isEmptyCohortMap: isEmptyCohortMap, seedCohortSettings: seedCohortSettings, cohortNameList: cohortNameList, cohortNameOf: cohortNameOf, canonicalCohortName: canonicalCohortName, shortCohort: shortCohort, cohortOf: cohortOf, DEFAULT_COHORT_CAP: DEFAULT_COHORT_CAP, DEFAULT_INSTRUCTOR_RULES: DEFAULT_INSTRUCTOR_RULES, cohortStudentsMap: cohortStudentsMap, studentsInCohort: studentsInCohort, cohortCapOf: cohortCapOf, sectionsNeeded: sectionsNeeded, seedInstructorRules: seedInstructorRules, instructorRulesOf: instructorRulesOf, ruleMatchesInstructor: ruleMatchesInstructor, instructorRuleFor: instructorRuleFor, earliestStartMin: earliestStartMin, availabilityConflictN: availabilityConflictN, availabilityMessage: availabilityMessage, sectionIsProtectedFromTrim: sectionIsProtectedFromTrim, uniqueCourseSections: uniqueCourseSections, cohortSectionNeeds: cohortSectionNeeds, planCohortTrim: planCohortTrim, applyCohortTrim: applyCohortTrim, planCohortSync: planCohortSync, applyCohortSync: applyCohortSync, syncCohortSections: syncCohortSections, rankedInstructorsForCourse: rankedInstructorsForCourse, mergeAskResult: mergeAskResult, applyScheduleAction: applyScheduleAction, isCalendarAskAction: isCalendarAskAction, askActionConflicts: askActionConflicts, combineSections: combineSections, otherSectionsOfCourse: otherSectionsOfCourse, sectionSnapshot: sectionSnapshot, autoCohortForNumber: autoCohortForNumber, autoGroupCohorts: autoGroupCohorts, extractCohortFromQuestion: extractCohortFromQuestion, resolveCohortSettings: resolveCohortSettings, canCohortTakeBoth: canCohortTakeBoth, findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,
+    DEFAULT_COHORTS: DEFAULT_COHORTS, DEFAULT_COHORT_MAP: DEFAULT_COHORT_MAP, officialCohortName: officialCohortName, isEmptyCohortMap: isEmptyCohortMap, seedCohortSettings: seedCohortSettings, cohortNameList: cohortNameList, cohortNameOf: cohortNameOf, canonicalCohortName: canonicalCohortName, shortCohort: shortCohort, cohortOf: cohortOf, DEFAULT_COHORT_CAP: DEFAULT_COHORT_CAP, DEFAULT_INSTRUCTOR_RULES: DEFAULT_INSTRUCTOR_RULES, cohortStudentsMap: cohortStudentsMap, studentsInCohort: studentsInCohort, cohortCapOf: cohortCapOf, sectionsNeeded: sectionsNeeded, seedInstructorRules: seedInstructorRules, instructorRulesOf: instructorRulesOf, ruleMatchesInstructor: ruleMatchesInstructor, instructorRuleFor: instructorRuleFor, earliestStartMin: earliestStartMin, availabilityConflictN: availabilityConflictN, availabilityMessage: availabilityMessage, sectionIsProtectedFromTrim: sectionIsProtectedFromTrim, uniqueCourseSections: uniqueCourseSections, cohortSectionNeeds: cohortSectionNeeds, planCohortTrim: planCohortTrim, applyCohortTrim: applyCohortTrim, planCohortSync: planCohortSync, applyCohortSync: applyCohortSync, syncCohortSections: syncCohortSections, rankedInstructorsForCourse: rankedInstructorsForCourse, mergeAskResult: mergeAskResult, applyScheduleAction: applyScheduleAction, isCalendarAskAction: isCalendarAskAction, askActionConflicts: askActionConflicts, askSectionSnapshot: askSectionSnapshot, extractSchedulerAction: extractSchedulerAction, formatHoursDelta: formatHoursDelta, hoursOfTotals: hoursOfTotals, instKeysMatch: instKeysMatch, formatAskActionConfirm: formatAskActionConfirm, isReassignAsk: isReassignAsk, instructorsForReassign: instructorsForReassign, planReassignForInstructor: planReassignForInstructor, combineSections: combineSections, otherSectionsOfCourse: otherSectionsOfCourse, sectionSnapshot: sectionSnapshot, autoCohortForNumber: autoCohortForNumber, autoGroupCohorts: autoGroupCohorts, extractCohortFromQuestion: extractCohortFromQuestion, resolveCohortSettings: resolveCohortSettings, canCohortTakeBoth: canCohortTakeBoth, findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,
     parseDelimited: parseDelimited, looksLikeHeader: looksLikeHeader, parsePaste: parsePaste, modelToTSV: modelToTSV,
     looksLikeBannerSearch: looksLikeBannerSearch, parseBannerSearch: parseBannerSearch, shortBuilding: shortBuilding, decodeHtml: decodeHtml,
     EVENING_START: EVENING_START, EVENING_BLOCK_START: EVENING_BLOCK_START, EVENING_BLOCK_END: EVENING_BLOCK_END, isEveningStart: isEveningStart, isEveningMeeting: isEveningMeeting, eveningEndFor: eveningEndFor, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,

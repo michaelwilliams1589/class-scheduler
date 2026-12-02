@@ -689,3 +689,6 @@ body.ask-open .app { margin-right: min(420px, 100vw); }
   .ir-row { grid-template-columns: 1fr 1fr; }
   .size-drawer { width: 100vw; }
 }
+
+.ask-msg.bot .ask-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; padding: 7px 9px; border-radius: 8px; background: color-mix(in srgb, var(--ok, #1b7f4e) 14%, var(--panel)); border: 1px solid color-mix(in srgb, var(--ok, #1b7f4e) 40%, var(--border)); font-size: 12.5px; font-weight: 600; }
+.ask-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

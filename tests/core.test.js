@@ -1761,4 +1761,168 @@ t('cohort auto-add does not stack a new Sem 2 section on top of another Sem 2 cl
   });
 });
 
+
+t('parseAsk understands give/move/remove follow-ups and does not break cohort assign', () => {
+  assert.strictEqual(C.parseAsk('can you give it to matthew').intent, 'reassign');
+  assert.ok(C.parseAsk('can you give it to matthew').itRef);
+  assert.strictEqual(C.parseAsk('give ETDE 2183 to Matthew').intent, 'reassign');
+  assert.strictEqual(C.parseAsk("give one of Amanda's classes to Matthew").intent, 'reassign');
+  assert.strictEqual(C.parseAsk('switch that to Darrel').intent, 'reassign');
+  const fit = C.parseAsk('which ever one will fit his schedule');
+  assert.strictEqual(fit.intent, 'reassign');
+  assert.ok(fit.fitBest);
+  assert.strictEqual(C.parseAsk('move it to TR').intent, 'move');
+  assert.ok(C.parseAsk('move it to TR').itRef);
+  assert.strictEqual(C.parseAsk('move it to 10:00 AM').intent, 'move');
+  assert.strictEqual(C.parseAsk('put it in SET 007').intent, 'move');
+  assert.strictEqual(C.parseAsk('remove it').intent, 'delete');
+  assert.strictEqual(C.parseAsk('Assign ETDE 2183 to Semester 3').intent, 'assign_cohort');
+  assert.strictEqual(C.parseAsk('add a Fiber Optics class for Amanda').intent, 'place');
+});
+
+t('askSchedule follow-up "can you give it to matthew" reassigns lastAskRowId and updates hours', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = C.askSchedule(m, 'add a Fiber Optics class for Amanda', { autoPlace: true, instructors: [{ first: 'Amanda', last: '' }, { first: 'Matthew', last: '' }] });
+  assert.ok(add.action && add.action.type === 'add_section');
+  const placed = C.applyScheduleAction(m, add.action);
+  assert.ok(placed.ok && placed.id != null);
+  const before = C.instructorTotals(m);
+  const amandaBefore = C.hoursOfTotals(before, 'Amanda', '') + C.hoursOfTotals(before, 'Amanda', 'Cullum');
+  assert.ok(amandaBefore >= 3, 'Amanda should have the new class hours, got ' + amandaBefore);
+  const res = C.askSchedule(m, 'can you give it to matthew', {
+    autoPlace: true, lastAskRowId: placed.id,
+    instructors: [{ first: 'Amanda', last: '' }, { first: 'Matthew', last: '' }]
+  });
+  assert.strictEqual(res.intent, 'reassign');
+  assert.ok(res.action && res.action.type === 'reassign_section');
+  assert.strictEqual(res.action.rowId, placed.id);
+  assert.ok(/^matthew$/i.test(res.action.first));
+  assert.ok(res.autoApply);
+  const out = C.applyScheduleAction(m, res.action);
+  assert.ok(out.ok);
+  const after = C.instructorTotals(m);
+  const amandaAfter = C.hoursOfTotals(after, 'Amanda', '') + C.hoursOfTotals(after, 'Amanda', 'Cullum');
+  const matthewAfter = C.hoursOfTotals(after, 'Matthew', '') + C.hoursOfTotals(after, 'Matthew', 'Williams');
+  const matthewBefore = C.hoursOfTotals(before, 'Matthew', '') + C.hoursOfTotals(before, 'Matthew', 'Williams');
+  assert.ok(amandaAfter < amandaBefore, 'Amanda hours should go down: ' + amandaBefore + ' → ' + amandaAfter);
+  assert.ok(matthewAfter > matthewBefore, 'Matthew hours should go up: ' + matthewBefore + ' → ' + matthewAfter);
+  const inst = (C.get(m, out.row, 'PRIMARY_INSTRUCTOR_FIRST_NAME') || '');
+  assert.ok(/^matthew$/i.test(inst));
+  const delta = C.formatHoursDelta(before, after);
+  assert.ok(/Amanda/.test(delta) && /Matthew/.test(delta));
+});
+
+t('whichever one fits / give one of Amanda’s classes to Matthew picks a conflict-free section and updates hours', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const mk = (subj, num, title, first, start, days) => C.addRow(m, {
+    SUBJECT: subj, COURSE_NUMBER: num, TITLE_SHORT_DESC: title,
+    PRIMARY_INSTRUCTOR_FIRST_NAME: first, PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100,
+    M: days.indexOf('M') >= 0 ? 'M' : '', W: days.indexOf('W') >= 0 ? 'W' : '', F: days.indexOf('F') >= 0 ? 'F' : '',
+    T: days.indexOf('T') >= 0 ? 'T' : '', R: days.indexOf('R') >= 0 ? 'R' : '',
+    BEGIN_TIME: start, END_TIME: start === '0730' ? '0910' : '1150', BUILDING: 'CEC', ROOM: first === 'Matthew' ? '200' : '101'
+  }).row;
+  const mattBusy = mk('ETDE', '1363', 'Electronic Devices', 'Matthew', '0730', 'MWF');
+  const fiber = mk('ETDE', '2183', 'Fiber Optic Fundamentals', 'Amanda', '0730', 'MWF'); // overlaps Matthew
+  const circuits = mk('ETDE', '1283', 'AC/DC Circuits I', 'Amanda', '1000', 'MWF'); // free for Matthew
+  const before = C.instructorTotals(m);
+  const res = C.askSchedule(m, "give one of Amanda's classes to Matthew", {
+    autoPlace: true, lastAskRowId: fiber.id,
+    instructors: [{ first: 'Amanda', last: '' }, { first: 'Matthew', last: '' }]
+  });
+  assert.strictEqual(res.intent, 'reassign');
+  assert.ok(res.action && res.action.type === 'reassign_section' && res.autoApply, res.answer);
+  assert.strictEqual(res.action.conflicts, 0);
+  // Should pick the 10:00 Circuits I (same-slot fit) rather than stacking Fiber on Matthew at 7:30
+  assert.strictEqual(res.action.rowId, circuits.id);
+  const out = C.applyScheduleAction(m, res.action);
+  assert.ok(out.ok);
+  const after = C.instructorTotals(m);
+  const amandaBefore = C.hoursOfTotals(before, 'Amanda', '') + C.hoursOfTotals(before, 'Amanda', 'Cullum');
+  const amandaAfter = C.hoursOfTotals(after, 'Amanda', '') + C.hoursOfTotals(after, 'Amanda', 'Cullum');
+  const matthewBefore = C.hoursOfTotals(before, 'Matthew', '') + C.hoursOfTotals(before, 'Matthew', 'Williams');
+  const matthewAfter = C.hoursOfTotals(after, 'Matthew', '') + C.hoursOfTotals(after, 'Matthew', 'Williams');
+  assert.ok(amandaAfter < amandaBefore);
+  assert.ok(matthewAfter > matthewBefore);
+  assert.strictEqual(C.get(m, circuits, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), 'Matthew');
+  assert.strictEqual(C.get(m, fiber, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), 'Amanda');
+  assert.strictEqual(C.get(m, mattBusy, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), 'Matthew');
+
+  const resFit = C.askSchedule(m, 'which ever one will fit his schedule', {
+    autoPlace: true, lastAskRowId: fiber.id,
+    askHistory: [
+      { role: 'user', text: 'can you give it to matthew' },
+      { role: 'assistant', text: 'Please specify which course you would like to assign to Matthew.' }
+    ],
+    instructors: [{ first: 'Amanda', last: '' }, { first: 'Matthew', last: '' }]
+  });
+  // Fiber still on Amanda at 7:30, which conflicts with Matthew; auto-move or skip. Since Circuits was already given,
+  // remaining Amanda class is Fiber — should auto-move it to a free slot rather than stack at 7:30.
+  assert.strictEqual(resFit.intent, 'reassign');
+  if (resFit.action && resFit.action.conflicts === 0) {
+    C.applyScheduleAction(m, resFit.action);
+    const fiberNow = m.rows.find(r => r.id === fiber.id);
+    const meet = C.meetingOf(m, fiberNow);
+    const on730 = meet.scheduled && meet.b === 7 * 60 + 30 && /Matthew/i.test(C.get(m, fiberNow, 'PRIMARY_INSTRUCTOR_FIRST_NAME'));
+    assert.ok(!on730, 'should not stack Fiber on Matthew’s 7:30 class');
+  }
+});
+
+t('extractSchedulerAction parses a Gemini scheduler-action block, strips it from visible text, and applyScheduleAction mutates hours', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const row = C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '2183', TITLE_SHORT_DESC: 'Fiber Optic Fundamentals',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, M: 'M', W: 'W', F: 'F', BEGIN_TIME: '1115', END_TIME: '1210',
+    BUILDING: 'SET', ROOM: '005'
+  }).row;
+  const raw = 'Sure, I can give Fiber Optics to Matthew at its current time.\n\n```scheduler-action\n' +
+    JSON.stringify({ type: 'reassign_section', rowId: row.id, first: 'Matthew', last: 'Williams', label: 'ETDE 2183 Fiber Optic Fundamentals' }) +
+    '\n```\n';
+  const ex = C.extractSchedulerAction(raw);
+  assert.ok(ex.action && ex.action.type === 'reassign_section');
+  assert.strictEqual(ex.action.rowId, row.id);
+  assert.ok(!/scheduler-action/.test(ex.text));
+  assert.ok(/give Fiber Optics to Matthew/.test(ex.text));
+  const before = C.instructorTotals(m);
+  const out = C.applyScheduleAction(m, ex.action);
+  assert.ok(out.ok);
+  assert.strictEqual(C.get(m, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), 'Matthew');
+  const after = C.instructorTotals(m);
+  assert.ok((C.hoursOfTotals(after, 'Amanda', '') + C.hoursOfTotals(after, 'Amanda', 'Cullum')) <
+            (C.hoursOfTotals(before, 'Amanda', '') + C.hoursOfTotals(before, 'Amanda', 'Cullum')));
+  assert.ok((C.hoursOfTotals(after, 'Matthew', 'Williams') + C.hoursOfTotals(after, 'Matthew', '')) >
+            (C.hoursOfTotals(before, 'Matthew', 'Williams') + C.hoursOfTotals(before, 'Matthew', '')));
+  const confirm = C.formatAskActionConfirm(ex.action, C.formatHoursDelta(before, after));
+  assert.ok(/^✅/.test(confirm) && /Reassigned/.test(confirm));
+
+  const moved = C.extractSchedulerAction('Moved it.\n```json\n' + JSON.stringify({ type: 'move_section', rowId: row.id, days: 'TR', beginHHMM: '1000', endHHMM: '1140', building: 'SET', room: '007' }) + '\n```');
+  assert.strictEqual(moved.action.type, 'move_section');
+  const mv = C.applyScheduleAction(m, moved.action);
+  assert.ok(mv.ok);
+  assert.strictEqual(C.meetingOf(m, row).days.join(''), 'TR');
+  assert.strictEqual(C.get(m, row, 'BEGIN_TIME'), '1000');
+  assert.strictEqual(C.get(m, row, 'ROOM'), '007');
+
+  const dropped = C.extractSchedulerAction('Removing that section.\n```scheduler-action\n{"type":"delete_section","rowId":' + row.id + '}\n```');
+  assert.strictEqual(dropped.action.type, 'delete_section');
+  assert.ok(C.applyScheduleAction(m, dropped.action).ok);
+  assert.ok(!m.rows.some(r => r.id === row.id));
+});
+
+t('formatAskPromptForExternalAI includes conversation history, last acted-on section, and the scheduler-action protocol', () => {
+  const prompt = C.formatAskPromptForExternalAI('can you give it to matthew', { sections: [] }, {
+    askHistory: [
+      { role: 'user', text: 'Add a Fiber Optics class for Amanda' },
+      { role: 'assistant', text: 'Placed ETDE 2183 for Amanda on MWF 11:15 AM–12:10 PM in SET 005.' }
+    ],
+    lastAskSection: { rowId: 12, course: 'ETDE 2183', title: 'Fiber Optic Fundamentals', instructor: 'Amanda', days: 'MWF', startLabel: '11:15 AM', endLabel: '12:10 PM', building: 'SET', room: '005' }
+  });
+  assert.ok(/scheduler-action/.test(prompt));
+  assert.ok(/no CRNs or employee IDs/.test(prompt));
+  assert.ok(/can you give it to matthew/.test(prompt));
+  assert.ok(/Add a Fiber Optics class for Amanda/.test(prompt));
+  assert.ok(/Last acted-on section/.test(prompt) && /ETDE 2183/.test(prompt) && /rowId 12/.test(prompt));
+});
+
 console.log(n + ' tests passed');

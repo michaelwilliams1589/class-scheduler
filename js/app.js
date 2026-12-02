@@ -2034,12 +2034,22 @@
       var b = e.target.closest('[data-ask]'); if (!b) return;
       runAsk(b.dataset.ask);
     });
+    if ($('btnAskClear')) $('btnAskClear').onclick = function () { clearAskChat(); toast('Chat cleared.'); };
     if ($('askLog')) $('askLog').addEventListener('click', function (e) {
+      if (e.target.closest('[data-ask-undo]')) { undo(); return; }
       var applyBtn = e.target.closest('[data-ask-apply]');
       if (applyBtn) {
         var wrap = applyBtn.closest('.ask-msg');
         var res = wrap && wrap._askResult;
-        if (res && res.action) applyAskAction(res.action);
+        if (res && res.action) {
+          var applied = applyAskAction(res.action);
+          if (applied && applied.confirmHtml) {
+            var pill = document.createElement('div');
+            pill.className = 'ask-confirm';
+            pill.innerHTML = '<span>' + esc(applied.confirmHtml) + '</span><button type="button" class="btn small" data-ask-undo="1">Undo</button>';
+            applyBtn.parentNode && applyBtn.parentNode.replaceChild(pill, applyBtn);
+          }
+        }
         return;
       }
       var b = e.target.closest('[data-ask-place]'); if (!b) return;
@@ -2725,7 +2735,7 @@
   function sanitizeAskAction(a) {
     if (!a || typeof a !== 'object') return null;
     var type = a.type;
-    if (['add_section', 'toggle_hybrid', 'delete_section', 'update_section', 'convert_mw', 'filter_cohort', 'assign_cohort'].indexOf(type) < 0) return null;
+    if (['add_section', 'toggle_hybrid', 'delete_section', 'update_section', 'move_section', 'reassign_section', 'convert_mw', 'filter_cohort', 'assign_cohort'].indexOf(type) < 0) return null;
     if (type === 'convert_mw') return { type: 'convert_mw', count: +a.count || 0 };
     if (type === 'filter_cohort') return { type: 'filter_cohort', cohort: String(a.cohort || '').trim() };
     if (type === 'assign_cohort') return { type: 'assign_cohort', course: String(a.course || '').trim(), cohort: String(a.cohort || '').trim(), subject: a.subject || '', number: a.number || '' };
@@ -2765,11 +2775,34 @@
     if (type === 'delete_section') {
       return { type: 'delete_section', rowId: a.rowId != null ? +a.rowId : null, course: a.course, first: a.first, last: a.last, label: a.label };
     }
+    if (type === 'reassign_section' || type === 'move_section' || type === 'update_section') {
+      var daysU = a.days != null ? String(a.days).toUpperCase().replace(/[^MTWRFSU]/g, '') : '';
+      var beginU = a.begin != null && a.begin !== '' ? +a.begin : C.parseTime(a.beginHHMM || a.start);
+      var endU = a.end != null && a.end !== '' ? +a.end : C.parseTime(a.endHHMM || a.endTime);
+      var firstU = String(a.first || '').trim(), lastU = String(a.last || '').trim();
+      if ((!firstU || !lastU) && a.instructor) {
+        var wu = String(a.instructor).trim().split(/\s+/); lastU = wu.pop(); firstU = wu.join(' ');
+      }
+      return {
+        type: type, rowId: a.rowId != null ? +a.rowId : null,
+        course: a.course || '', subject: a.subject || '', number: a.number || '', label: a.label || a.course || '',
+        first: firstU, last: lastU, fromFirst: a.fromFirst, fromLast: a.fromLast, fromLabel: a.fromLabel,
+        days: daysU, begin: beginU, end: endU,
+        beginHHMM: beginU != null && isFinite(beginU) ? C.toHHMM(beginU) : (a.beginHHMM || ''),
+        endHHMM: endU != null && isFinite(endU) ? C.toHHMM(endU) : (a.endHHMM || ''),
+        building: String(a.building || a.bld || '').trim(), room: String(a.room || '').trim(),
+        share: a.share != null ? +a.share : undefined, method: a.method || '',
+        moved: !!a.moved, conflicts: a.conflicts || 0,
+        loadFromBefore: a.loadFromBefore, loadFromAfter: a.loadFromAfter,
+        loadToBefore: a.loadToBefore, loadToAfter: a.loadToAfter
+      };
+    }
     return null;
   }
   function findAskSection(action) {
     if (!model || !action) return null;
     if (action.rowId != null && rowById(action.rowId)) return rowById(action.rowId);
+    if ((lastAskRowId != null) && rowById(lastAskRowId) && !action.course && !action.first && !action.last) return rowById(lastAskRowId);
     var want = action.course ? String(action.course).toUpperCase().replace(/\s+/g, ' ') : '';
     var hits = model.rows.filter(function (r) {
       var k = C.courseKey(g(r, 'SUBJECT'), g(r, 'COURSE_NUMBER'));
@@ -2784,16 +2817,42 @@
     return hits[0] || null;
   }
   var lastAskPlacement = null;
+  var lastAskRowId = null;
+  var askHistory = [];
+  function rememberAskTurn(role, text) {
+    askHistory.push({ role: role, text: String(text || '').slice(0, 800) });
+    if (askHistory.length > 10) askHistory = askHistory.slice(-10);
+  }
+  function lastAskSectionForPrompt() {
+    if (!model || lastAskRowId == null) return null;
+    var row = rowById(lastAskRowId);
+    return row ? C.askSectionSnapshot(model, row, settings) : null;
+  }
+  function noteAskRow(id) {
+    if (id == null || id === true || id === false) return;
+    var n = +id;
+    if (!isFinite(n)) return;
+    lastAskRowId = n;
+    lastAskPlacement = lastAskPlacement || {};
+    lastAskPlacement.id = n;
+  }
+  function hoursSnapshot() { return model ? C.instructorTotals(model, { rules: settings.seat }) : {}; }
+  function clearAskChat() {
+    askHistory = [];
+    var log = askLog();
+    if (log) log.innerHTML = '';
+  }
   function applyAskAction(action, o) {
     o = o || {};
     action = sanitizeAskAction(action) || action;
     if (!action) return null;
+    var before = hoursSnapshot();
+    var appliedId = null, ok = false, toastMsg = '';
     if (action.type === 'add_section') {
-      var id;
       mutate(function () {
         if (o.replaceId && rowById(o.replaceId)) C.removeRow(model, o.replaceId);
         var row = addClassRow((action.subject + ' ' + action.number + (action.title ? ' ' + action.title : '')).trim());
-        id = row.id;
+        appliedId = row.id;
         setDays(row, action.days.split(''));
         setTimes(row, action.begin, action.end);
         if (action.first || action.last) applyInstructor(row, { first: action.first, last: action.last, id: '', key: (action.last + '|' + action.first).toLowerCase() });
@@ -2801,36 +2860,53 @@
         if (action.share != null && action.share < 1) setDelivery(row, Math.round(action.share * 100));
         else applyCalculatedEnd(row);
       }, { editor: true });
-      lastAskPlacement = { id: id, action: action };
-      flashLater(id);
+      lastAskPlacement = { id: appliedId, action: action };
+      flashLater(appliedId);
       if (ui.status === 'unscheduled') ui.status = 'all';
-      toast((action.subject + ' ' + action.number) + ' → ' + action.days + ' ' + C.fmt12(action.begin) + '–' + C.fmt12(action.end) + ((action.building || action.room) ? ' in ' + ((action.building || '') + ' ' + (action.room || '')).trim() : ''), { undo: true });
-      reportConflicts(id);
-      return id;
-    }
-    if (action.type === 'toggle_hybrid') {
-      var row = findAskSection(action);
-      if (!row) { toast('I could not find that section to change.', { err: true }); return null; }
-      setCardDelivery(row.id, Math.round((action.share != null ? action.share : 0.5) * 100));
-      return row.id;
-    }
-    if (action.type === 'delete_section') {
-      var row = findAskSection(action);
-      if (!row) { toast('I could not find that section to remove.', { err: true }); return null; }
-      deleteClass(row.id);
-      return row.id;
-    }
-    if (action.type === 'convert_mw') {
+      toastMsg = (action.subject + ' ' + action.number) + ' → ' + action.days + ' ' + C.fmt12(action.begin) + '–' + C.fmt12(action.end) + ((action.building || action.room) ? ' in ' + ((action.building || '') + ' ' + (action.room || '')).trim() : '');
+      reportConflicts(appliedId);
+      ok = true;
+    } else if (action.type === 'toggle_hybrid') {
+      var rowH = findAskSection(action);
+      if (!rowH) { toast('I could not find that section to change.', { err: true }); return null; }
+      setCardDelivery(rowH.id, Math.round((action.share != null ? action.share : 0.5) * 100));
+      appliedId = rowH.id;
+      ok = true;
+    } else if (action.type === 'delete_section') {
+      var rowD = findAskSection(action);
+      if (!rowD) { toast('I could not find that section to remove.', { err: true }); return null; }
+      appliedId = rowD.id;
+      deleteClass(rowD.id);
+      ok = true;
+    } else if (action.type === 'reassign_section' || action.type === 'move_section' || action.type === 'update_section') {
+      var rowU = findAskSection(action);
+      if (!rowU) { toast('I could not find that section to update.', { err: true }); return null; }
+      appliedId = rowU.id;
+      mutate(function () {
+        var applied = C.applyScheduleAction(model, Object.assign({}, action, { rowId: rowU.id }), { settings: settings, rules: settings.seat });
+        if (!applied || !applied.ok) { ok = false; return; }
+        ok = true;
+        var row = rowById(rowU.id);
+        if (row && (action.type === 'move_section' || action.moved) && mt(row).b != null && mt(row).days.length) applyCalculatedEnd(row);
+        if (row && action.type === 'reassign_section' && (action.first || action.last)) {
+          applyInstructor(row, { first: action.first || '', last: action.last || '', id: '', key: ((action.last || '') + '|' + (action.first || '')).toLowerCase() });
+        }
+      }, { editor: true });
+      if (!ok) { toast('I could not update that section.', { err: true }); return null; }
+      flashLater(appliedId);
+      if (ui.status === 'unscheduled') ui.status = 'all';
+      var who = ((action.first || '') + ' ' + (action.last || '')).trim();
+      toastMsg = (action.type === 'reassign_section' ? ('Reassigned ' + (action.label || cname(rowById(appliedId))) + (who ? ' → ' + who : '')) : ('Moved ' + (action.label || cname(rowById(appliedId)))));
+      reportConflicts(appliedId);
+    } else if (action.type === 'convert_mw') {
       convertMwToMwfClick();
-      return true;
-    }
-    if (action.type === 'filter_cohort') {
+      ok = true;
+    } else if (action.type === 'filter_cohort') {
       ui.gCohort = action.cohort || '';
       refresh({ editor: true });
       toast(ui.gCohort ? ('Showing the ' + ui.gCohort + ' student timetable.') : 'Showing all cohorts.');
-      return true;
-    }
-    if (action.type === 'assign_cohort') {
+      return { id: true, type: action.type, confirmHtml: '' };
+    } else if (action.type === 'assign_cohort') {
       var key = action.course, coh = action.cohort;
       if (!key || !coh) { toast('I could not tell which course or cohort to assign.', { err: true }); return null; }
       mutate(function () {
@@ -2841,10 +2917,25 @@
         });
       }, { editor: true });
       toast('Assigned ' + key + ' to ' + coh + '.', { undo: true });
-      return true;
+      return { id: true, type: action.type, confirmHtml: '✅ Assigned ' + key + ' to ' + coh };
+    } else {
+      return null;
+    }
+    if (ok) {
+      if (action.type === 'delete_section') {
+        if (lastAskRowId === appliedId) lastAskRowId = null;
+      } else if (appliedId != null && appliedId !== true) {
+        noteAskRow(appliedId);
+      }
+      var hoursText = C.formatHoursDelta(before, hoursSnapshot());
+      var confirmHtml = C.formatAskActionConfirm(Object.assign({}, action, { label: action.label || (appliedId && rowById(appliedId) ? cname(rowById(appliedId)) : '') }), hoursText);
+      if (toastMsg) toast(toastMsg + (hoursText ? ' · ' + hoursText : ''), { undo: true });
+      // mutate/delete/setCardDelivery already saved and re-rendered hours, load panel, counts, and conflicts
+      return { id: appliedId, type: action.type, confirmHtml: confirmHtml, hoursText: hoursText };
     }
     return null;
   }
+
   function optionButtonsHTML(options, verb) {
     if (!options || !options.length) return '';
     return '<div class="ask-opts">' + options.slice(0, 5).map(function (opt, i) {
@@ -2857,15 +2948,16 @@
   function renderAskResult(res, autoOn) {
     var html = '<div>' + esc(res.answer || 'I am not sure how to help with that.') + '</div>';
     var opts = res.options || [];
-    var applied = !!(res.autoApply && res.action && autoOn);
+    var applied = !!(res.applied && res.applied.confirmHtml);
     if (applied) {
-      html += optionButtonsHTML(opts.slice(1), 'Swap to this slot');
+      html += '<div class="ask-confirm"><span>' + esc(res.applied.confirmHtml) + '</span><button type="button" class="btn small" data-ask-undo="1">Undo</button></div>';
+      if (opts.length) html += optionButtonsHTML(opts.slice(res.action && res.action.type === 'add_section' ? 1 : 0), 'Swap to this slot');
     } else if (res.action && C.isCalendarAskAction(res.action) && C.askActionConflicts(res.action) === 0) {
-      var verb = res.action.type === 'delete_section' ? '✅ Remove & Refresh Calendar' : (res.action.type === 'add_section' ? '✅ Add & Refresh Calendar' : '✅ Apply & Refresh Calendar');
+      var verb = res.action.type === 'delete_section' ? '✅ Remove & Refresh Calendar' : (res.action.type === 'add_section' ? '✅ Add & Refresh Calendar' : (res.action.type === 'reassign_section' ? '✅ Reassign & Refresh Calendar' : '✅ Apply & Refresh Calendar'));
       html += '<div class="ask-opts"><button type="button" class="btn small primary" data-ask-apply="1">' + verb + '</button></div>';
-      if (opts.length && res.intent === 'place') html += optionButtonsHTML(opts, 'Place it here');
-    } else if (opts.length && res.intent === 'place') {
-      html += optionButtonsHTML(opts, 'Place it here');
+      if (opts.length) html += optionButtonsHTML(opts, res.intent === 'place' ? 'Place it here' : 'Swap to this slot');
+    } else if (opts.length) {
+      html += optionButtonsHTML(opts, res.intent === 'place' ? 'Place it here' : 'Swap to this slot');
     }
     if (res.aiError) html += '<div class="muted small" style="margin-top:6px">AI unavailable: ' + esc(res.aiError) + ' Used the Offline Smart Engine instead.</div>';
     var el = appendAskMsg('bot', html);
@@ -2876,15 +2968,13 @@
     return el;
   }
   function parseAiResponse(text, offline) {
-    var answer = String(text || '').trim(), action = null, m;
-    m = answer.match(/```json\s*([\s\S]*?)```/) || answer.match(/(\{[\s\S]*"type"\s*:\s*"(?:add_section|toggle_hybrid|delete_section|update_section|convert_mw)"[\s\S]*\})/);
-    if (m) {
-      try { action = JSON.parse(m[1]); answer = answer.replace(m[0], '').trim(); } catch (err) { action = null; }
-    }
-    action = sanitizeAskAction(action);
+    var extracted = C.extractSchedulerAction(text);
+    var action = sanitizeAskAction(extracted.action);
+    var answer = extracted.text || (offline && offline.answer) || '';
     return {
-      engine: 'ai', intent: (offline && offline.intent) || 'place', autoApply: !!(action && action.type !== 'update_section'),
-      answer: answer || (offline && offline.answer) || '', action: action, options: (offline && offline.options) || [],
+      engine: 'ai', intent: (offline && offline.intent) || (action && action.type) || 'place',
+      autoApply: !!(action && C.isCalendarAskAction(action) && C.askActionConflicts(action) === 0),
+      answer: answer, action: action, options: (offline && offline.options) || [],
       facts: offline && offline.facts
     };
   }
@@ -3027,7 +3117,7 @@
   function copyAskForExternalAI() {
     var q = ($('askInput') && $('askInput').value.trim()) || '';
     var summary = C.scheduleSummaryForAI(model, { anchors: settings.anchors, rules: settings.seat, settings: settings });
-    var text = C.formatAskPromptForExternalAI(q, summary);
+    var text = C.formatAskPromptForExternalAI(q, summary, { askHistory: askHistory.slice(), lastAskSection: lastAskSectionForPrompt() });
     copyTextToClipboard(text).then(function () {
       toast(q ? 'Copied your question and a schedule summary (no CRNs or IDs). Paste it into ChatGPT, Grok, Claude, or Gemini.' : 'Copied a ready-to-paste prompt and a schedule summary (no CRNs or IDs). Paste it into any AI chat.');
     }).catch(function () {
@@ -3038,8 +3128,9 @@
     var provider = settings.aiProvider, key = loadAiKey(), modelName = currentAiModel();
     if (!provider || provider === 'off' || !key) return Promise.resolve(null);
     var summary = C.scheduleSummaryForAI(model, { anchors: settings.anchors, rules: settings.seat, settings: settings });
-    var system = 'You are a class scheduling assistant for an OSUIT Instrumentation & Automation department tool. Answer briefly in plain English. If you recommend placing or changing a class, also output one JSON object in a fenced json code block with type add_section, toggle_hybrid, delete_section, or convert_mw (to flip every Monday/Wednesday-only section to MWF). For add_section include subject, number, title, first, last, days (prefer MWF or TR; MW or day letters only if the user asked for them), beginHHMM, endHHMM, building, room, and share (0 to 1). Never include CRNs or employee IDs. Prefer conflict-free 9/9/26 anchor times on MWF or TR (Monday/Wednesday/Friday or Tuesday/Thursday) unless the user explicitly asks for MW only. Also avoid student-cohort conflicts: students in the same semester (cohort) cannot take two different courses at the same time unless another section of one course is open. You may output type filter_cohort (cohort name) or assign_cohort (course + cohort).';
-    var user = 'Question: ' + question + '\n\nSchedule summary (no CRNs or IDs):\n' + JSON.stringify(summary) + (offline && offline.answer ? '\n\nOffline engine suggestion: ' + offline.answer : '');
+    var packed = C.formatAskPromptForExternalAI(question, summary, { askHistory: askHistory.slice(), lastAskSection: lastAskSectionForPrompt() });
+    var system = packed;
+    var user = (offline && offline.answer ? ('Offline engine suggestion: ' + offline.answer) : 'Please answer the question using the schedule and conversation context above.');
     var req;
     if (provider === 'gemini') {
       req = withGeminiModelFallback(key, modelName, function (name) {
@@ -3074,19 +3165,26 @@
     question = String(question || '').trim();
     if (!question) return;
     appendAskMsg('user', esc(question));
+    rememberAskTurn('user', question);
     var autoOn = !$('askAutoPlace') || $('askAutoPlace').checked;
-    var offline = C.askSchedule(model, question, { anchors: settings.anchors, rules: settings.seat, autoPlace: autoOn, settings: settings, instructors: paletteInstructors() });
+    var offline = C.askSchedule(model, question, {
+      anchors: settings.anchors, rules: settings.seat, autoPlace: autoOn, settings: settings,
+      instructors: paletteInstructors(), askHistory: askHistory.slice(), lastAskRowId: lastAskRowId,
+      lastAskSection: lastAskSectionForPrompt()
+    });
     var finish = function (res) {
       var ai = (res && res.engine === 'ai') ? res : (res && res !== offline ? res : null);
       res = C.mergeAskResult(offline, ai, { autoPlace: autoOn }) || res || offline;
       if (res && res.action && C.isCalendarAskAction(res.action) && C.askActionConflicts(res.action) === 0 && (res.autoApply || autoOn)) {
         res.autoApply = true;
-        applyAskAction(res.action);
+        res.applied = applyAskAction(res.action);
       }
+      rememberAskTurn('assistant', (res && res.answer) || '');
       renderAskResult(res, autoOn);
     };
     var canAI = settings.aiProvider && settings.aiProvider !== 'off' && loadAiKey();
-    if (!canAI) return finish(offline);
+    var localReady = !!(offline && offline.autoApply && C.isCalendarAskAction(offline.action) && C.askActionConflicts(offline.action) === 0);
+    if (!canAI || localReady) return finish(offline);
     var pending = appendAskMsg('bot', '<span class="muted">Asking your AI provider…</span>');
     callAskAI(question, offline).then(function (ai) {
       if (pending && pending.parentNode) pending.parentNode.removeChild(pending);
@@ -3365,6 +3463,7 @@
       if ($('fSubject')) $('fSubject').value = '';
       settings = loadSettings(); palette = loadPalette();
       applyTheme(); ui.view = settings.view || 'board';
+      askHistory = []; lastAskRowId = null; lastAskPlacement = null; clearAskChat();
       closeDrawers(); refresh({ editor: true }); toast('Everything reset.');
     });
     $('exportForm').addEventListener('submit', function (e) { if (e.submitter && e.submitter.value === 'go') doExport(); });
