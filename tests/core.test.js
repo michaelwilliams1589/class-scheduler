@@ -935,11 +935,11 @@ t('official 2026–27 OSUIT cohort defaults: ETDE 1293 + ETDE 1343 share Semeste
 
 t('AI connection state, provider key pages, error messages, and Copy for any AI prompt', () => {
   assert.strictEqual(C.aiProviderLabel('gemini'), 'Google Gemini');
-  assert.strictEqual(C.aiKeyPage('gemini').url, 'https://aistudio.google.com/apikey');
+  assert.strictEqual(C.aiKeyPage('gemini').url, 'https://aistudio.google.com/app/apikey');
   assert.strictEqual(C.aiKeyPage('openai').url, 'https://platform.openai.com/api-keys');
   assert.strictEqual(C.aiKeyPage('claude').url, 'https://console.anthropic.com/settings/keys');
   assert.strictEqual(C.aiKeyPage('grok').url, 'https://console.x.ai/');
-  assert.ok(/Google Gemini/.test(C.aiKeyPage('gemini').button));
+  assert.ok(/Google AI Studio API Keys/.test(C.aiKeyPage('gemini').button));
   assert.ok(C.aiKeyPage('gemini').note);
 
   const off = C.aiConnectionState({ provider: 'off', key: '' });
@@ -976,6 +976,13 @@ t('AI connection state, provider key pages, error messages, and Copy for any AI 
   assert.ok(/quota or needs billing/.test(C.explainAiError({ status: 429, message: 'insufficient_quota' }, 'openai')));
   assert.ok(/CORS/.test(C.explainAiError({ name: 'TypeError', message: 'Failed to fetch' }, 'claude')));
   assert.ok(/Anthropic Claude/.test(C.explainAiError({ name: 'TypeError', message: 'Failed to fetch' }, 'claude')));
+  assert.ok(/temporary server problem/.test(C.explainAiError({ status: 503, message: 'UNAVAILABLE' }, 'openai')));
+  const busy = C.explainAiError({ status: 500, message: 'Internal error' }, 'gemini');
+  assert.ok(/temporary server problem/.test(busy));
+  assert.ok(/gemini-3.5-flash-lite/.test(busy) && /gemini-3.8-flash/.test(busy));
+  assert.ok(/Model name is not valid/.test(C.explainAiError({ status: 400, message: 'GenerateContentRequest.model: unexpected model name format' }, 'gemini')));
+  assert.ok(C.isTransientAiError({ status: 503, message: 'UNAVAILABLE' }));
+  assert.ok(!C.isTransientAiError({ status: 401, message: 'API_KEY_INVALID' }));
 
   const m = C.modelFromAOA([C.HEADERS.slice()]);
   const row = C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '2183', TITLE_SHORT_DESC: 'Fiber Optic Fundamentals', COURSE_REFERENCE_NUMBER: 'SECRETCRN99', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum' }).row;
@@ -996,24 +1003,43 @@ t('AI connection state, provider key pages, error messages, and Copy for any AI 
 
 
 t('Gemini default migrates off gemini-2.0-flash and parses the suggested replacement model', () => {
-  assert.strictEqual(C.DEFAULT_GEMINI_MODEL, 'gemini-3.8-flash');
+  assert.strictEqual(C.DEFAULT_GEMINI_MODEL, 'gemini-3.5-flash-lite');
+  assert.ok(C.GEMINI_PRESET_MODELS.indexOf('gemini-3.5-flash-lite') >= 0);
+  assert.ok(C.GEMINI_PRESET_MODELS.indexOf('gemini-3.8-flash') >= 0);
   const msg = 'This model models/gemini-2.0-flash is no longer available. Please update your code to use models/gemini-3.8-flash for the latest features and improvements.';
   assert.strictEqual(C.extractSuggestedAiModel(msg, 'gemini-2.0-flash'), 'gemini-3.8-flash');
   assert.strictEqual(C.extractSuggestedAiModel({ status: 404, message: msg }, 'gemini-2.0-flash'), 'gemini-3.8-flash');
   assert.ok(C.isDeprecatedModelError({ status: 400, message: msg }));
   const a = C.migrateGeminiModel({ aiProvider: 'gemini', aiModel: 'gemini-2.0-flash' });
   assert.strictEqual(a.changed, true);
-  assert.strictEqual(a.aiModel, 'gemini-3.8-flash');
+  assert.strictEqual(a.aiModel, 'gemini-3.5-flash-lite');
   assert.strictEqual(a.clearMeta, true);
   const empty = C.migrateGeminiModel({ aiProvider: 'gemini', aiModel: '' });
   assert.strictEqual(empty.changed, true);
-  assert.strictEqual(empty.aiModel, 'gemini-3.8-flash');
-  const already = C.migrateGeminiModel({ aiProvider: 'gemini', aiModel: 'gemini-3.8-flash' });
+  assert.strictEqual(empty.aiModel, 'gemini-3.5-flash-lite');
+  const already = C.migrateGeminiModel({ aiProvider: 'gemini', aiModel: 'gemini-3.5-flash-lite' });
   assert.strictEqual(already.changed, false);
+  const keep38 = C.migrateGeminiModel({ aiProvider: 'gemini', aiModel: 'gemini-3.8-flash' });
+  assert.strictEqual(keep38.changed, false);
+  assert.strictEqual(keep38.aiModel, 'gemini-3.8-flash');
   const other = C.migrateGeminiModel({ aiProvider: 'openai', aiModel: 'gemini-2.0-flash' });
   assert.strictEqual(other.changed, false);
   const custom = C.migrateGeminiModel({ aiProvider: 'gemini', aiModel: 'gemini-1.5-pro' });
   assert.strictEqual(custom.changed, false);
+  const junk = C.migrateGeminiModel({ aiProvider: 'gemini', aiModel: 'Gemini API Key' });
+  assert.strictEqual(junk.changed, true);
+  assert.strictEqual(junk.aiModel, 'gemini-3.5-flash-lite');
+  assert.strictEqual(junk.clearMeta, true);
+  const junkOff = C.migrateGeminiModel({ aiProvider: 'off', aiModel: 'Gemini API Key' });
+  assert.strictEqual(junkOff.changed, true);
+  assert.strictEqual(junkOff.aiModel, 'gemini-3.5-flash-lite');
+  assert.ok(!C.isValidAiModelName('Gemini API Key'));
+  assert.ok(!C.isValidAiModelName('gemini 3.5 flash'));
+  assert.ok(C.isValidAiModelName('gemini-3.5-flash-lite'));
+  assert.strictEqual(C.sanitizeAiModelName('Gemini API Key', 'gemini'), 'gemini-3.5-flash-lite');
+  assert.strictEqual(C.sanitizeAiModelName('  models/gemini-3.8-flash  ', 'gemini'), 'gemini-3.8-flash');
+  assert.strictEqual(C.geminiBusyFallbackModel('gemini-3.8-flash'), 'gemini-3.5-flash-lite');
+  assert.strictEqual(C.geminiBusyFallbackModel('gemini-3.5-flash-lite'), 'gemini-3.8-flash');
 });
 
 t('askSchedule explains that internships count catalog 9h / 12h toward teaching load by default', () => {

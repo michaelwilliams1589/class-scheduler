@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=21">
+  <link rel="stylesheet" href="css/styles.css?v=22">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -18,7 +18,7 @@
   <div class="brand">
     <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 21">v21</span></div><div class="term-label" id="termLabel">Banner template</div></div>
+    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 22">v22</span></div><div class="term-label" id="termLabel">Banner template</div></div>
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
@@ -163,7 +163,7 @@
 </div>
 
 <footer class="footer no-print">
-  <span class="ver-tag" title="Class Scheduler version 21">v21</span>
+  <span class="ver-tag" title="Class Scheduler version 22">v22</span>
   🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
@@ -189,6 +189,14 @@
     <button type="button" class="chip" data-ask="Show conflicts">Show conflicts</button>
   </div>
   <div class="ask-log" id="askLog" role="log" aria-live="polite"></div>
+  <div class="ai-setup ask-gemini-setup" id="askGeminiSetup">
+    <p class="ai-setup-title">Want full AI answers? Connect free Google Gemini in 30 seconds:</p>
+    <ol class="ai-setup-steps">
+      <li>Click <a class="btn small" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Open Google AI Studio API Keys ↗</a> (free tier available) and sign in with Google.</li>
+      <li>Click <b>Create API key</b> and copy it.</li>
+      <li>Click <button type="button" class="btn small" id="askConnectInSettings">Connect in Settings</button> (jumps straight to the AI Assistant section), paste your key into <b>API key</b>, leave <b>Model</b> at the default (<code>gemini-3.5-flash-lite</code>), and click <b>🔌 Test &amp; Connect</b>.</li>
+    </ol>
+  </div>
   <form class="ask-compose" id="askForm">
     <label class="visually-hidden" for="askInput">Ask a schedule question</label>
     <textarea id="askInput" rows="2" placeholder="Ask anything… e.g. Add a Fiber Optics class for Amanda Cullum"></textarea>
@@ -265,20 +273,39 @@
     <section id="aiAssistantSection">
       <h3>✨ AI Assistant (Optional)</h3>
       <p class="muted small">Leave this off to stay 100% offline. When an API key is set, your question and a stripped summary of the current schedule (no CRNs or instructor IDs) are sent to your chosen provider. The key is saved only in this browser and is <b>never</b> included in JSON backups or uploaded to GitHub.</p>
+      <div class="ai-setup" id="aiSetupGuide">
+        <p class="ai-setup-title">Connect free Google Gemini in 30 seconds:</p>
+        <ol class="ai-setup-steps">
+          <li>Click <a class="btn small" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Open Google AI Studio API Keys ↗</a> <span class="muted small">(free tier available)</span> and sign in with Google.</li>
+          <li>Click <b>Create API key</b> and copy it.</li>
+          <li>Paste your key into <b>API key</b> below, leave <b>Model</b> at the default (<code>gemini-3.5-flash-lite</code>), and click <b>🔌 Test &amp; Connect</b>.</li>
+        </ol>
+      </div>
       <label class="field"><span>Provider</span>
-        <select id="setAiProvider">
+        <select id="setAiProvider" autocomplete="off">
           <option value="off">Off (Offline Smart Engine only)</option>
           <option value="gemini">Google Gemini (free tier available)</option>
           <option value="openai">OpenAI</option>
           <option value="claude">Anthropic Claude</option>
           <option value="grok">xAI Grok</option>
         </select></label>
-      <p class="ai-key-link-wrap"><a class="btn small" id="aiKeyLink" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Get a free Google Gemini key ↗</a> <span class="muted small" id="aiKeyLinkNote">(free tier available)</span></p>
-      <p class="muted small ai-signin-note">AI providers require an API key instead of a regular sign-in button—sign in via the link above, create a key, paste it here, and click <b>Test &amp; Connect</b>.</p>
-      <label class="field"><span>Model</span><input type="text" id="setAiModel" placeholder="Default depends on provider" autocomplete="off"></label>
+      <p class="ai-key-link-wrap" id="aiKeyLinkWrap" hidden><a class="btn small" id="aiKeyLink" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Open Google AI Studio API Keys ↗</a> <span class="muted small" id="aiKeyLinkNote"></span></p>
+      <div class="ai-model-block">
+        <label class="field"><span>Model</span>
+          <select id="setAiModelPreset" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other">
+            <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (default, fast &amp; free-tier friendly)</option>
+            <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+            <option value="__custom__">Custom model…</option>
+          </select>
+        </label>
+        <label class="field" id="setAiModelCustomWrap" hidden>
+          <span>Custom model name</span>
+          <input type="text" id="setAiModel" placeholder="e.g. gemini-1.5-pro" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" spellcheck="false" autocapitalize="none" autocorrect="off">
+        </label>
+      </div>
       <label class="field"><span>API key</span>
         <div class="ai-key-row">
-          <input type="password" id="setAiKey" placeholder="Saved only in this browser" autocomplete="off" spellcheck="false">
+          <input type="password" id="setAiKey" placeholder="Saved only in this browser" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" data-form-type="other" spellcheck="false">
           <button type="button" class="btn small primary" id="btnAiTest">🔌 Test &amp; Connect</button>
           <button type="button" class="btn small" id="btnAiDisconnect" hidden>Disconnect</button>
         </div>
@@ -535,7 +562,7 @@
         <li><b>Offline Smart Engine</b> (green badge) works with no internet and no API key. It understands questions like “Where can Fiber Optics fit for Amanda Cullum?”, “Add a Fiber Optics class for Amanda”, “Who has room under 15 hours?”, “What rooms are open TR 9:15?”, and “Show conflicts.”</li>
         <li><b>Auto-place best match</b> is on by default. If you use an action verb (<b>add</b>, <b>put</b>, <b>place</b>, <b>schedule</b>) — or leave the toggle on — the best conflict-free slot is put on the calendar automatically, the new card flashes, and you get <b>Undo</b> plus 1-click <b>Swap</b> chips for the runner-up times.</li>
         <li>If you only ask “where will it fit” and turn Auto-place <i>off</i>, you get the top 5 open slots with a <b>Place it here</b> button on each one.</li>
-        <li><b>Optional Full AI:</b> In <b>⚙ Settings → AI Assistant</b>, pick Gemini, OpenAI, Claude, or Grok. A button such as <b>Open Google Gemini API Keys ↗</b> updates with the provider (Gemini has a free tier). Sign in on that site, create a key, paste it, and click <b>🔌 Test &amp; Connect</b>. A green <b>✓ Connected</b> badge means you are signed in — it stays after a reload until you change the key or click <b>Disconnect</b>. The key stays in this browser only and is never written into a JSON backup. If the AI call fails (CORS, bad key, or no network), the Offline Smart Engine answers instead and tells you why.</li>
+        <li><b>Optional Full AI:</b> In the Ask Schedule drawer (when Gemini is not connected) and in <b>⚙ Settings → ✨ AI Assistant</b>, a box walks you through connecting free Google Gemini in three steps: (1) open <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener"><b>Open Google AI Studio API Keys ↗</b></a> (free tier available) and sign in with Google, (2) click <b>Create API key</b> and copy it, (3) click <b>Connect in Settings</b> (or stay in Settings), paste the key into <b>API key</b>, leave <b>Model</b> at the default <code>gemini-3.5-flash-lite</code> (or pick <code>gemini-3.8-flash</code>), and click <b>🔌 Test &amp; Connect</b>. You can also choose OpenAI, Claude, or Grok — the key-page link updates with the provider. A green <b>✓ Connected</b> badge means you are signed in — it stays after a reload until you change the key or click <b>Disconnect</b>. The key stays in this browser only and is never written into a JSON backup. If the AI call fails (CORS, a busy 500/503, a bad key, or no network), the Offline Smart Engine answers instead and tells you why (for a temporary Gemini outage, try again or switch between <code>gemini-3.5-flash-lite</code> and <code>gemini-3.8-flash</code>).</li>
         <li><b>📋 Copy for any AI:</b> In the Ask Schedule drawer, this copies your question plus a stripped schedule summary (no CRNs or employee IDs) so you can paste it into ChatGPT, Grok, Claude, or Gemini where you are already signed in — no API key needed.</li>
       </ul>
       <div class="help-tip"><b>Tip:</b> Try the starter chips at the top of the drawer. Hybrid requests (for example “Add a 50% hybrid Fiber Optics class for Amanda”) automatically use a shorter in-person end time.</div>
@@ -562,7 +589,7 @@
           <tr><td>Send a finished schedule to the dean</td><td><b>🖨 Print / Send schedule</b> → Save as PDF</td></tr>
           <tr><td>Get a Banner spreadsheet back out</td><td><b>⬇ Export Banner .xlsx</b> or <b>Copy for Excel</b></td></tr>
           <tr><td>Ask a plain-English schedule question</td><td><b>✨ Ask Schedule</b> (or <kbd>Ctrl</kbd>+<kbd>/</kbd>)</td></tr>
-          <tr><td>Connect optional Gemini / OpenAI / Claude / Grok</td><td><b>⚙ Settings → AI Assistant</b> → open the provider’s key page, paste a key, <b>🔌 Test &amp; Connect</b></td></tr>
+          <tr><td>Connect optional Gemini / OpenAI / Claude / Grok</td><td>In <b>✨ Ask Schedule</b> or <b>⚙ Settings → AI Assistant</b>, open <b>Open Google AI Studio API Keys ↗</b>, create a key, paste it, leave Model at <code>gemini-3.5-flash-lite</code>, then <b>🔌 Test &amp; Connect</b></td></tr>
           <tr><td>Paste the schedule into ChatGPT or another AI chat</td><td><b>📋 Copy for any AI</b> in the Ask Schedule drawer</td></tr>
           <tr><td>See one semester’s student timetable</td><td><b>Cohort</b> filter, or ask “Show Semester 2 schedule” (that means Semester 2 (AAS))</td></tr>
           <tr><td>Review or reset the official degree-plan cohorts</td><td><b>⚙ Settings → Student Cohorts</b>, or <b>Reset to OSUIT 2026–27 degree plan</b></td></tr>
@@ -600,8 +627,8 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=21"></script>
-<script src="js/demo.js?v=21"></script>
-<script src="js/app.js?v=21"></script>
+<script src="js/core.js?v=22"></script>
+<script src="js/demo.js?v=22"></script>
+<script src="js/app.js?v=22"></script>
 </body>
 </html>

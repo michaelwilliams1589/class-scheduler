@@ -633,6 +633,18 @@ body.ask-open .app { margin-right: min(420px, 100vw); }
   .ask-drawer { width: 100vw; }
 }
 
+
+/* Gemini / AI setup instructions */
+.ai-setup { margin: 8px 0 12px; padding: 8px 10px 10px; background: var(--accent-soft); border: 1px solid var(--border); border-radius: 10px; }
+.ai-setup-title { margin: 0 0 6px; font-weight: 700; font-size: 13px; color: var(--text); }
+.ai-setup-steps { margin: 0; padding-left: 1.2em; font-size: 12.5px; line-height: 1.45; color: var(--text); }
+.ai-setup-steps li { margin: 0 0 4px; }
+.ai-setup-steps .btn { vertical-align: baseline; }
+.ask-gemini-setup { margin: 0 12px 8px; flex: 0 0 auto; }
+.ask-drawer .ai-setup-title { font-size: 12.5px; }
+.ask-drawer .ai-setup-steps { font-size: 12px; }
+.ai-model-block { margin: 8px 0; }
+.ai-model-block .field { margin-bottom: 6px; }
 /* AI Assistant connection status */
 .ai-key-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .ai-key-row input { flex: 1 1 160px; min-width: 140px; }

@@ -2062,9 +2062,37 @@
 
   // ---------- AI connection status (no secrets stored here) ----------
   var AI_PROVIDER_LABELS = { gemini: 'Google Gemini', openai: 'OpenAI', claude: 'Anthropic Claude', grok: 'xAI Grok' };
-  var DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+  var DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
   var LEGACY_GEMINI_MODELS = { 'gemini-2.0-flash': 1, 'models/gemini-2.0-flash': 1 };
+  var GEMINI_PRESET_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash'];
   function normalizeAiModelName(name) { return String(name || '').trim().replace(/^models\//, ''); }
+  /** A usable model id: no spaces or password-manager junk such as "Gemini API Key". */
+  function isValidAiModelName(name) {
+    var m = normalizeAiModelName(name);
+    return !!m && /^[A-Za-z0-9._-]+$/.test(m);
+  }
+  function sanitizeAiModelName(name, provider) {
+    var m = normalizeAiModelName(name);
+    if (isValidAiModelName(m)) return m;
+    if (provider && provider !== 'off' && provider !== 'gemini') return '';
+    return DEFAULT_GEMINI_MODEL;
+  }
+  function geminiBusyFallbackModel(current) {
+    var m = normalizeAiModelName(current) || DEFAULT_GEMINI_MODEL;
+    if (m === 'gemini-3.8-flash') return 'gemini-3.5-flash-lite';
+    if (m === DEFAULT_GEMINI_MODEL || m === 'gemini-3.5-flash-lite') return 'gemini-3.8-flash';
+    return '';
+  }
+  function isTransientAiError(err) {
+    var raw = '', status = 0;
+    if (err && typeof err === 'object') {
+      raw = String(err.message || err.error || '');
+      status = +err.status || +err.statusCode || 0;
+    } else {
+      raw = String(err || '');
+    }
+    return status === 500 || status === 503 || status === 502 || status === 504 || /temporarily (?:unavailable|overloaded)|\boverloaded\b|server (?:error|problem)|backend error|internal server error/i.test(raw);
+  }
   function extractSuggestedAiModel(err, currentModel) {
     var raw = '';
     if (err && typeof err === 'object') raw = String(err.message || err.error || '');
@@ -2088,10 +2116,14 @@
   function migrateGeminiModel(s) {
     s = s || {};
     var out = { aiProvider: s.aiProvider || 'off', aiModel: s.aiModel, changed: false, clearMeta: false };
-    if ((s.aiProvider || 'off') !== 'gemini') return out;
-    var m = normalizeAiModelName(s.aiModel);
-    if (!m || LEGACY_GEMINI_MODELS[m] || LEGACY_GEMINI_MODELS[String(s.aiModel || '').trim()]) {
-      if (m !== DEFAULT_GEMINI_MODEL) {
+    var raw = s.aiModel;
+    var m = normalizeAiModelName(raw);
+    var invalid = String(raw == null ? '' : raw).trim() !== '' && !isValidAiModelName(raw);
+    var legacy = !!(LEGACY_GEMINI_MODELS[m] || LEGACY_GEMINI_MODELS[String(raw || '').trim()]);
+    var emptyGemini = (s.aiProvider || 'off') === 'gemini' && !m;
+    if ((s.aiProvider || 'off') !== 'gemini' && !invalid) return out;
+    if (invalid || legacy || emptyGemini) {
+      if (m !== DEFAULT_GEMINI_MODEL || String(raw || '').trim() !== DEFAULT_GEMINI_MODEL) {
         out.aiModel = DEFAULT_GEMINI_MODEL;
         out.changed = true;
         out.clearMeta = true;
@@ -2101,7 +2133,7 @@
   }
 
   var AI_KEY_PAGES = {
-    gemini: { id: 'gemini', name: 'Google Gemini', url: 'https://aistudio.google.com/apikey', button: 'Open Google Gemini API Keys ↗', note: 'free tier available' },
+    gemini: { id: 'gemini', name: 'Google Gemini', url: 'https://aistudio.google.com/app/apikey', button: 'Open Google AI Studio API Keys ↗', note: 'free tier available' },
     openai: { id: 'openai', name: 'OpenAI', url: 'https://platform.openai.com/api-keys', button: 'Open OpenAI API Keys ↗', note: '' },
     claude: { id: 'claude', name: 'Anthropic Claude', url: 'https://console.anthropic.com/settings/keys', button: 'Open Anthropic Claude API Keys ↗', note: '' },
     grok: { id: 'grok', name: 'xAI Grok', url: 'https://console.x.ai/', button: 'Open xAI Grok API Keys ↗', note: '' }
@@ -2170,7 +2202,13 @@
     if (status === 429 || /quota|rate limit|resource.?exhausted|billing|insufficient_quota|exceeded your current quota/i.test(low)) {
       return name + ' says this key is out of quota or needs billing enabled. Check the provider’s account page, or try again later.';
     }
-    if (status >= 500) {
+    if (/unexpected model name|invalid model name|GenerateContentRequest\.model/i.test(raw)) {
+      return 'The Model name is not valid (password managers sometimes paste “Gemini API Key” there). Choose gemini-3.5-flash-lite from the Model list and try Test & Connect again.';
+    }
+    if (status >= 500 || isTransientAiError(err)) {
+      if (provider === 'gemini') {
+        return 'Google Gemini had a temporary server problem. Try Test & Connect again in a moment, or switch Model to gemini-3.5-flash-lite or gemini-3.8-flash.';
+      }
       return name + ' had a temporary server problem. Try Test & Connect again in a moment.';
     }
     var clean = raw.replace(/^Error:\s*/i, '').trim();
@@ -2199,7 +2237,7 @@
     daysOf: daysOf, applyDays: applyDays, isInternshipRow: isInternshipRow, placementConflicts: placementConflicts,
     slotOccupancy: slotOccupancy, pickPattern: pickPattern, placeableBlank: placeableBlank, placeableTimed: placeableTimed,
     durationFor: durationFor, autoPlace: autoPlace,
-    DEFAULT_DEPT_INSTRUCTORS: DEFAULT_DEPT_INSTRUCTORS, parseAsk: parseAsk, matchInstructors: matchInstructors, matchCourses: matchCourses, findPlacements: findPlacements, askSchedule: askSchedule, scheduleSummaryForAI: scheduleSummaryForAI, formatSlot: formatSlot, AI_PROVIDER_LABELS: AI_PROVIDER_LABELS, AI_KEY_PAGES: AI_KEY_PAGES, aiProviderLabel: aiProviderLabel, aiKeyPage: aiKeyPage, aiKeyFingerprint: aiKeyFingerprint, aiMetaValid: aiMetaValid, aiConnectionState: aiConnectionState, explainAiError: explainAiError, formatAskPromptForExternalAI: formatAskPromptForExternalAI, DEFAULT_EXTERNAL_AI_QUESTION: DEFAULT_EXTERNAL_AI_QUESTION, DEFAULT_GEMINI_MODEL: DEFAULT_GEMINI_MODEL, extractSuggestedAiModel: extractSuggestedAiModel, isDeprecatedModelError: isDeprecatedModelError, migrateGeminiModel: migrateGeminiModel, normalizeAiModelName: normalizeAiModelName
+    DEFAULT_DEPT_INSTRUCTORS: DEFAULT_DEPT_INSTRUCTORS, parseAsk: parseAsk, matchInstructors: matchInstructors, matchCourses: matchCourses, findPlacements: findPlacements, askSchedule: askSchedule, scheduleSummaryForAI: scheduleSummaryForAI, formatSlot: formatSlot, AI_PROVIDER_LABELS: AI_PROVIDER_LABELS, AI_KEY_PAGES: AI_KEY_PAGES, aiProviderLabel: aiProviderLabel, aiKeyPage: aiKeyPage, aiKeyFingerprint: aiKeyFingerprint, aiMetaValid: aiMetaValid, aiConnectionState: aiConnectionState, explainAiError: explainAiError, formatAskPromptForExternalAI: formatAskPromptForExternalAI, DEFAULT_EXTERNAL_AI_QUESTION: DEFAULT_EXTERNAL_AI_QUESTION, DEFAULT_GEMINI_MODEL: DEFAULT_GEMINI_MODEL, GEMINI_PRESET_MODELS: GEMINI_PRESET_MODELS, extractSuggestedAiModel: extractSuggestedAiModel, isDeprecatedModelError: isDeprecatedModelError, migrateGeminiModel: migrateGeminiModel, normalizeAiModelName: normalizeAiModelName, isValidAiModelName: isValidAiModelName, sanitizeAiModelName: sanitizeAiModelName, geminiBusyFallbackModel: geminiBusyFallbackModel, isTransientAiError: isTransientAiError
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = Core; else root.Core = Core;
 })(typeof window !== 'undefined' ? window : globalThis);

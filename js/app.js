@@ -24,7 +24,16 @@
 
   var AI_KEY_STORE = 'class_scheduler_ai_key';
   var AI_META_STORE = 'class_scheduler_ai_meta';
-  var AI_MODELS = { gemini: C.DEFAULT_GEMINI_MODEL || 'gemini-3.8-flash', openai: 'gpt-4o-mini', claude: 'claude-sonnet-4-5', grok: 'grok-4-fast' };
+  var AI_MODELS = { gemini: C.DEFAULT_GEMINI_MODEL || 'gemini-3.5-flash-lite', openai: 'gpt-4o-mini', claude: 'claude-sonnet-4-5', grok: 'grok-4-fast' };
+  var AI_MODEL_PRESETS = {
+    gemini: [
+      { v: 'gemini-3.5-flash-lite', l: 'gemini-3.5-flash-lite (default, fast & free-tier friendly)' },
+      { v: 'gemini-3.8-flash', l: 'gemini-3.8-flash' }
+    ],
+    openai: [{ v: 'gpt-4o-mini', l: 'gpt-4o-mini (default)' }],
+    claude: [{ v: 'claude-sonnet-4-5', l: 'claude-sonnet-4-5 (default)' }],
+    grok: [{ v: 'grok-4-fast', l: 'grok-4-fast (default)' }]
+  };
   var aiTestState = { testing: false, error: '' };
   function loadAiKey() { try { return localStorage.getItem(AI_KEY_STORE) || ''; } catch (e) { return ''; } }
   function saveAiKey(k) { try { if (k) localStorage.setItem(AI_KEY_STORE, k); else localStorage.removeItem(AI_KEY_STORE); } catch (e) {} }
@@ -40,7 +49,48 @@
   function clearAiMeta() { saveAiMeta(null); }
   function currentAiModel() {
     var p = settings.aiProvider;
-    return (settings.aiModel || '').trim() || AI_MODELS[p] || '';
+    var raw = (settings.aiModel || '').trim() || AI_MODELS[p] || '';
+    var clean = C.sanitizeAiModelName(raw, p);
+    return clean || AI_MODELS[p] || '';
+  }
+  function presetListFor(provider) { return AI_MODEL_PRESETS[provider] || []; }
+  function setAiModelUi(name) {
+    var p = ($('setAiProvider') && $('setAiProvider').value) || settings.aiProvider || 'off';
+    var sel = $('setAiModelPreset'), custom = $('setAiModel'), wrap = $('setAiModelCustomWrap');
+    var clean = C.sanitizeAiModelName(name, p) || AI_MODELS[p] || '';
+    var presets = presetListFor(p);
+    var known = presets.some(function (x) { return x.v === clean; });
+    if (custom) custom.value = clean;
+    if (sel) sel.value = known ? clean : (clean || p === 'off' ? '__custom__' : (AI_MODELS[p] || '__custom__'));
+    if (sel && !known && clean) sel.value = '__custom__';
+    if (wrap) wrap.hidden = !(sel && sel.value === '__custom__');
+  }
+  function fillAiModelControls() {
+    var p = ($('setAiProvider') && $('setAiProvider').value) || settings.aiProvider || 'off';
+    var sel = $('setAiModelPreset'), custom = $('setAiModel'), wrap = $('setAiModelCustomWrap');
+    if (!sel) return;
+    var presets = presetListFor(p);
+    var html = presets.map(function (x) { return '<option value="' + esc(x.v) + '">' + esc(x.l) + '</option>'; }).join('') +
+      '<option value="__custom__">Custom model…</option>';
+    if (sel.dataset.sig !== html) { sel.innerHTML = html; sel.dataset.sig = html; }
+    sel.disabled = (p === 'off');
+    var raw = (settings.aiModel || '').trim() || AI_MODELS[p] || '';
+    var clean = C.sanitizeAiModelName(raw, p) || AI_MODELS[p] || '';
+    if (raw && !C.isValidAiModelName(raw) && p === 'gemini') {
+      settings.aiModel = clean;
+      saveSettings();
+    }
+    setAiModelUi(clean);
+    if (wrap && p === 'off') wrap.hidden = true;
+  }
+  function readAiModelFromUi() {
+    var p = ($('setAiProvider') && $('setAiProvider').value) || settings.aiProvider || 'off';
+    var sel = $('setAiModelPreset'), custom = $('setAiModel');
+    var raw = '';
+    if (sel && sel.value && sel.value !== '__custom__') raw = sel.value;
+    else raw = (custom && custom.value.trim()) || '';
+    var clean = C.sanitizeAiModelName(raw, p) || AI_MODELS[p] || '';
+    return clean;
   }
   function currentAiOpts() {
     return { provider: settings.aiProvider || 'off', key: loadAiKey(), model: currentAiModel(), meta: loadAiMeta(), testing: !!aiTestState.testing, error: aiTestState.error || '' };
@@ -1672,6 +1722,7 @@
     if ($('welcomeAsk')) $('welcomeAsk').onclick = function () { openAsk(); };
     if ($('askClose')) $('askClose').onclick = closeAsk;
     if ($('askOpenAiSettings')) $('askOpenAiSettings').onclick = openAiSettings;
+    if ($('askConnectInSettings')) $('askConnectInSettings').onclick = function () { openAiSettings({ preferGemini: true }); };
     if ($('askBadge')) {
       $('askBadge').onclick = function () { if (this.classList.contains('clickable')) openAiSettings(); };
       $('askBadge').addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && this.classList.contains('clickable')) { e.preventDefault(); openAiSettings(); } });
@@ -2271,12 +2322,14 @@
     else { b.setAttribute('role', 'status'); b.removeAttribute('tabindex'); }
   }
   function updateAiKeyLink() {
-    var a = $('aiKeyLink'), note = $('aiKeyLinkNote');
-    if (!a) return;
+    var a = $('aiKeyLink'), note = $('aiKeyLinkNote'), wrap = $('aiKeyLinkWrap'), guide = $('aiSetupGuide');
     var p = ($('setAiProvider') && $('setAiProvider').value) || settings.aiProvider || 'off';
+    if (guide) guide.hidden = !(p === 'off' || p === 'gemini');
+    if (wrap) wrap.hidden = !C.aiKeyPage(p) || p === 'gemini';
+    if (!a) return;
     var page = C.aiKeyPage(p) || C.aiKeyPage('gemini');
     a.href = page.url;
-    a.textContent = (p === 'off' || !C.aiKeyPage(p)) ? 'Get a free Google Gemini key ↗' : page.button;
+    a.textContent = page.button;
     if (note) {
       if (page.note) { note.hidden = false; note.textContent = '(' + page.note + ')'; }
       else { note.hidden = true; note.textContent = ''; }
@@ -2292,13 +2345,26 @@
     if (btnOff) btnOff.hidden = !loadAiKey();
     updateAiKeyLink();
     refreshAskBadge();
+    refreshAskGeminiSetup();
   }
-  function openAiSettings() {
+  function refreshAskGeminiSetup() {
+    var el = $('askGeminiSetup');
+    if (!el) return;
+    var info = C.aiConnectionState(currentAiOpts());
+    el.hidden = (info.state === 'connected' || info.state === 'testing' || info.state === 'saved');
+  }
+  function openAiSettings(opts) {
+    opts = opts || {};
     var d = $('askDrawer'); if (d) d.hidden = true;
     document.body.classList.remove('ask-open');
+    if (opts.preferGemini && (!settings.aiProvider || settings.aiProvider === 'off')) {
+      settings.aiProvider = 'gemini';
+      if (!C.isValidAiModelName(settings.aiModel)) settings.aiModel = C.DEFAULT_GEMINI_MODEL;
+      saveSettings();
+    }
     openSettings();
     var sec = $('aiAssistantSection');
-    if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'nearest' });
+    if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'start' });
     var el = $('setAiKey') || $('setAiProvider');
     if (el && el.focus) setTimeout(function () { el.focus(); }, 0);
   }
@@ -2309,6 +2375,7 @@
     d.hidden = false;
     document.body.classList.add('ask-open');
     refreshAskBadge();
+    refreshAskGeminiSetup();
     if ($('askAutoPlace') && $('askAutoPlace').checked === undefined) $('askAutoPlace').checked = true;
     if (prefill && $('askInput')) $('askInput').value = prefill;
     setTimeout(function () { if ($('askInput')) $('askInput').focus(); }, 0);
@@ -2506,9 +2573,10 @@
     }).then(checkAiHttp);
   }
   function withGeminiModelFallback(key, modelName, run) {
+    modelName = C.sanitizeAiModelName(modelName, 'gemini') || C.DEFAULT_GEMINI_MODEL;
     return run(modelName).catch(function (err) {
       var suggested = C.extractSuggestedAiModel(err, modelName);
-      if (suggested && suggested !== modelName) {
+      if (suggested && suggested !== modelName && C.isValidAiModelName(suggested)) {
         return run(suggested).catch(function (err2) {
           var e = new Error(C.explainAiError(err, 'gemini') + ' Google suggested ' + suggested + ', but that model also failed' + (err2 && err2.message ? ' (' + err2.message + ')' : '') + '.');
           e.status = err2.status || err.status;
@@ -2516,9 +2584,18 @@
           throw e;
         });
       }
+      var alt = C.geminiBusyFallbackModel(modelName);
+      if (C.isTransientAiError(err) && alt && alt !== modelName) {
+        return run(alt).catch(function (err2) {
+          var e3 = new Error(C.explainAiError(err, 'gemini') + ' Also tried ' + alt + '. Switch Model to gemini-3.5-flash-lite or gemini-3.8-flash and try Test & Connect again.');
+          e3.status = err2.status || err.status;
+          e3.suggestedModel = alt;
+          throw e3;
+        });
+      }
       if (C.isDeprecatedModelError(err)) {
         var msg = suggested
-          ? ('This Gemini model is no longer available. Try ' + suggested + ' in the Model field, then click Test & Connect again.')
+          ? ('This Gemini model is no longer available. Try ' + suggested + ' in the Model list, then click Test & Connect again.')
           : C.explainAiError(err, 'gemini');
         var e2 = new Error(msg);
         e2.status = err.status;
@@ -2561,7 +2638,7 @@
   function testAiConnection() {
     var provider = ($('setAiProvider') && $('setAiProvider').value) || settings.aiProvider || 'off';
     var key = ($('setAiKey') && $('setAiKey').value.trim()) || '';
-    var typedModel = ($('setAiModel') && $('setAiModel').value.trim()) || '';
+    var typedModel = readAiModelFromUi();
     var modelName = typedModel || AI_MODELS[provider] || '';
     if (!provider || provider === 'off') return toast('Pick a provider first — Google Gemini has a free key.', { err: true });
     if (!key) return toast('Paste an API key first, then click Test & Connect.', { err: true });
@@ -2575,7 +2652,7 @@
       var used = (info && info.model) || modelName;
       if (used && settings.aiModel !== used) {
         settings.aiModel = used;
-        if ($('setAiModel')) $('setAiModel').value = used;
+        setAiModelUi(used);
         saveSettings();
       }
       saveAiMeta({ provider: provider, model: used, verifiedAt: Date.now(), keyFp: C.aiKeyFingerprint(key) });
@@ -2623,7 +2700,7 @@
     });
   }
   function callAskAI(question, offline) {
-    var provider = settings.aiProvider, key = loadAiKey(), modelName = (settings.aiModel || '').trim() || AI_MODELS[provider] || '';
+    var provider = settings.aiProvider, key = loadAiKey(), modelName = currentAiModel();
     if (!provider || provider === 'off' || !key) return Promise.resolve(null);
     var summary = C.scheduleSummaryForAI(model, { anchors: settings.anchors, rules: settings.seat, settings: settings });
     var system = 'You are a class scheduling assistant for an OSUIT Instrumentation & Automation department tool. Answer briefly in plain English. If you recommend placing or changing a class, also output one JSON object in a fenced json code block with type add_section, toggle_hybrid, delete_section, or convert_mw (to flip every Monday/Wednesday-only section to MWF). For add_section include subject, number, title, first, last, days (prefer MWF or TR; MW or day letters only if the user asked for them), beginHHMM, endHHMM, building, room, and share (0 to 1). Never include CRNs or employee IDs. Prefer conflict-free 9/9/26 anchor times on MWF or TR (Monday/Wednesday/Friday or Tuesday/Thursday) unless the user explicitly asks for MW only. Also avoid student-cohort conflicts: students in the same semester (cohort) cannot take two different courses at the same time unless another section of one course is open. You may output type filter_cohort (cohort name) or assign_cohort (course + cohort).';
@@ -2639,7 +2716,7 @@
         if (out && out.model && out.model !== modelName) {
           settings.aiModel = out.model;
           saveSettings();
-          if ($('setAiModel')) $('setAiModel').value = out.model;
+          setAiModelUi(out.model);
         }
         return out && out.text || '';
       });
@@ -2692,7 +2769,7 @@
     document.querySelectorAll('input[name=setTimeFmt]').forEach(function (r) { r.checked = r.value === settings.timeFormat; });
     $('setDateFmt').value = settings.dateFormat; $('setTheme').value = settings.theme;
     if ($('setAiProvider')) $('setAiProvider').value = settings.aiProvider || 'off';
-    if ($('setAiModel')) $('setAiModel').value = settings.aiModel || AI_MODELS[settings.aiProvider] || '';
+    fillAiModelControls();
     if ($('setAiKey')) $('setAiKey').value = loadAiKey();
     renderAiStatus();
     renderCohortSettings();
@@ -2826,22 +2903,31 @@
     $('setTheme').onchange = function (e) { settings.theme = e.target.value; saveSettings(); applyTheme(); };
     if ($('setAiProvider')) $('setAiProvider').onchange = function (e) {
       settings.aiProvider = e.target.value || 'off';
-      if ($('setAiModel') && (!$('setAiModel').value || Object.keys(AI_MODELS).some(function (k) { return AI_MODELS[k] === $('setAiModel').value; }))) {
-        $('setAiModel').value = AI_MODELS[settings.aiProvider] || '';
-        settings.aiModel = $('setAiModel').value;
+      settings.aiModel = AI_MODELS[settings.aiProvider] || '';
+      fillAiModelControls();
+      clearAiMeta();
+      aiTestState = { testing: false, error: '' };
+      saveSettings();
+      renderAiStatus();
+    };
+    function commitAiModelFromUi() {
+      settings.aiModel = readAiModelFromUi();
+      setAiModelUi(settings.aiModel);
+      clearAiMeta();
+      aiTestState = { testing: false, error: '' };
+      saveSettings();
+      renderAiStatus();
+    }
+    if ($('setAiModelPreset')) $('setAiModelPreset').onchange = function () {
+      var wrap = $('setAiModelCustomWrap');
+      if (wrap) wrap.hidden = $('setAiModelPreset').value !== '__custom__';
+      if ($('setAiModelPreset').value === '__custom__') {
+        if ($('setAiModel')) { $('setAiModel').value = ''; $('setAiModel').focus(); }
+        return;
       }
-      clearAiMeta();
-      aiTestState = { testing: false, error: '' };
-      saveSettings();
-      renderAiStatus();
+      commitAiModelFromUi();
     };
-    if ($('setAiModel')) $('setAiModel').onchange = function (e) {
-      settings.aiModel = e.target.value.trim();
-      clearAiMeta();
-      aiTestState = { testing: false, error: '' };
-      saveSettings();
-      renderAiStatus();
-    };
+    if ($('setAiModel')) $('setAiModel').onchange = function () { commitAiModelFromUi(); };
     if ($('setAiKey')) {
       $('setAiKey').onchange = function (e) {
         var k = e.target.value.trim();
