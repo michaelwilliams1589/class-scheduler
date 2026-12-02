@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=14">
+  <link rel="stylesheet" href="css/styles.css?v=15">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -18,7 +18,7 @@
   <div class="brand">
     <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 14">v14</span></div><div class="term-label" id="termLabel">Banner template</div></div>
+    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 15">v15</span></div><div class="term-label" id="termLabel">Banner template</div></div>
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
@@ -30,7 +30,7 @@
     <span class="sep"></span>
     <button class="icon-btn" id="btnUndo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
     <button class="icon-btn" id="btnRedo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
-    <button class="badge-btn ok" id="conflictBadge" title="Room and instructor conflicts">✓ No conflicts</button>
+    <button class="badge-btn ok" id="conflictBadge" title="Instructor, room, and student-cohort conflicts">✓ No conflicts</button>
     <button class="btn primary" id="btnAsk" title="Ask Schedule (Ctrl+/)">✨ Ask Schedule</button>
     <button class="btn" id="btnHelp" title="Open the How-To Guide">❓ How-To Guide</button>
     <button class="btn" id="btnSettings">⚙ Settings</button>
@@ -114,17 +114,19 @@
       <label>Room <select id="gRoom"><option value="">All</option></select></label>
       <label>Instructor <select id="gInstructor"><option value="">All</option></select></label>
       <label>Campus <select id="gCampus"><option value="">All</option></select></label>
+      <label>Cohort <select id="gCohort" title="Show one student cohort’s timetable"><option value="">All</option></select></label>
       <label>Color by
         <select id="colorMode">
           <option value="course">Course</option><option value="room">Room</option>
           <option value="instructor">Instructor</option><option value="campus">Campus</option>
+          <option value="cohort">Cohort</option>
         </select>
       </label>
       <label class="check"><input type="checkbox" id="showWeekend"> Sat / Sun</label>
       <label class="zoom only-week">Zoom <input type="range" id="zoom" min="0.7" max="2" step="0.05" value="1.15"></label>
       <button class="btn small" id="btnClearFilters" hidden>Clear filters</button>
       <button class="btn small" id="btnSnapAnchors" hidden title="Move daytime start times to the nearest 9/9/26 anchor, keeping each class the same length. Evening classes stay put.">Snap daytime to anchors</button>
-      <button class="btn small primary" id="btnAutoPlace" hidden title="Lay unscheduled classes onto the calendar, avoiding room and instructor conflicts. You can drag them from there.">✨ Auto-place classes</button>
+      <button class="btn small primary" id="btnAutoPlace" hidden title="Lay unscheduled classes onto the calendar, avoiding instructor, room, and student-cohort conflicts. You can drag them from there.">✨ Auto-place classes</button>
     </div>
 
     <div class="print-head" id="printHead"></div>
@@ -160,7 +162,7 @@
 </div>
 
 <footer class="footer no-print">
-  <span class="ver-tag" title="Class Scheduler version 14">v14</span>
+  <span class="ver-tag" title="Class Scheduler version 15">v15</span>
   🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
@@ -211,6 +213,21 @@
       <label class="field"><span>Campus for classes you add by hand</span><input type="text" id="setCampus" placeholder="e.g. OSUIT-Okmulgee"></label>
       <label class="field"><span>Snap tolerance when dragging (minutes)</span><input type="number" id="setSnap" min="0" max="30"></label>
       <p class="muted small">Tip: hold <kbd>Shift</kbd> while dropping to skip anchor snapping (5-minute steps).</p>
+    </section>
+    <section>
+      <h3>🎓 Student Cohorts</h3>
+      <p class="muted small">A cohort is one semester’s group of students — they usually take 3 or 4 classes together. Mapping those classes to a cohort lets the scheduler check the <b>student timetable</b> as well as instructors and rooms. Courses start <b>unassigned</b> (this is not an official OSUIT plan of study). Custom names like “Cohort A” or “Summer Cohort” are welcome. Cohort assignments stay in this browser and in JSON backups; they are <b>not</b> written into the Banner .xlsx columns.</p>
+      <div class="row-gap">
+        <label class="f" style="flex:1;min-width:140px"><span class="muted small">Add a cohort name</span>
+          <span style="display:flex;gap:6px"><input type="text" id="newCohortName" placeholder="e.g. Summer Cohort" aria-label="New cohort name"><button type="button" class="btn small" id="btnAddCohort">Add</button></span>
+        </label>
+      </div>
+      <div class="row-gap">
+        <button type="button" class="btn small" id="btnAutoCohort" title="A quick starter only — not official OSUIT mapping. Assigns unassigned 1xxx courses to Semester 1–2, 2xxx to Semester 3–4, and 3xxx–4xxx to Semester 5–6. You can edit every row after.">Auto-group by course level (starter — you can edit)</button>
+        <button type="button" class="btn small" id="btnClearCohorts">Clear all course mappings</button>
+      </div>
+      <p class="muted small" id="cohortHint">Use the dropdown beside each course to assign your 3–4 classes per semester.</p>
+      <div id="cohortTable" class="cohort-table"></div>
     </section>
     <section>
       <h3>Seat time &amp; teaching load</h3>
@@ -390,6 +407,7 @@
       <ul>
         <li><b>Left trays.</b> <b>👤 Instructors</b> and <b>🏫 Rooms</b> are collapsible lists of name and room pills. Drag a pill onto a class to assign it. <b>📊 Course counts</b> is a compact, scrollable list of every course (for example <b>ETDE 1293 · AC/DC Circuits II [2]</b>) — click a row to filter the board to that course, or <b>Show all</b> to return. A second meeting with the same CRN is not counted twice. <b>📦 Course palette</b> holds reusable catalog blocks (ETDE number + name) — drag one onto a time slot to spawn a new section; the chip stays in the palette. <b>📚 Classes</b> is your list of sections already on the schedule.</li>
         <li><b>Instructor hours</b> (a compact strip above the board) shows each person’s teaching load against the target (default 15 hours). Hover a card to see which classes add up to the total. Internships do <i>not</i> count as 9 or 12 teaching hours unless you change that in Settings.</li>
+        <li><b>Student cohorts.</b> A cohort is one semester’s group of students (they often take 3 or 4 classes together). Assign courses to <b>Semester 1–6</b> (or a custom name) in <b>⚙ Settings → Student Cohorts</b>. The <b>Cohort</b> filter shows that group’s exact student timetable. The scheduler then also avoids student conflicts, not just instructor and room clashes.</li>
         <li><b>Anchor Slots</b> is the default calendar: one row per department start time (the 9/9/26 anchors) plus an <b>Evening / Custom</b> row, across Monday–Friday.</li>
         <li><b>⛶ Whole calendar</b> hides the left sidebar so the entire week fits on one screen. Press <kbd>Esc</kbd> or <b>✕ Exit whole calendar</b> to come back.</li>
       </ul>
@@ -453,7 +471,7 @@
       <ul>
         <li><b>Instructor hours.</b> Each name shows a live total. Internships such as <b>ETDE 4112</b> and <b>ETDE 2809</b> count as 0 teaching hours by default (change <b>Internship load hours</b> in Settings if they should count for a little). Hover for the breakdown; a muted <b>+2 intern</b> tag means internships were left out of the total.</li>
         <li><b>Course counts.</b> In the left <b>📊 Course counts</b> tray, click a row to filter the board to that course; click again or <b>Show all</b> (or <b>Clear filters</b>) to return. Hover a row for the campus, seat, and instructor breakdown. The Print / Send package still includes a <b>Course Section Counts</b> summary.</li>
-        <li><b>Conflicts.</b> If two classes share a room or an instructor at the same time, the cards turn red and the header badge lists them. Click the badge to jump to a conflict. Back-to-back classes and rooms named Online / TBA / Web are not treated as conflicts.</li>
+        <li><b>Conflicts.</b> If two classes share a room, an instructor, or a <b>student cohort</b> at the same time (with no other section a student could take instead), the cards turn red and the header badge lists them, grouped as Instructor / Room / Student Cohort. Click the badge to jump to a conflict. Back-to-back classes, Online / TBA / Web, and internships are not treated as cohort conflicts. Two sections of the <i>same</i> course can overlap — a student only takes one.</li>
         <li><b>Full-Time ↔ Hybrid.</b> Every scheduled card has a one-click <b>Full-Time</b> / <b>Hybrid</b> toggle. Hybrid uses the default in-person % from Settings (usually 50%) and immediately shortens (or lengthens) the end time, then rechecks conflicts and seat time.</li>
         <li><b>Seat time.</b> Each placed class shows whether weekly minutes meet the rule (50 min/week per lecture credit, 150 per lab credit, adjusted for term length and Full-Time / Hybrid / Online). Click <b>Auto-fill end</b> on a card, or leave <b>Auto-calculate end time when dropping or changing days/hybrid</b> on in Settings. You can edit those rules (and the default hybrid %) under <b>⚙ Settings → Seat time &amp; teaching load</b>. The header <b>⏱ Seat time</b> button is a standalone calculator.</li>
       </ul>
@@ -471,7 +489,7 @@
 
     <section id="help-ask">
       <h3>8. ✨ Ask Schedule</h3>
-      <p>Click <b>✨ Ask Schedule</b> (or press <kbd>Ctrl</kbd>+<kbd>/</kbd>) to open a chat drawer on the right. The calendar stays visible so you can watch a class land on the board. Daytime suggestions use <b>MWF</b> and <b>TR</b> first. If you type <b>MW</b> or “Monday Wednesday” without Friday, it will use Monday and Wednesday only. You can also say <b>convert MW to MWF</b> to flip every Monday/Wednesday-only section on the board.</p>
+      <p>Click <b>✨ Ask Schedule</b> (or press <kbd>Ctrl</kbd>+<kbd>/</kbd>) to open a chat drawer on the right. The calendar stays visible so you can watch a class land on the board. Daytime suggestions use <b>MWF</b> and <b>TR</b> first, and they also check the <b>student cohort</b> timetable (as well as the instructor and the room). If you type <b>MW</b> or “Monday Wednesday” without Friday, it will use Monday and Wednesday only. You can also say <b>convert MW to MWF</b>, <b>Show Semester 2 schedule</b>, <b>Any cohort conflicts?</b>, or <b>Assign ETDE 2183 to Semester 3</b>.</p>
       <ul>
         <li><b>Offline Smart Engine</b> (green badge) works with no internet and no API key. It understands questions like “Where can Fiber Optics fit for Amanda Cullum?”, “Add a Fiber Optics class for Amanda”, “Who has room under 15 hours?”, “What rooms are open TR 9:15?”, and “Show conflicts.”</li>
         <li><b>Auto-place best match</b> is on by default. If you use an action verb (<b>add</b>, <b>put</b>, <b>place</b>, <b>schedule</b>) — or leave the toggle on — the best conflict-free slot is put on the calendar automatically, the new card flashes, and you get <b>Undo</b> plus 1-click <b>Swap</b> chips for the runner-up times.</li>
@@ -502,6 +520,8 @@
           <tr><td>Send a finished schedule to the dean</td><td><b>🖨 Print / Send schedule</b> → Save as PDF</td></tr>
           <tr><td>Get a Banner spreadsheet back out</td><td><b>⬇ Export Banner .xlsx</b> or <b>Copy for Excel</b></td></tr>
           <tr><td>Ask a plain-English schedule question</td><td><b>✨ Ask Schedule</b> (or <kbd>Ctrl</kbd>+<kbd>/</kbd>)</td></tr>
+          <tr><td>See one semester’s student timetable</td><td><b>Cohort</b> filter (or ask “Show Semester 2 schedule”)</td></tr>
+          <tr><td>Assign classes to a student cohort</td><td><b>⚙ Settings → Student Cohorts</b>, or the Student Cohort box in the editor</td></tr>
           <tr><td>Undo / redo a mistake</td><td><b>↶</b> / <b>↷</b> or <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td></tr>
           <tr><td>Save a backup or start over</td><td><b>⚙ Settings</b> → JSON backup / restore, or <b>Reset everything</b> (click twice to confirm)</td></tr>
         </tbody>
@@ -535,8 +555,8 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=14"></script>
-<script src="js/demo.js?v=14"></script>
-<script src="js/app.js?v=14"></script>
+<script src="js/core.js?v=15"></script>
+<script src="js/demo.js?v=15"></script>
+<script src="js/app.js?v=15"></script>
 </body>
 </html>

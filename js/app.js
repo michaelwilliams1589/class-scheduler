@@ -7,7 +7,7 @@
     theme: 'auto', colorMode: 'course', showWeekend: false, anchors: C.parseAnchorList(C.DEFAULT_ANCHORS_TEXT), anchorLabel: '9/9/26',
     timeFormat: 'HHMM', dateFormat: 'MM/DD/YYYY', defaultDuration: 90, defaultBuilding: '', zoom: 1.15, snap: 7,
     view: 'board', dropMode: 'MWF', defaultCampus: 'OSUIT-Okmulgee',
-    seat: Object.assign({}, C.SEAT_DEFAULTS), autoEnd: true, clearCrnsOnImport: true, catOverrides: {}, aiProvider: 'off', aiModel: ''
+    seat: Object.assign({}, C.SEAT_DEFAULTS), autoEnd: true, clearCrnsOnImport: true, catOverrides: {}, cohortMap: {}, cohorts: C.DEFAULT_COHORTS.slice(), aiProvider: 'off', aiModel: ''
   };
   var DEFAULT_INSTRUCTORS = ['Amanda Cullum', 'Carlos Ize', 'Matthew Williams', 'Michael Williams', 'Darrel Cunningham'];
   var $ = function (id) { return document.getElementById(id); };
@@ -17,7 +17,7 @@
   var model = null;     // {headers,map,rows,nextId,sheetName,fileName}
   var settings = loadSettings();
   var palette = loadPalette();   // hand-added instructor names and rooms (saved in localStorage)
-  var ui = { selected: null, view: 'board', armed: null, flashId: null, status: 'unscheduled', q: '', campus: '', subject: '', gRoom: '', gInst: '', gCampus: '', hInst: '', gCourse: '', courseOpen: true, wholeCal: false, hideEmpty: false };
+  var ui = { selected: null, view: 'board', armed: null, flashId: null, status: 'unscheduled', q: '', campus: '', subject: '', gRoom: '', gInst: '', gCampus: '', gCohort: '', hInst: '', gCourse: '', courseOpen: true, wholeCal: false, hideEmpty: false };
   var undoStack = [], redoStack = [], lastCoalesce = { key: null, t: 0 };
   var conflicts = [], conflictIdx = {};
   var dragState = null, lastDown = { t: 0, target: null }, lastPasteSource = '';
@@ -32,6 +32,8 @@
     var out = Object.assign({}, DEFAULT_SETTINGS, s);
     if (!Array.isArray(out.anchors) || !out.anchors.length) out.anchors = DEFAULT_SETTINGS.anchors.slice();
     out.seat = Object.assign({}, C.SEAT_DEFAULTS, out.seat || {}); out.catOverrides = out.catOverrides || {};
+    out.cohortMap = (out.cohortMap && typeof out.cohortMap === 'object') ? out.cohortMap : {};
+    out.cohorts = Array.isArray(out.cohorts) && out.cohorts.length ? out.cohorts : C.DEFAULT_COHORTS.slice();
     return out;
   }
   function loadPalette() {
@@ -70,7 +72,45 @@
   function mt(row) { return C.meetingOf(model, row); }
   function cname(row) { return C.courseName(model, row); }
   // ---------- catalog hours, seat time, instructor load ----------
-  function ext() { if (!model.ext) model.ext = { f2f: {} }; if (!model.ext.f2f) model.ext.f2f = {}; return model.ext; }
+  function ext() { if (!model.ext) model.ext = { f2f: {}, cohortMap: {}, cohorts: [] }; if (!model.ext.f2f) model.ext.f2f = {}; if (!model.ext.cohortMap) model.ext.cohortMap = {}; return model.ext; }
+  function syncCohortsFromModel() {
+    if (!model) return;
+    if (model.ext && model.ext.cohortMap) {
+      settings.cohortMap = Object.assign({}, model.ext.cohortMap);
+      if (model.ext.cohorts && model.ext.cohorts.length) settings.cohorts = model.ext.cohorts.slice();
+      saveSettings();
+    } else {
+      ext().cohortMap = Object.assign({}, settings.cohortMap || {});
+      ext().cohorts = (settings.cohorts || C.DEFAULT_COHORTS).slice();
+    }
+  }
+  function persistCohortSettings() {
+    settings.cohortMap = settings.cohortMap || {};
+    settings.cohorts = settings.cohorts && settings.cohorts.length ? settings.cohorts : C.DEFAULT_COHORTS.slice();
+    saveSettings();
+    if (model) { ext().cohortMap = Object.assign({}, settings.cohortMap); ext().cohorts = settings.cohorts.slice(); }
+  }
+  function cohortOf(row) { return model && row ? C.cohortOf(model, row, settings) : ''; }
+  function knownCohorts() {
+    var names = C.cohortNameList(settings, model), seen = {};
+    names.forEach(function (n) { seen[n] = 1; });
+    rowsOf().forEach(function (r) { var c = cohortOf(r); if (c && !seen[c]) { names.push(c); seen[c] = 1; } });
+    return names;
+  }
+  function setSectionCohort(row, name, applyAll) {
+    var key = courseKeyOf(row), val = String(name || '').trim();
+    if (applyAll) {
+      if (val) settings.cohortMap[key] = val; else delete settings.cohortMap[key];
+      persistCohortSettings();
+      model.rows.forEach(function (r) {
+        if (courseKeyOf(r) === key) {
+          if (Object.prototype.hasOwnProperty.call(r, 'cohort')) delete r.cohort;
+        }
+      });
+    } else {
+      row.cohort = val;
+    }
+  }
   function infoOf(row) {
     var key = C.courseKey(g(row, 'SUBJECT'), g(row, 'COURSE_NUMBER'));
     var ov = Object.assign({}, settings.catOverrides[key] || {});
@@ -188,7 +228,7 @@
   }
   function setModel(m) {
     undoStack = []; redoStack = []; model = m; ui.selected = null; ui.armed = null;
-    ui.gRoom = ui.gInst = ui.gCampus = ui.hInst = ui.gCourse = ui.q = ui.campus = ui.subject = '';
+    ui.gRoom = ui.gInst = ui.gCampus = ui.gCohort = ui.hInst = ui.gCourse = ui.q = ui.campus = ui.subject = '';
     $('search').value = '';
     saveModel(); refresh({ editor: true });
   }
@@ -217,6 +257,7 @@
       case 'room': return m.roomKey || 'none';
       case 'instructor': return m.instKey || 'none';
       case 'campus': return String(g(row, 'CAMPUS_DESC'));
+      case 'cohort': return cohortOf(row) || 'unassigned';
       default: return cname(row);
     }
   }
@@ -226,7 +267,7 @@
   function isOffAnchor(m) { return m.b != null && !C.isAnchor(m.b, settings.anchors); }
   function rowText(row) {
     var m = mt(row);
-    return [cname(row), g(row, 'TITLE_SHORT_DESC'), g(row, 'COURSE_REFERENCE_NUMBER'), g(row, 'CAMPUS_DESC'), m.bld, m.room, m.instName, g(row, 'SCHEDULE_DESC')].join(' ').toLowerCase();
+    return [cname(row), g(row, 'TITLE_SHORT_DESC'), g(row, 'COURSE_REFERENCE_NUMBER'), g(row, 'CAMPUS_DESC'), m.bld, m.room, m.instName, g(row, 'SCHEDULE_DESC'), cohortOf(row)].join(' ').toLowerCase();
   }
   function sidebarRows() {
     var q = ui.q.trim().toLowerCase();
@@ -238,6 +279,7 @@
       if (ui.campus && g(r, 'CAMPUS_DESC') !== ui.campus) return false;
       if (ui.subject && g(r, 'SUBJECT') !== ui.subject) return false;
       if (ui.gCourse && courseKeyOf(r) !== ui.gCourse) return false;
+      if (ui.gCohort && cohortOf(r) !== ui.gCohort) return false;
       if (q && rowText(r).indexOf(q) < 0) return false;
       return true;
     });
@@ -254,6 +296,7 @@
       if (ui.hInst && nameKey(g(r, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), g(r, 'PRIMARY_INSTRUCTOR_LAST_NAME')) !== ui.hInst) return false;
       if (ui.gCampus && g(r, 'CAMPUS_DESC') !== ui.gCampus) return false;
       if (ui.gCourse && courseKeyOf(r) !== ui.gCourse) return false;
+      if (ui.gCohort && cohortOf(r) !== ui.gCohort) return false;
       return true;
     });
   }
@@ -262,7 +305,7 @@
   // ---------- refresh ----------
   function refresh(o) {
     o = o || {};
-    conflicts = model ? C.findConflicts(model) : [];
+    if (model) syncCohortsFromModel(); conflicts = model ? C.findConflicts(model, settings) : [];
     conflictIdx = {};
     conflicts.forEach(function (c) { (conflictIdx[c.a] = conflictIdx[c.a] || []).push(c); (conflictIdx[c.b] = conflictIdx[c.b] || []).push(c); });
     var has = !!(model && model.rows.length);
@@ -312,7 +355,15 @@
     b.hidden = false;
     var n = conflicts.length;
     b.className = 'badge-btn ' + (n ? 'bad' : 'ok');
-    b.textContent = n ? '⚠ ' + n + ' conflict' + (n > 1 ? 's' : '') : '✓ No conflicts';
+    var instN = conflicts.filter(function (c) { return c.type === 'instructor'; }).length;
+    var roomN = conflicts.filter(function (c) { return c.type === 'room'; }).length;
+    var cohN = conflicts.filter(function (c) { return c.type === 'cohort'; }).length;
+    var bits = [];
+    if (instN) bits.push(instN + ' instructor');
+    if (roomN) bits.push(roomN + ' room');
+    if (cohN) bits.push(cohN + ' student cohort');
+    b.textContent = n ? ('⚠ ' + n + ' conflict' + (n > 1 ? 's' : '') + (bits.length ? ' (' + bits.join(', ') + ')' : '')) : '✓ No conflicts';
+    b.title = n ? bits.join(' · ') : 'No instructor, room, or student-cohort conflicts';
     var st = C.stats(model);
     var ap = model.rows.length ? C.get(model, model.rows[0], 'ACADEMIC_PERIOD') : '';
     var termName = (model.ext && model.ext.term) || '';
@@ -351,7 +402,8 @@
     fillSelect($('gRoom'), knownRooms(), ui.gRoom, 'All');
     fillSelect($('gInstructor'), knownInstructors(), ui.gInst, 'All');
     fillSelect($('gCampus'), uniq(rows.map(function (r) { return g(r, 'CAMPUS_DESC'); })), ui.gCampus, 'All');
-    $('btnClearFilters').hidden = !(ui.gRoom || ui.gInst || ui.gCampus || ui.hInst || ui.gCourse);
+    if ($('gCohort')) fillSelect($('gCohort'), knownCohorts().map(function (c) { return { v: c, l: c }; }), ui.gCohort, 'All');
+    $('btnClearFilters').hidden = !(ui.gRoom || ui.gInst || ui.gCampus || ui.gCohort || ui.hInst || ui.gCourse);
     $('colorMode').value = settings.colorMode; $('showWeekend').checked = settings.showWeekend; $('zoom').value = settings.zoom;
     document.querySelectorAll('#statusSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.status === ui.status); });
     document.querySelectorAll('#viewSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.view === ui.view); });
@@ -488,6 +540,7 @@
     if (ui.gRoom) f.push('Room: ' + ($('gRoom').selectedOptions[0] || {}).text);
     if (ui.gInst) f.push('Instructor: ' + ($('gInstructor').selectedOptions[0] || {}).text);
     if (ui.gCampus) f.push('Campus: ' + ui.gCampus);
+    if (ui.gCohort) f.push('Cohort: ' + ui.gCohort);
     if (ui.gCourse) f.push('Course: ' + ui.gCourse);
     var rows = (model && model.rows) ? model.rows.slice() : [];
     var st = model && model.rows ? C.stats(model) : { total: 0, scheduled: 0, conflicts: [] };
@@ -668,6 +721,10 @@
       '<div id="edOff"></div></div>';
 
     html += '<div class="ed-sec seat-sec"><h4>Delivery &amp; Seat Time</h4>' + deliveryButtonsHTML(row) + '<div id="edSeat">' + seatPanelHTML(row) + '</div>' + seatInputsHTML(row) + '</div>';
+    var cohNow = cohortOf(row), cohNames = knownCohorts();
+    html += '<div class="ed-sec"><h4>Student Cohort</h4><p class="muted small">Which semester’s students take this class? Used to check the student timetable, not just the instructor.</p>' +
+      '<label class="f">Cohort<select id="edCohort"><option value="">Unassigned</option>' + cohNames.map(function (c) { return '<option value="' + esc(c) + '"' + (c === cohNow ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select></label>' +
+      '<label class="radio" style="margin-top:8px"><input type="checkbox" id="edCohortAll" checked> Apply to all sections of ' + esc(courseKeyOf(row) || 'this course') + '</label></div>';
     html += '<div class="ed-sec"><h4>Room</h4><div class="two"><label class="f">Building<input type="text" list="dlBld" data-field="BUILDING" value="' + esc(g(row, 'BUILDING')) + '" placeholder="e.g. CEC"></label>' +
       '<label class="f">Room<input type="text" data-field="ROOM" value="' + esc(g(row, 'ROOM')) + '" placeholder="e.g. 104"></label></div>' +
       '<datalist id="dlBld">' + blds.map(function (b) { return '<option value="' + esc(b) + '">'; }).join('') + '</datalist>' +
@@ -761,10 +818,11 @@
     cfs.forEach(function (c) {
       var other = c.a === row.id ? c.b : c.a, o = rowById(other); if (!o) return;
       var key = c.type + other; if (seen[key]) return; seen[key] = 1;
-      parts.push('<div class="note bad">⚠ ' + (c.type === 'room' ? 'Room conflict' : 'Instructor conflict') + ' (' + esc(c.label) + ', ' + c.days.join('') + ') with <a data-jump="' + other + '">' + esc(cname(o)) + (g(o, 'COURSE_REFERENCE_NUMBER') ? ' · CRN ' + esc(g(o, 'COURSE_REFERENCE_NUMBER')) : '') + '</a></div>');
+      var typ = c.type === 'room' ? 'Room conflict' : c.type === 'cohort' ? ('Cohort conflict (' + C.shortCohort(c.label) + ')') : 'Instructor conflict';
+      parts.push('<div class="note bad">⚠ ' + typ + ' (' + esc(c.label) + ', ' + (c.days || []).join('') + ') with <a data-jump="' + other + '">' + esc(cname(o)) + (g(o, 'COURSE_REFERENCE_NUMBER') ? ' · CRN ' + esc(g(o, 'COURSE_REFERENCE_NUMBER')) : '') + '</a></div>');
     });
     var m = mt(row);
-    if (!cfs.length && m.scheduled) parts.push('<div class="note ok">✓ No room or instructor conflicts</div>');
+    if (!cfs.length && m.scheduled) parts.push('<div class="note ok">✓ No instructor, room, or student-cohort conflicts</div>');
     box.innerHTML = parts.join('');
     var es = $('edSnap');
     if (es) es.innerHTML = C.needsAnchorSnap(m.b, settings.anchors) ? '<div class="note warn">Start is not a 9/9/26 anchor. ' + snapButtonHTML(row, m) + '</div>' : '';
@@ -926,7 +984,8 @@
         snap: !!opts.snap,
         blank: opts.blank !== false,
         defaultDuration: settings.defaultDuration,
-        rules: settings.seat
+        rules: settings.seat,
+        settings: settings
       });
     }, { editor: true });
     ui.status = 'all';
@@ -1270,7 +1329,7 @@
     if (!rows.length) {
       var nPlace = placeableCount();
       html += nPlace
-        ? '<div class="board-hint board-cta"><p><b>Nothing on the calendar yet.</b> ' + nPlace + ' class' + (nPlace === 1 ? ' is' : 'es are') + ' ready to lay out.</p><button type="button" class="btn primary" data-act="autoplace">✨ Auto-place classes</button><p class="muted small">They will land on MWF / TR (or a single evening night) while avoiding room and instructor clashes. You can drag anything from there.</p></div>'
+        ? '<div class="board-hint board-cta"><p><b>Nothing on the calendar yet.</b> ' + nPlace + ' class' + (nPlace === 1 ? ' is' : 'es are') + ' ready to lay out.</p><button type="button" class="btn primary" data-act="autoplace">✨ Auto-place classes</button><p class="muted small">They will land on MWF / TR (or a single evening night) while avoiding instructor, room, and student-cohort clashes. You can drag anything from there.</p></div>'
         : '<div class="board-hint">Nothing placed yet. Drag a class from the left tray into any slot.</div>';
     }
     if (hidden) html += '<div class="board-hint">' + hidden + ' class' + (hidden > 1 ? 'es are' : ' is') + ' only on Sat/Sun. Turn on Sat / Sun to see ' + (hidden > 1 ? 'them' : 'it') + '.</div>';
@@ -1278,11 +1337,14 @@
   }
   function cardHTML(r, m, day) {
     var cf = conflictIdx[r.id] || [], ci = cf.some(function (c) { return c.type === 'instructor'; }), cr = cf.some(function (c) { return c.type === 'room'; });
-    var cls = 'card dz' + (cf.length ? ' conflict' : '') + (r.id === ui.selected ? ' selected' : '') + (isOffAnchor(m) ? ' offanchor' : '') + (ui.flashId === r.id ? ' flash' : '');
+    var cc = cf.some(function (c) { return c.type === 'cohort'; });
+    var coh = cohortOf(r);
+    var cls = 'card dz' + (cf.length ? ' conflict' : '') + (cc ? ' conflict-cohort' : '') + (r.id === ui.selected ? ' selected' : '') + (isOffAnchor(m) ? ' offanchor' : '') + (ui.flashId === r.id ? ' flash' : '');
     var crn = g(r, 'COURSE_REFERENCE_NUMBER'), title = g(r, 'TITLE_SHORT_DESC');
     var dur = m.e - m.b, pat = dayStr(m);
+    var cohTip = cc ? ((cf.filter(function (c) { return c.type === 'cohort'; })[0] || {}).message || ('Cohort conflict for ' + coh)) : ('Student cohort: ' + coh);
     return '<div class="' + cls + '" draggable="true" data-id="' + r.id + '" data-day="' + day + '" style="--h:' + hueOf(r, m) + '">' +
-      '<div class="c1"><span class="grip" aria-hidden="true">⋮⋮</span><b>' + esc(cname(r)) + '</b>' + (crn ? '<span class="crn">' + esc(crn) + '</span>' : '') + (r.autoPlaced ? '<span class="auto-dot" title="Auto-placed — click MWF/TR or drag to confirm the days">auto</span>' : '') + '<button class="x" data-bact="x" title="Unschedule (back to tray)" aria-label="Unschedule">×</button></div>' +
+      '<div class="c1"><span class="grip" aria-hidden="true">⋮⋮</span><b>' + esc(cname(r)) + '</b>' + (coh ? '<span class="cohort-tag" title="' + esc(cohTip) + '">🎓 ' + esc(C.shortCohort(coh)) + (cc ? ' ⚠' : '') + '</span>' : '') + (crn ? '<span class="crn">' + esc(crn) + '</span>' : '') + (r.autoPlaced ? '<span class="auto-dot" title="Auto-placed — click MWF/TR or drag to confirm the days">auto</span>' : '') + '<button class="x" data-bact="x" title="Unschedule (back to tray)" aria-label="Unschedule">×</button></div>' +
       (title && cname(r) !== title ? '<div class="c2">' + esc(title) + '</div>' : '') +
       '<div class="c3">' + (m.instName ? '<span class="tag' + (ci ? ' bad' : '') + '">👤 ' + esc(m.instName) + (ci ? ' ⚠' : '') + '</span>' : '<span class="tag empty">👤 drop name</span>') +
       ((m.bld || m.room) ? '<span class="tag' + (cr ? ' bad' : '') + '">🏫 ' + esc((m.bld + ' ' + m.room).trim()) + (cr ? ' ⚠' : '') + '</span>' : '<span class="tag empty">🏫 drop room</span>') + '</div>' +
@@ -1563,7 +1625,8 @@
     $('gRoom').onchange = function (e) { ui.gRoom = e.target.value; refresh(); };
     $('gInstructor').onchange = function (e) { ui.gInst = e.target.value; refresh(); };
     $('gCampus').onchange = function (e) { ui.gCampus = e.target.value; refresh(); };
-    $('btnClearFilters').onclick = function () { ui.gRoom = ui.gInst = ui.gCampus = ui.hInst = ui.gCourse = ''; refresh(); };
+    if ($('gCohort')) $('gCohort').onchange = function (e) { ui.gCohort = e.target.value; refresh(); };
+    $('btnClearFilters').onclick = function () { ui.gRoom = ui.gInst = ui.gCampus = ui.gCohort = ui.hInst = ui.gCourse = ''; refresh(); };
     $('colorMode').onchange = function (e) { settings.colorMode = e.target.value; saveSettings(); renderViews(); };
     $('showWeekend').onchange = function (e) { settings.showWeekend = e.target.checked; saveSettings(); renderViews(); };
     $('zoom').oninput = function (e) { settings.zoom = +e.target.value; saveSettings(); renderGrid(); };
@@ -1718,6 +1781,10 @@
   function pointerPending() { return Date.now() - lastDown.t < 600 && lastDown.target && lastDown.target.closest && lastDown.target.closest('#editor button, #editor a'); }
   function onEditorChange(e) {
     var row = currentRow(), t = e.target; if (!row) return;
+    if (t.id === 'edCohort' || t.id === 'edCohortAll') {
+      var sel = $('edCohort'), all = $('edCohortAll');
+      return mutate(function () { setSectionCohort(row, sel ? sel.value : '', !!(all && all.checked)); }, { editor: true });
+    }
     if (t.dataset.split) {
       var info = infoOf(row), key = info.key, cr = (settings.catOverrides[key] && settings.catOverrides[key].cr != null) ? settings.catOverrides[key].cr : info.cr;
       if (cr == null) return toast('Set credit hours first, then use the theory / lab percentages.', { err: true });
@@ -1788,11 +1855,17 @@
     if (!p.hidden) { p.hidden = true; return; }
     var offs = model.rows.filter(function (r) { var m = mt(r); return m.scheduled && isOffAnchor(m); });
     var html = '';
-    if (!conflicts.length) html += '<h5>Conflicts</h5><div class="item">✓ No room or instructor conflicts.</div>';
+    if (!conflicts.length) html += '<h5>Conflicts</h5><div class="item">✓ No instructor, room, or student-cohort conflicts.</div>';
     else {
+      function typLabel(c) {
+        if (c.type === 'room') return '🏫 Room';
+        if (c.type === 'cohort') return '🎓 Student cohort';
+        return '👤 Instructor';
+      }
       html += '<h5>Conflicts (' + conflicts.length + ')</h5>' + conflicts.map(function (c, i) {
         var a = rowById(c.a), b = rowById(c.b);
-        return '<div class="item" data-c="' + i + '"><b>' + (c.type === 'room' ? '🏫 Room' : '👤 Instructor') + ': ' + esc(c.label) + '</b> <span class="muted small">' + c.days.join('') + '</span><br>' + esc(cname(a)) + ' (' + esc(timeRange(mt(a))) + ') ↔ ' + esc(cname(b)) + ' (' + esc(timeRange(mt(b))) + ')</div>';
+        var msg = c.type === 'cohort' ? (c.message || ('🎓 Cohort conflict: ' + C.shortCohort(c.label) + ' students also have ' + cname(b))) : '';
+        return '<div class="item" data-c="' + i + '"><b>' + typLabel(c) + ': ' + esc(c.label) + '</b> <span class="muted small">' + (c.days || []).join('') + '</span><br>' + (msg ? esc(msg) + '<br>' : '') + esc(cname(a)) + ' (' + esc(timeRange(mt(a))) + ') ↔ ' + esc(cname(b)) + ' (' + esc(timeRange(mt(b))) + ')</div>';
       }).join('');
     }
     if (offs.length) html += '<h5>Starts off an anchor time (' + offs.length + ')</h5>' + offs.map(function (r) { return '<div class="item" data-r="' + r.id + '">' + esc(cname(r)) + ' <span class="muted small">' + esc(dayStr(mt(r)) + ' ' + timeRange(mt(r))) + '</span></div>'; }).join('');
@@ -1933,7 +2006,7 @@
     }
     var doAuto = $('pasteAuto') && $('pasteAuto').checked, placed = 0, intern = 0;
     if (doAuto) {
-      var ar = C.autoPlace(p.model, { anchors: settings.anchors, snap: false, blank: false, defaultDuration: settings.defaultDuration, rules: settings.seat });
+      var ar = C.autoPlace(p.model, { anchors: settings.anchors, snap: false, blank: false, defaultDuration: settings.defaultDuration, rules: settings.seat, settings: settings });
       placed = ar.placed; intern = ar.internships;
     }
     var doClearCrns = $('pasteClearCrns') && $('pasteClearCrns').checked, cleared = 0;
@@ -1951,7 +2024,7 @@
           if (p.model.ext.credits) model.ext.credits = Object.assign({}, model.ext.credits || {}, p.model.ext.credits);
           if (p.model.ext.term && !model.ext.term) model.ext.term = p.model.ext.term;
         }
-        if (doAuto) C.autoPlace(model, { anchors: settings.anchors, snap: false, blank: false, defaultDuration: settings.defaultDuration, rules: settings.seat });
+        if (doAuto) C.autoPlace(model, { anchors: settings.anchors, snap: false, blank: false, defaultDuration: settings.defaultDuration, rules: settings.seat, settings: settings });
       }, { editor: true });
       ui.status = placed ? 'all' : ui.status;
       toast(placeNote || ('Added ' + p.rows + ' section' + (p.rows === 1 ? '' : 's') + ' from ' + from + snapNote + crnNote + '. Total is now ' + model.rows.length + '.'), { undo: true });
@@ -2048,8 +2121,10 @@
   function sanitizeAskAction(a) {
     if (!a || typeof a !== 'object') return null;
     var type = a.type;
-    if (['add_section', 'toggle_hybrid', 'delete_section', 'update_section', 'convert_mw'].indexOf(type) < 0) return null;
+    if (['add_section', 'toggle_hybrid', 'delete_section', 'update_section', 'convert_mw', 'filter_cohort', 'assign_cohort'].indexOf(type) < 0) return null;
     if (type === 'convert_mw') return { type: 'convert_mw', count: +a.count || 0 };
+    if (type === 'filter_cohort') return { type: 'filter_cohort', cohort: String(a.cohort || '').trim() };
+    if (type === 'assign_cohort') return { type: 'assign_cohort', course: String(a.course || '').trim(), cohort: String(a.cohort || '').trim(), subject: a.subject || '', number: a.number || '' };
     if (type === 'add_section') {
       var subj = String(a.subject || '').toUpperCase().trim(), num = String(a.number || a.num || '').trim();
       if (!num && a.course) {
@@ -2145,6 +2220,25 @@
       convertMwToMwfClick();
       return true;
     }
+    if (action.type === 'filter_cohort') {
+      ui.gCohort = action.cohort || '';
+      refresh({ editor: true });
+      toast(ui.gCohort ? ('Showing the ' + ui.gCohort + ' student timetable.') : 'Showing all cohorts.');
+      return true;
+    }
+    if (action.type === 'assign_cohort') {
+      var key = action.course, coh = action.cohort;
+      if (!key || !coh) { toast('I could not tell which course or cohort to assign.', { err: true }); return null; }
+      mutate(function () {
+        if (coh) settings.cohortMap[key] = coh; else delete settings.cohortMap[key];
+        persistCohortSettings();
+        (model.rows || []).forEach(function (r) {
+          if (courseKeyOf(r) === key && Object.prototype.hasOwnProperty.call(r, 'cohort')) delete r.cohort;
+        });
+      }, { editor: true });
+      toast('Assigned ' + key + ' to ' + coh + '.', { undo: true });
+      return true;
+    }
     return null;
   }
   function optionButtonsHTML(options, verb) {
@@ -2197,8 +2291,8 @@
   function callAskAI(question, offline) {
     var provider = settings.aiProvider, key = loadAiKey(), modelName = (settings.aiModel || '').trim() || AI_MODELS[provider] || '';
     if (!provider || provider === 'off' || !key) return Promise.resolve(null);
-    var summary = C.scheduleSummaryForAI(model, { anchors: settings.anchors, rules: settings.seat });
-    var system = 'You are a class scheduling assistant for an OSUIT Instrumentation & Automation department tool. Answer briefly in plain English. If you recommend placing or changing a class, also output one JSON object in a fenced json code block with type add_section, toggle_hybrid, delete_section, or convert_mw (to flip every Monday/Wednesday-only section to MWF). For add_section include subject, number, title, first, last, days (prefer MWF or TR; MW or day letters only if the user asked for them), beginHHMM, endHHMM, building, room, and share (0 to 1). Never include CRNs or employee IDs. Prefer conflict-free 9/9/26 anchor times on MWF or TR (Monday/Wednesday/Friday or Tuesday/Thursday) unless the user explicitly asks for MW only.';
+    var summary = C.scheduleSummaryForAI(model, { anchors: settings.anchors, rules: settings.seat, settings: settings });
+    var system = 'You are a class scheduling assistant for an OSUIT Instrumentation & Automation department tool. Answer briefly in plain English. If you recommend placing or changing a class, also output one JSON object in a fenced json code block with type add_section, toggle_hybrid, delete_section, or convert_mw (to flip every Monday/Wednesday-only section to MWF). For add_section include subject, number, title, first, last, days (prefer MWF or TR; MW or day letters only if the user asked for them), beginHHMM, endHHMM, building, room, and share (0 to 1). Never include CRNs or employee IDs. Prefer conflict-free 9/9/26 anchor times on MWF or TR (Monday/Wednesday/Friday or Tuesday/Thursday) unless the user explicitly asks for MW only. Also avoid student-cohort conflicts: students in the same semester (cohort) cannot take two different courses at the same time unless another section of one course is open. You may output type filter_cohort (cohort name) or assign_cohort (course + cohort).';
     var user = 'Question: ' + question + '\n\nSchedule summary (no CRNs or IDs):\n' + JSON.stringify(summary) + (offline && offline.answer ? '\n\nOffline engine suggestion: ' + offline.answer : '');
     var req;
     if (provider === 'gemini') {
@@ -2229,7 +2323,7 @@
     if (!question) return;
     appendAskMsg('user', esc(question));
     var autoOn = !$('askAutoPlace') || $('askAutoPlace').checked;
-    var offline = C.askSchedule(model, question, { anchors: settings.anchors, rules: settings.seat, autoPlace: autoOn });
+    var offline = C.askSchedule(model, question, { anchors: settings.anchors, rules: settings.seat, autoPlace: autoOn, settings: settings, instructors: paletteInstructors() });
     var finish = function (res) {
       if (!res) res = offline;
       if ((res.autoApply || (autoOn && res.action && res.intent === 'place')) && res.action && res.action.conflicts === 0) {
@@ -2260,7 +2354,53 @@
     if ($('setAiProvider')) $('setAiProvider').value = settings.aiProvider || 'off';
     if ($('setAiModel')) $('setAiModel').value = settings.aiModel || AI_MODELS[settings.aiProvider] || '';
     if ($('setAiKey')) $('setAiKey').value = loadAiKey();
+    renderCohortSettings();
     $('settingsDrawer').hidden = false; $('backdrop').hidden = false;
+  }
+  function cohortCourseList() {
+    var map = {}, list = [];
+    function add(key, title, src) {
+      key = String(key || '').trim(); if (!key) return;
+      if (!map[key]) map[key] = { key: key, title: title || '', sources: {} };
+      if (title && !map[key].title) map[key].title = title;
+      if (src) map[key].sources[src] = 1;
+    }
+    if (model) model.rows.forEach(function (r) { add(courseKeyOf(r), g(r, 'TITLE_SHORT_DESC'), 'schedule'); });
+    C.catalogList().forEach(function (c) { add(c.key, c.title, 'catalog'); });
+    Object.keys(settings.cohortMap || {}).forEach(function (k) { add(k, '', 'map'); });
+    return Object.keys(map).sort(function (a, b) { return a.localeCompare(b, undefined, { numeric: true }); }).map(function (k) { return map[k]; });
+  }
+  function renderCohortSettings() {
+    var box = $('cohortTable'); if (!box) return;
+    var names = knownCohorts();
+    var rows = cohortCourseList();
+    var assigned = rows.filter(function (r) { return settings.cohortMap && settings.cohortMap[r.key]; }).length;
+    if ($('cohortHint')) $('cohortHint').textContent = assigned + ' of ' + rows.length + ' courses assigned. Use the dropdowns to map the 3–4 classes each semester’s students take together.';
+    if (!rows.length) { box.innerHTML = '<p class="muted small" style="padding:8px">Load a schedule or use the course catalog to assign cohorts.</p>'; return; }
+    box.innerHTML = '<table><thead><tr><th>Course</th><th>Title</th><th>Cohort</th></tr></thead><tbody>' + rows.map(function (r) {
+      var cur = (settings.cohortMap && settings.cohortMap[r.key]) || '';
+      var opts = '<option value=""' + (!cur ? ' selected' : '') + '>Unassigned</option>' + names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('');
+      return '<tr><td><b>' + esc(r.key) + '</b></td><td>' + esc(r.title || '') + '</td><td><select data-cmap="' + esc(r.key) + '">' + opts + '</select></td></tr>';
+    }).join('') + '</tbody></table>';
+    box.querySelectorAll('select[data-cmap]').forEach(function (sel) {
+      sel.onchange = function () {
+        var key = sel.getAttribute('data-cmap'), val = sel.value;
+        if (model) {
+          mutate(function () {
+            if (val) settings.cohortMap[key] = val; else delete settings.cohortMap[key];
+            persistCohortSettings();
+            model.rows.forEach(function (r) {
+              if (courseKeyOf(r) === key && Object.prototype.hasOwnProperty.call(r, 'cohort')) delete r.cohort;
+            });
+          }, { editor: true });
+        } else {
+          if (val) settings.cohortMap[key] = val; else delete settings.cohortMap[key];
+          persistCohortSettings();
+        }
+        renderCohortSettings();
+        if (model) refresh({ editor: true });
+      };
+    });
   }
   function previewAnchors() {
     var l = C.parseAnchorList($('anchorText').value);
@@ -2291,6 +2431,35 @@
     $('setAutoEnd').onchange = function (e) { settings.autoEnd = e.target.checked; saveSettings(); };
     if ($('setClearCrns')) $('setClearCrns').onchange = function (e) { settings.clearCrnsOnImport = e.target.checked; saveSettings(); };
     if ($('btnClearCrns')) $('btnClearCrns').onclick = clearAllCrns;
+    if ($('btnAddCohort')) $('btnAddCohort').onclick = function () {
+      var inp = $('newCohortName'), name = inp ? inp.value.trim() : '';
+      if (!name) return toast('Type a cohort name first, such as “Summer Cohort”.', { err: true });
+      settings.cohorts = knownCohorts();
+      if (settings.cohorts.indexOf(name) < 0) settings.cohorts.push(name);
+      persistCohortSettings();
+      if (inp) inp.value = '';
+      renderCohortSettings();
+      toast('Added cohort “' + name + '”.');
+    };
+    if ($('newCohortName')) $('newCohortName').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if ($('btnAddCohort')) $('btnAddCohort').click(); } });
+    if ($('btnAutoCohort')) $('btnAutoCohort').onclick = function () {
+      var keys = cohortCourseList().map(function (r) { return r.key; });
+      var out = C.autoGroupCohorts(keys, settings.cohortMap || {});
+      if (!out.added) return toast('Nothing to auto-group — every listed course already has a cohort, or the number is not 1xxx–4xxx.');
+      if (model) {
+        mutate(function () { settings.cohortMap = out.map; persistCohortSettings(); }, { editor: true });
+      } else { settings.cohortMap = out.map; persistCohortSettings(); }
+      renderCohortSettings();
+      if (model) refresh({ editor: true });
+      toast('Starter grouping applied to ' + out.added + ' unassigned course' + (out.added === 1 ? '' : 's') + '. Edit any row — this is not an official OSUIT mapping.', { undo: !!model });
+    };
+    if ($('btnClearCohorts')) $('btnClearCohorts').onclick = function () {
+      if (model) mutate(function () { settings.cohortMap = {}; persistCohortSettings(); }, { editor: true });
+      else { settings.cohortMap = {}; persistCohortSettings(); }
+      renderCohortSettings();
+      if (model) refresh({ editor: true });
+      toast('Cleared all course-to-cohort mappings.', { undo: !!model });
+    };
     $('btnSeatReset').onclick = function () { settings.seat = Object.assign({}, C.SEAT_DEFAULTS); saveSettings(); openSettings(); refresh({ editor: true }); toast('Seat-time rules reset.'); };
     $('setDuration').onchange = function (e) { settings.defaultDuration = Math.max(10, +e.target.value || 90); saveSettings(); };
     $('setBuilding').onchange = function (e) { settings.defaultBuilding = e.target.value.trim(); saveSettings(); };
@@ -2357,7 +2526,7 @@
     armDangerBtn($('btnResetAll'), 'Click again to reset everything', function () {
       Object.keys(localStorage).forEach(function (k) { if (k.indexOf('class_scheduler_') === 0) localStorage.removeItem(k); });
       undoStack = []; redoStack = []; model = null; ui.selected = null; ui.armed = null;
-      ui.gRoom = ui.gInst = ui.gCampus = ui.hInst = ui.gCourse = ui.campus = ui.subject = ui.q = '';
+      ui.gRoom = ui.gInst = ui.gCampus = ui.gCohort = ui.hInst = ui.gCourse = ui.campus = ui.subject = ui.q = '';
       ui.status = 'unscheduled'; ui.wholeCal = false; ui.hideEmpty = false;
       if ($('search')) $('search').value = '';
       if ($('catalogSearch')) $('catalogSearch').value = '';

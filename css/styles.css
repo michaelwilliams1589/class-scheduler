@@ -486,8 +486,26 @@ body.whole-cal .welcome { display: none; }
 #trayCounts .cc.on .cc-n { background: var(--accent); color: #fff; }
 #btnMwToMwf { white-space: nowrap; }
 .mode-box { flex-wrap: wrap; }
+.cohort-tag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .02em; color: #7c3aed; background: rgba(124,58,237,.12); border: 1px solid rgba(124,58,237,.35); border-radius: 99px; padding: 0 6px; line-height: 1.6; vertical-align: middle; white-space: nowrap; }
+.card.conflict .cohort-tag, .card.conflict-cohort .cohort-tag { color: #9a3412; background: rgba(217,119,6,.16); border-color: rgba(217,119,6,.45); }
+.cohort-table { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; margin-top: 8px; }
+.cohort-table table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cohort-table th, .cohort-table td { padding: 5px 8px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.cohort-table th { position: sticky; top: 0; background: var(--panel2); font-size: 11px; text-transform: none; }
+.cohort-table select { width: 100%; min-width: 120px; }
+.cohort-table .cc-unassigned { color: var(--muted); }
+.badge-btn .coh { font-weight: 700; }
 .ver-tag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .04em; color: var(--muted); background: var(--panel2); border: 1px solid var(--border); border-radius: 99px; padding: 0 6px; margin-left: 6px; vertical-align: middle; line-height: 1.6; }
-.footer .ver-tag { margin: 0 8px 0 0; }
+.footer .cohort-tag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .02em; color: #7c3aed; background: rgba(124,58,237,.12); border: 1px solid rgba(124,58,237,.35); border-radius: 99px; padding: 0 6px; line-height: 1.6; vertical-align: middle; white-space: nowrap; }
+.card.conflict .cohort-tag, .card.conflict-cohort .cohort-tag { color: #9a3412; background: rgba(217,119,6,.16); border-color: rgba(217,119,6,.45); }
+.cohort-table { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; margin-top: 8px; }
+.cohort-table table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.cohort-table th, .cohort-table td { padding: 5px 8px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.cohort-table th { position: sticky; top: 0; background: var(--panel2); font-size: 11px; text-transform: none; }
+.cohort-table select { width: 100%; min-width: 120px; }
+.cohort-table .cc-unassigned { color: var(--muted); }
+.badge-btn .coh { font-weight: 700; }
+.ver-tag { margin: 0 8px 0 0; }
 @media print {
   #trayCounts, #btnMwToMwf { display: none !important; }
 }

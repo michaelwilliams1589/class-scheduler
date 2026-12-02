@@ -784,4 +784,95 @@ t('askSchedule: "convert MW to MWF" returns a convert_mw action for MW-only sect
   assert.strictEqual(empty.action.count, 0);
 });
 
+
+t('cohort conflict: two different courses in the same cohort that overlap (different instructors and rooms)', () => {
+  const m = mk();
+  sched(m, m.rows[0], 'MWF', '0915', '1020', 'DEMO', '101', 'Ann');
+  sched(m, m.rows[1], 'MWF', '0915', '1020', 'SET', '200', 'Bob');
+  const settings = { cohortMap: { [C.courseKey(C.get(m, m.rows[0], 'SUBJECT'), C.get(m, m.rows[0], 'COURSE_NUMBER'))]: 'Semester 2', [C.courseKey(C.get(m, m.rows[1], 'SUBJECT'), C.get(m, m.rows[1], 'COURSE_NUMBER'))]: 'Semester 2' } };
+  const c = C.findConflicts(m, settings);
+  assert.ok(c.some(x => x.type === 'cohort'), 'expected a cohort conflict, got ' + JSON.stringify(c));
+  assert.ok(!c.some(x => x.type === 'room' || x.type === 'instructor'));
+  assert.ok(/Semester 2/.test((c.find(x => x.type === 'cohort') || {}).label));
+});
+
+t('no cohort conflict when two sections of the same course overlap', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const a = C.addRow(m, { SUBJECT: 'DEMO', COURSE_NUMBER: '1013', TITLE_SHORT_DESC: 'A1' }).row;
+  const b = C.addRow(m, { SUBJECT: 'DEMO', COURSE_NUMBER: '1013', TITLE_SHORT_DESC: 'A2' }).row;
+  sched(m, a, 'TR', '0915', '1135', 'DEMO', '101', 'Ann');
+  sched(m, b, 'TR', '0915', '1135', 'SET', '200', 'Bob');
+  const settings = { cohortMap: { 'DEMO 1013': 'Semester 2' } };
+  const c = C.findConflicts(m, settings);
+  assert.ok(!c.some(x => x.type === 'cohort'), 'same-course overlap must not be a student conflict');
+});
+
+t('smart multi-section check: no hard cohort conflict when another non-overlapping section exists', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const a1 = C.addRow(m, { SUBJECT: 'DEMO', COURSE_NUMBER: '1013', TITLE_SHORT_DESC: 'A1' }).row;
+  const a2 = C.addRow(m, { SUBJECT: 'DEMO', COURSE_NUMBER: '1013', TITLE_SHORT_DESC: 'A2' }).row;
+  const b = C.addRow(m, { SUBJECT: 'DEMO', COURSE_NUMBER: '2023', TITLE_SHORT_DESC: 'B' }).row;
+  sched(m, a1, 'MWF', '0915', '1020', 'DEMO', '101', 'Ann');
+  sched(m, a2, 'TR', '0915', '1135', 'DEMO', '102', 'Ann');
+  sched(m, b, 'MWF', '0915', '1020', 'SET', '200', 'Bob');
+  const settings = { cohortMap: { 'DEMO 1013': 'Semester 2', 'DEMO 2023': 'Semester 2' } };
+  const c = C.findConflicts(m, settings);
+  assert.ok(!c.some(x => x.type === 'cohort'), 'A2 on TR is a conflict-free way to take both courses');
+});
+
+t('askSchedule avoids cohort conflicts when placing a class for an instructor', () => {
+  const m = schedWithBusySlots();
+  // Amanda already teaches MW 7:30 in REYN 210. Put a Semester 4 course on the likely Fiber slot (TR 9:15) with a different instructor/room.
+  const blocker = C.addRow(m, {
+    SUBJECT: 'DEMO', COURSE_NUMBER: '2213', TITLE_SHORT_DESC: 'Cohort Blocker',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Pat', PRIMARY_INSTRUCTOR_LAST_NAME: 'Example',
+    BUILDING: 'SET', ROOM: '11A', BEGIN_TIME: '0915', END_TIME: '1135',
+    START_DATE: '2027-08-16', END_DATE: '2027-12-03'
+  }).row;
+  'TR'.split('').forEach(d => C.set(m, blocker, d, d));
+  const settings = { cohortMap: { 'ETDE 2183': 'Semester 4', 'DEMO 2213': 'Semester 4' } };
+  const res = C.askSchedule(m, 'Add a fiber optic class for amanda cullum', { settings, autoPlace: true });
+  assert.ok(res.action, res.answer);
+  assert.strictEqual(res.action.conflicts, 0);
+  // Must not pick TR 9:15, which has no other Fiber section and overlaps the Semester 4 blocker.
+  const start = res.action.begin;
+  const days = res.action.days;
+  const overlapsBlocker = days.indexOf('T') >= 0 || days.indexOf('R') >= 0 ? (start < (11 * 60 + 35) && (9 * 60 + 15) < (res.action.end || start + 1)) : false;
+  // If days are TR (or include T/R) and times overlap 9:15–11:35, that's a failure.
+  if ((days === 'TR' || days === 'T' || days === 'R' || /[TR]/.test(days)) && start < 11 * 60 + 35 && res.action.end > 9 * 60 + 15) {
+    assert.fail('placed Fiber on a slot that overlaps the Semester 4 blocker: ' + days + ' ' + start + '–' + res.action.end);
+  }
+  assert.ok(/student/i.test(res.answer) || /Semester 4/i.test(res.answer) || /cohort/i.test(res.answer), res.answer);
+});
+
+t('autoCohortForNumber and parseAsk cohort intents', () => {
+  assert.strictEqual(C.autoCohortForNumber('1293'), 'Semester 1');
+  assert.strictEqual(C.autoCohortForNumber('2183'), 'Semester 3');
+  assert.strictEqual(C.autoCohortForNumber('3103'), 'Semester 5');
+  const grouped = C.autoGroupCohorts(['ETDE 1293', 'ETDE 2183'], { 'ETDE 1293': 'Semester 2' });
+  assert.strictEqual(grouped.map['ETDE 1293'], 'Semester 2'); // existing mapping kept
+  assert.strictEqual(grouped.map['ETDE 2183'], 'Semester 3');
+  const show = C.parseAsk('Show Semester 2 schedule');
+  assert.strictEqual(show.intent, 'show_cohort');
+  assert.strictEqual(show.cohort, 'Semester 2');
+  const asg = C.parseAsk('Assign ETDE 2183 to Semester 3');
+  assert.strictEqual(asg.intent, 'assign_cohort');
+  assert.strictEqual(asg.cohort, 'Semester 3');
+  const res = C.askSchedule(C.modelFromAOA([C.HEADERS.slice()]), 'Assign ETDE 2183 to Semester 3');
+  assert.strictEqual(res.intent, 'assign_cohort');
+  assert.strictEqual(res.action.type, 'assign_cohort');
+  assert.strictEqual(res.action.course, 'ETDE 2183');
+  assert.strictEqual(res.action.cohort, 'Semester 3');
+});
+
+t('Banner export still has exactly 34 columns when rows carry a cohort override', () => {
+  const m = mk();
+  sched(m, m.rows[0], 'MWF', '0915', '1020', 'DEMO', '101', 'Ann');
+  m.rows[0].cohort = 'Semester 2';
+  const out = C.modelToAOA(m, {});
+  assert.strictEqual(out[0].length, 34);
+  assert.deepStrictEqual(out[0], C.HEADERS);
+  assert.ok(out[1].length === 34);
+});
+
 console.log(n + ' tests passed');
