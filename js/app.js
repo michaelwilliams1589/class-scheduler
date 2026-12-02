@@ -1534,7 +1534,7 @@
   function roomLabel(e) { return (e.bld + ' ' + e.room).trim(); }
   function paletteInstructors() {
     var map = {};
-    palette.instructors.forEach(function (p) { var k = nameKey(p.first, p.last); map[k] = { key: k, first: p.first || '', last: p.last || '', id: p.id || '', n: 0, manual: true }; });
+    palette.instructors.forEach(function (p) { var k = nameKey(p.first, p.last); if (model && (model.departedInstructors || []).includes(k)) return; map[k] = { key: k, first: p.first || '', last: p.last || '', id: p.id || '', n: 0, manual: true }; });
     rowsOf().forEach(function (r) {
       var f = String(g(r, 'PRIMARY_INSTRUCTOR_FIRST_NAME')).trim(), l = String(g(r, 'PRIMARY_INSTRUCTOR_LAST_NAME')).trim(), id = String(g(r, 'PRIMARY_INSTRUCTOR_ID')).trim();
       if (!f && !l) return;
@@ -2022,12 +2022,22 @@
     if ($('btnAsk')) $('btnAsk').onclick = function () { openAsk(); };
     if ($('welcomeAsk')) $('welcomeAsk').onclick = function () { openAsk(); };
     if ($('askClose')) $('askClose').onclick = closeAsk;
-    if ($('askOpenAiSettings')) $('askOpenAiSettings').onclick = openAiSettings;
+    if ($('askOpenAiSettings')) $('askOpenAiSettings').onclick = showInlineAi;
     if ($('askConnectInSettings')) $('askConnectInSettings').onclick = function () { openAiSettings({ preferGemini: true }); };
     if ($('askBadge')) {
-      $('askBadge').onclick = function () { if (this.classList.contains('clickable')) openAiSettings(); };
-      $('askBadge').addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && this.classList.contains('clickable')) { e.preventDefault(); openAiSettings(); } });
+      $('askBadge').onclick = function () { if (this.classList.contains('clickable')) showInlineAi(); };
+      $('askBadge').addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && this.classList.contains('clickable')) { e.preventDefault(); showInlineAi(); } });
     }
+    if ($('askDeparture')) $('askDeparture').onclick = function () {
+      var sel = $('askFaculty'), p = paletteInstructors().find(function (x) { return sel && x.key === sel.value; });
+      if (!p) { toast('Choose an instructor first.'); return; }
+      runAsk('Compare replacement plans for ' + p.first + ' ' + p.last);
+    };
+    if ($('askRebalanceOpen')) $('askRebalanceOpen').onclick = function () {
+      var key = $('askFaculty') && $('askFaculty').value;
+      closeAsk();
+      openRebalance(key);
+    };
     if ($('btnAskCopyExternal')) $('btnAskCopyExternal').onclick = copyAskForExternalAI;
     if ($('askForm')) $('askForm').onsubmit = function (e) { e.preventDefault(); var q = ($('askInput') && $('askInput').value) || ''; runAsk(q); if ($('askInput')) $('askInput').value = ''; };
     if ($('askInput')) $('askInput').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if ($('askForm')) $('askForm').requestSubmit(); } });
@@ -2041,6 +2051,7 @@
       var applyBtn = e.target.closest('[data-ask-apply]');
       if (applyBtn) {
         var wrap = applyBtn.closest('.ask-msg');
+        if (wrap && wrap._askSnapshot !== snapshot()) { toast('Schedule changed. Ask again for a fresh preview.', { err: true }); return; }
         var res = wrap && wrap._askResult;
         if (res && res.action) {
           var applied = applyAskAction(res.action);
@@ -2055,8 +2066,9 @@
       }
       var b = e.target.closest('[data-ask-place]'); if (!b) return;
       var msg = b.closest('.ask-msg'); if (!msg || !msg._askOptions) return;
+      if (msg._askSnapshot !== snapshot()) { toast('Schedule changed. Ask again for a fresh preview.', { err: true }); return; }
       var opt = msg._askOptions[+b.dataset.askPlace]; if (!opt || !opt.action) return;
-      applyAskAction(opt.action, { replaceId: lastAskPlacement && lastAskPlacement.id });
+      applyAskAction(opt.action, { replaceId: msg._askResult && msg._askResult.applied && lastAskPlacement && lastAskPlacement.id });
     });
     if ($('helpClose')) $('helpClose').onclick = function () { if ($('helpDialog').open) $('helpDialog').close(); };
     if ($('helpPrintBtn')) $('helpPrintBtn').onclick = printGuide;
@@ -2741,9 +2753,19 @@
     var dark = settings.theme === 'dark' || (settings.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
     $('btnTheme').textContent = dark ? '☀' : '☾';
   }
+  var aiHome = null, aiNext = null;
+  function restoreAiSection() {
+    var sec = $('aiAssistantSection');
+    if (sec && aiHome) aiHome.insertBefore(sec, aiNext);
+  }
+  function showInlineAi() {
+    if ($('askDrawer') && $('askDrawer').hidden) openAsk();
+    var d = $('askGeminiSetup'); if (d) d.open = true;
+  }
   function closeAsk() {
     var d = $('askDrawer'); if (d) d.hidden = true;
     document.body.classList.remove('ask-open');
+    restoreAiSection();
   }
   function refreshAskBadge() {
     var b = $('askBadge'), info = C.aiConnectionState(currentAiOpts());
@@ -2784,7 +2806,9 @@
     var el = $('askGeminiSetup');
     if (!el) return;
     var info = C.aiConnectionState(currentAiOpts());
-    el.hidden = (info.state === 'connected' || info.state === 'testing' || info.state === 'saved');
+    var steps = $('askGeminiSteps');
+    if (steps) steps.hidden = (info.state === 'connected' || info.state === 'testing' || info.state === 'saved');
+    el.hidden = false;
   }
   function openAiSettings(opts) {
     opts = opts || {};
@@ -2806,10 +2830,23 @@
     if (ui.selected) closeEditor();
     var d = $('askDrawer'); if (!d) return;
     d.hidden = false;
+    if ($('askFaculty')) {
+      $('askFaculty').innerHTML = '<option value="">Choose instructor</option>' + paletteInstructors().filter(function (p) { return p.n; }).map(function (p) {
+        return '<option value="' + esc(p.key) + '">' + esc(instLabel(p)) + '</option>';
+      }).join('');
+    }
+    var sec = $('aiAssistantSection'), mount = $('askAiMount');
+    if (sec && mount) {
+      if (!aiHome) { aiHome = sec.parentNode; aiNext = sec.nextSibling; }
+      mount.appendChild(sec);
+      if ($('setAiProvider')) $('setAiProvider').value = settings.aiProvider || 'off';
+      if (typeof fillAiModelControls === 'function') fillAiModelControls();
+      if ($('setAiKey')) $('setAiKey').value = loadAiKey();
+      renderAiStatus();
+    }
     document.body.classList.add('ask-open');
     refreshAskBadge();
     refreshAskGeminiSetup();
-    if ($('askAutoPlace') && $('askAutoPlace').checked === undefined) $('askAutoPlace').checked = true;
     if (prefill && $('askInput')) $('askInput').value = prefill;
     setTimeout(function () { if ($('askInput')) $('askInput').focus(); }, 0);
   }
@@ -3057,6 +3094,7 @@
     if (el) {
       el._askOptions = opts;
       el._askResult = res;
+      el._askSnapshot = snapshot();
     }
     return el;
   }
@@ -3259,15 +3297,19 @@
     if (!question) return;
     appendAskMsg('user', esc(question));
     rememberAskTurn('user', question);
+    if (!model || !model.rows.length) { appendAskMsg('bot', 'Import or paste a schedule first. Then choose a task above.'); return; }
     var autoOn = !$('askAutoPlace') || $('askAutoPlace').checked;
-    var offline = C.askSchedule(model, question, {
+    var askSnapshot = snapshot();
+    var askOpts = {
       anchors: settings.anchors, rules: settings.seat, autoPlace: autoOn, settings: settings,
       instructors: paletteInstructors(), askHistory: askHistory.slice(), lastAskRowId: lastAskRowId,
       lastAskSection: lastAskSectionForPrompt()
-    });
+    };
+    var offline = (typeof OfflinePlus !== 'undefined' && OfflinePlus.ask && OfflinePlus.ask(model, question, askOpts)) || C.askSchedule(model, question, askOpts);
     var finish = function (res) {
       var ai = (res && res.engine === 'ai') ? res : (res && res !== offline ? res : null);
       res = C.mergeAskResult(offline, ai, { autoPlace: autoOn }) || res || offline;
+      if (snapshot() !== askSnapshot) { appendAskMsg('bot', 'Schedule changed while preparing this answer. Please ask again.'); return; }
       if (res && res.action && C.isCalendarAskAction(res.action) && C.askActionConflicts(res.action) === 0 && (res.autoApply || autoOn)) {
         res.autoApply = true;
         res.applied = applyAskAction(res.action);
@@ -3275,7 +3317,8 @@
       rememberAskTurn('assistant', (res && res.answer) || '');
       renderAskResult(res, autoOn);
     };
-    var canAI = settings.aiProvider && settings.aiProvider !== 'off' && loadAiKey();
+    var cloudOk = !$('askUseCloud') || $('askUseCloud').checked;
+    var canAI = cloudOk && settings.aiProvider && settings.aiProvider !== 'off' && loadAiKey();
     var localReady = !!(offline && offline.autoApply && C.isCalendarAskAction(offline.action) && C.askActionConflicts(offline.action) === 0);
     if (!canAI || localReady) return finish(offline);
     var pending = appendAskMsg('bot', '<span class="muted">Asking your AI provider…</span>');
@@ -3290,6 +3333,7 @@
   }
   function fmtAnchorsText(list) { return list.map(C.fmt12).join(', '); }
   function openSettings() {
+    closeAsk();
     if ($('sizeDrawer')) $('sizeDrawer').hidden = true;
     $('anchorText').value = fmtAnchorsText(settings.anchors); $('anchorLabel').value = settings.anchorLabel;
     var sr = settings.seat; $('setWeeks').value = sr.weeks; $('setLecMin').value = sr.lecMin; $('setLabMin').value = sr.labMin; $('setBlended').value = sr.blendedPct; $('setLabLoad').value = sr.labLoad; $('setInternLoad').value = (sr.internshipLoadHours != null && sr.internshipLoadHours !== '') ? sr.internshipLoadHours : ''; $('setTarget').value = sr.target; $('setOverload').value = sr.overload; $('setAutoEnd').checked = !!settings.autoEnd; if ($('setClearCrns')) $('setClearCrns').checked = settings.clearCrnsOnImport !== false; if ($('setIgnoreTulsa')) $('setIgnoreTulsa').checked = settings.ignoreTulsa !== false; updateTulsaSettingsBtn();
@@ -3568,13 +3612,133 @@
     $('pasteForm').addEventListener('submit', function (e) { if (e.submitter && e.submitter.value === 'go') applyPaste(); });
   }
 
+
+  function openRebalance(preferred) {
+    if (!model || !model.rows.length) { toast('Load a schedule first.'); return; }
+    var people = paletteInstructors(), dlg = $('rebalanceDialog'), original = snapshot(), plan = null;
+    if (!dlg) { toast('Rebalance dialog is missing. Reload the page.'); return; }
+    $('rbFrom').innerHTML = people.filter(function (p) { return p.n; }).map(function (p) {
+      return '<option value="' + esc(p.key) + '">' + esc(instLabel(p)) + '</option>';
+    }).join('');
+    if (typeof preferred === 'string' && people.some(function (p) { return p.key === preferred && p.n; })) $('rbFrom').value = preferred;
+    $('rbApproved').checked = true; $('rbApprovals').value = '';
+    var grid = $('rbApprovalGrid'); grid.innerHTML = '';
+    var courses = Array.from(new Set(model.rows.map(function (r) { return C.courseName(model, r); }))).sort();
+    people.forEach(function (p) {
+      var line = document.createElement('label'); line.textContent = instLabel(p) + ' ';
+      var sel = document.createElement('select'); sel.multiple = true; sel.size = 3; sel.dataset.faculty = p.key;
+      courses.forEach(function (c) { var o = document.createElement('option'); o.value = c; o.textContent = c; sel.appendChild(o); });
+      line.appendChild(sel); grid.appendChild(line);
+      sel.onchange = function () {
+        var a = {};
+        grid.querySelectorAll('select').forEach(function (x) { a[x.dataset.faculty] = Array.from(x.selectedOptions).map(function (o) { return o.value; }); });
+        $('rbApprovals').value = JSON.stringify(a);
+        preview();
+      };
+    });
+    $('rbTarget').value = settings.seat.target;
+    function preview() {
+      plan = null; $('rbApply').disabled = true;
+      var target = Number($('rbTarget').value), travel = Number($('rbTravel').value);
+      if (!(target > 0) || !Number.isFinite(travel) || travel < 0) { $('rbResult').textContent = 'Enter valid target and travel minutes.'; return; }
+      var approvals = {};
+      try {
+        var raw = $('rbApprovals').value.trim();
+        if (raw) approvals = JSON.parse(raw);
+        if (!approvals || typeof approvals !== 'object' || Array.isArray(approvals) || Object.values(approvals).some(function (v) { return !Array.isArray(v) || v.some(function (x) { return typeof x !== 'string'; }); })) throw new Error();
+      } catch (e) { $('rbResult').textContent = 'Approvals must be a JSON object mapping last|first to arrays of course codes.'; return; }
+      var result = Rebalance.plan(JSON.parse(original), people, $('rbFrom').value, settings, { target: target, travel: travel, strategy: $('rbStrategy').value, approvedOnly: $('rbApproved').checked, approvals: approvals });
+      if (!result.ok) { $('rbResult').textContent = result.reason; return; }
+      plan = result.model;
+      var before = C.instructorTotals(JSON.parse(original), { rules: settings.seat }), after = C.instructorTotals(plan, { rules: settings.seat });
+      function label(k) { var p = people.find(function (x) { return x.key === k; }); return p ? instLabel(p) : k; }
+      $('rbResult').innerHTML = '<p>Assignments only. No sections, times, rooms or enrollments changed.</p>' + result.changes.map(function (x) {
+        return '<p>' + esc(x.course) + ' ' + esc(x.crn) + ' · ' + esc(label(x.from)) + ' → ' + esc(label(x.to)) + '</p>';
+      }).join('') + '<hr>' + people.map(function (p) {
+        return '<p>' + esc(instLabel(p)) + ': ' + fmtH(C.hoursOfTotals(before, p.first, p.last)) + ' → ' + fmtH(C.hoursOfTotals(after, p.first, p.last)) + ' h</p>';
+      }).join('') + '<p>Remaining calendar warnings: ' + result.warnings.length + '.</p>' + result.warnings.map(function (w) {
+        return '<p>' + esc(w.type) + ' · rows ' + esc(w.a) + ' / ' + esc(w.b) + ' · ' + esc(w.label || '') + '</p>';
+      }).join('') + (result.limited ? '<p>Search limit reached; best found plan shown.</p>' : '') + '<p>Verify qualifications, actual meeting days and travel. Use Combine Sections separately after checking capacity.</p>';
+      $('rbApply').disabled = false;
+    }
+    ['rbFrom', 'rbTarget', 'rbTravel', 'rbStrategy', 'rbApproved', 'rbApprovals'].forEach(function (id) { $(id).oninput = preview; });
+    $('rbPreview').onclick = preview;
+    $('rbApply').onclick = function () {
+      if (!plan || snapshot() !== original) { toast('Schedule changed; reopen preview.'); return; }
+      var from = $('rbFrom').value;
+      mutate(function () { model = plan; model.departedInstructors = Array.from(new Set((model.departedInstructors || []).concat(from))); }, { editor: true });
+      dlg.close();
+      toast('Faculty assignments updated.', { undo: true });
+    };
+    preview();
+    dlg.showModal();
+  }
+  function openPlanner() {
+    var d = document.createElement('dialog');
+    d.style.cssText = 'width:min(850px,94vw);max-height:88vh;overflow:auto;padding:24px';
+    d.innerHTML = '<h2>Smart planning center</h2><p>1. Import a schedule or try fictional demo data. 2. Review faculty and cohort settings. 3. Preview a plan. 4. Export a backup to share with colleagues.</p><div style="display:flex;flex-wrap:wrap;gap:8px"><button type="button" id="plImport">Import</button><button type="button" id="plDemo">Demo</button><button type="button" id="plSettings">Settings</button><button type="button" id="plFaculty">Faculty departure</button><button type="button" id="plBackup">Share backup</button><button type="button" id="plRestore">Open backup</button></div><h3>Schedule health</h3><pre id="plHealth" style="white-space:pre-wrap"></pre><button type="button" id="plGenerate">Compare three timetable plans</button> <label>Travel minutes <input id="plTravel" type="number" min="0" value="60" style="width:75px"></label><p>Plans preserve instructors, rooms, enrollment, evening classes and protected faculty. Only unresolved or conflicting daytime rows are considered. Verify actual meeting days and seat time before publishing.</p><div id="plResults"></div><h3>Compare another semester</h3><input id="plCompare" type="file" accept=".json"><pre id="plDiff" style="white-space:pre-wrap"></pre><button type="button" id="plClose">Close</button>';
+    document.body.appendChild(d);
+    d.addEventListener('close', function () { d.remove(); });
+    function q(id) { return d.querySelector('#' + id); }
+    function jump(id) { d.close(); if ($(id)) $(id).click(); }
+    [['plImport', 'btnImport'], ['plDemo', 'btnDemo'], ['plSettings', 'btnSettings'], ['plFaculty', 'btnRebalance'], ['plBackup', 'btnBackup'], ['plRestore', 'btnRestore']].forEach(function (pair) {
+      q(pair[0]).onclick = function () { jump(pair[1]); };
+    });
+    q('plClose').onclick = function () { d.close(); };
+    var original = snapshot(), config = JSON.stringify(settings);
+    if (model) {
+      var h = Planner.health(model, settings);
+      q('plHealth').textContent = h.sections + ' sections | ' + h.warnings.length + ' warnings | ' + h.pending + ' unscheduled classroom rows | ' + h.missingRooms + ' missing rooms\n' + h.loads.map(function (person) { return person.first + ' ' + person.last + ': ' + person.hours + ' hours'; }).join('\n');
+    } else q('plHealth').textContent = 'Import a schedule to begin.';
+    q('plGenerate').disabled = !model;
+    q('plGenerate').onclick = function () {
+      var travel = Number(q('plTravel').value);
+      if (!Number.isFinite(travel) || travel < 0) return;
+      var out = q('plResults');
+      out.replaceChildren();
+      Planner.plans(model, settings, travel).forEach(function (plan) {
+        var card = document.createElement('section');
+        card.style.cssText = 'border:1px solid #888;padding:12px;margin:10px 0';
+        var title = document.createElement('h3'); title.textContent = plan.name; card.append(title);
+        var detail = document.createElement('p'); detail.textContent = plan.changes.length + ' changes; ' + plan.health.warnings.length + ' remaining warnings; ' + plan.health.pending + ' unscheduled.'; card.append(detail);
+        var list = document.createElement('pre'); list.style.whiteSpace = 'pre-wrap';
+        list.textContent = plan.changes.map(function (c) {
+          return c.course + ' #' + c.id + ': ' + c.before.days.join('') + ' ' + (c.before.b == null ? 'unscheduled' : C.fmt12(c.before.b)) + ' → ' + c.after.days.join('') + ' ' + C.fmt12(c.after.b) + '–' + C.fmt12(c.after.e);
+        }).join('\n');
+        card.append(list);
+        var btn = document.createElement('button'); btn.type = 'button'; btn.textContent = 'Apply this plan'; btn.disabled = !plan.changes.length;
+        btn.onclick = function () {
+          if (snapshot() !== original || JSON.stringify(settings) !== config) { toast('Schedule or settings changed; reopen planner.'); return; }
+          if (!confirm('Apply these ' + plan.changes.length + ' meeting changes?')) return;
+          mutate(function () { model = plan.model; }, { editor: true });
+          d.close();
+          toast('Plan applied.', { undo: true });
+        };
+        card.append(btn);
+        out.append(card);
+      });
+    };
+    q('plCompare').onchange = function (e) {
+      var f = e.target.files && e.target.files[0];
+      if (!f) return;
+      f.text().then(function (txt) {
+        var data = JSON.parse(txt);
+        if (!model || data.app !== 'class-scheduler' || !data.model || !Array.isArray(data.model.rows)) throw new Error();
+        q('plDiff').textContent = Planner.compare(data.model, model).map(function (x) { return x.course + ': ' + x.before + ' → ' + x.after + ' sections'; }).join('\n');
+      }).catch(function () {
+        q('plDiff').textContent = 'Select a valid Class Scheduler backup and load a current schedule first.';
+      });
+    };
+    d.showModal();
+  }
+
   // ---------- init ----------
   function init() {
     applyTheme(); ui.view = settings.view || 'board';
     if (typeof XLSX === 'undefined') $('libWarn').hidden = false;
     model = loadModel();
     if (model) { var mx = 0; model.rows.forEach(function (r) { mx = Math.max(mx, r.id); }); model.nextId = Math.max(model.nextId || 0, mx + 1); }
-    bind(); refresh({ editor: true }); refreshAskBadge();
+    bind(); if ($('btnPlanner')) $('btnPlanner').onclick = openPlanner; if ($('btnRebalance')) $('btnRebalance').onclick = openRebalance; refresh({ editor: true }); refreshAskBadge();
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
   }
   window.addEventListener('load', function () { if (typeof XLSX === 'undefined') $('libWarn').hidden = false; });

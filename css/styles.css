@@ -692,3 +692,17 @@ body.ask-open .app { margin-right: min(420px, 100vw); }
 
 .ask-msg.bot .ask-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; padding: 7px 9px; border-radius: 8px; background: color-mix(in srgb, var(--ok, #1b7f4e) 14%, var(--panel)); border: 1px solid color-mix(in srgb, var(--ok, #1b7f4e) 40%, var(--border)); font-size: 12.5px; font-weight: 600; }
 .ask-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* v32 — Ask Schedule task row, inline AI setup, faculty rebalance grid */
+#askGeminiSetup {max-height:55vh;overflow:auto;padding:10px;border:1px solid var(--border,#888);border-radius:8px}
+#askGeminiSetup summary{cursor:pointer;font-weight:700}
+#askAiMount section{padding:8px 0}
+#askAiMount .ai-key-row{flex-wrap:wrap}
+#askDrawer .ask-log{min-height:65px}
+.ask-start{padding:12px;border-bottom:1px solid var(--line,#aaa);font-size:.9rem}
+.ask-start p{margin:6px 0}
+.ask-task-row{display:flex;gap:6px;flex-wrap:wrap}
+.ask-task-row select{max-width:100%;min-width:150px}
+#rbApprovalGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;margin:10px 0}
+#rbApprovalGrid label{display:flex;flex-direction:column;gap:4px}
+#rbApprovalGrid select{width:100%}

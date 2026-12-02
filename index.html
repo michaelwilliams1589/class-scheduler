@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=27">
+  <link rel="stylesheet" href="css/styles.css?v=32">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -18,7 +18,7 @@
   <div class="brand">
     <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 27">v27</span></div><div class="term-label" id="termLabel">Banner template</div></div>
+    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 32">v32</span></div><div class="term-label" id="termLabel">Banner template</div></div>
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls, .csv, or a master teaching schedule .txt">⬆ Import</button>
@@ -35,6 +35,8 @@
     <button class="btn" id="btnHelp" title="Open the How-To Guide">❓ How-To Guide</button>
     <button class="btn" id="btnRefreshCal" title="Sync cohort sizes to the calendar and refresh instructor hours">🔄 Refresh</button>
     <button class="btn" id="btnCohortSizes" title="Enter cohort headcounts, add missing sections or trim extras, and refresh instructor hours">👥 Cohort Sizes</button>
+    <button class="btn" id="btnPlanner" title="Review schedule health and compare three daytime timetable plans">🧭 Smart planner</button>
+    <button class="btn" id="btnRebalance" title="Preview replacement assignments when an instructor is leaving">👥 Faculty rebalance</button>
     <button class="btn" id="btnSettings">⚙ Settings</button>
     <button class="icon-btn" id="btnTheme" title="Toggle light / dark" aria-label="Toggle theme">☾</button>
   </div>
@@ -167,7 +169,7 @@
 </div>
 
 <footer class="footer no-print">
-  <span class="ver-tag" title="Class Scheduler version 27">v27</span>
+  <span class="ver-tag" title="Class Scheduler version 32">v32</span>
   🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
@@ -188,27 +190,49 @@
   </div>
   <div class="ask-toolbar">
     <label class="radio"><input type="checkbox" id="askAutoPlace" checked> Auto-place best match</label>
+    <label class="radio"><input type="checkbox" id="askUseCloud" checked> Use connected AI for this session</label>
     <button type="button" class="btn small" id="btnAskCopyExternal" title="Copy your question plus a schedule summary (no CRNs or IDs) to paste into ChatGPT, Grok, Claude, or Gemini">📋 Copy for any AI</button>
     <button type="button" class="btn small" id="btnAskClear" title="Clear the chat (keeps the schedule)">Clear chat</button>
   </div>
+  <section class="ask-start">
+    <strong>What would you like to do?</strong>
+    <p>1. Import your schedule. 2. Choose a task below or type a question. 3. Review suggestions before applying.</p>
+    <label for="askFaculty">Faculty departure or workload review</label>
+    <div class="ask-task-row">
+      <select id="askFaculty"><option value="">Choose instructor</option></select>
+      <button type="button" class="btn small" id="askDeparture">Compare replacement plans</button>
+      <button type="button" class="btn small" id="askRebalanceOpen">Open rebalance wizard</button>
+    </div>
+    <p>Offline by default. No API key needed. Connected AI is used only when a provider is set up and “Use connected AI” is checked.</p>
+  </section>
   <div class="ask-chips" id="askChips">
+    <button type="button" class="chip" data-ask="Audit schedule health">Check schedule health</button>
+    <button type="button" class="chip" data-ask="Compare faculty workloads">Faculty workloads</button>
+    <button type="button" class="chip" data-ask="Show conflicts">Find conflicts</button>
+    <button type="button" class="chip" data-ask="Combine sections with capacity 12">Find possible combinations</button>
+    <button type="button" class="chip" data-ask="Check seat time">Check instructional minutes</button>
+    <button type="button" class="chip" data-ask="Show cohort sizes">Review cohort needs</button>
+    <button type="button" class="chip" data-ask="What can you do?">Help / examples</button>
     <button type="button" class="chip" data-ask="Where can Fiber Optics fit for Amanda Cullum?">Where can Fiber Optics fit for Amanda Cullum?</button>
     <button type="button" class="chip" data-ask="Add a Fiber Optics class for Amanda Cullum">Add a Fiber Optics class for Amanda Cullum</button>
     <button type="button" class="chip" data-ask="Add a Circuits I class">Add a Circuits I class</button>
     <button type="button" class="chip" data-ask="Who has room under 15 hours?">Who has room under 15 hours?</button>
     <button type="button" class="chip" data-ask="What rooms are open TR 9:15?">What rooms are open TR 9:15?</button>
-    <button type="button" class="chip" data-ask="Show conflicts">Show conflicts</button>
     <button type="button" class="chip" data-ask="can you give it to Matthew">Give it to Matthew</button>
   </div>
   <div class="ask-log" id="askLog" role="log" aria-live="polite"></div>
-  <div class="ai-setup ask-gemini-setup" id="askGeminiSetup">
-    <p class="ai-setup-title">Want full AI answers? Connect free Google Gemini in 30 seconds:</p>
-    <ol class="ai-setup-steps">
-      <li>Click <a class="btn small" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Open Google AI Studio API Keys ↗</a> (free tier available) and sign in with Google.</li>
-      <li>Click <b>Create API key</b> and copy it.</li>
-      <li>Click <button type="button" class="btn small" id="askConnectInSettings">Connect in Settings</button> (jumps straight to the AI Assistant section), paste your key into <b>API key</b>, leave <b>Model</b> at the default (<code>gemini-3.5-flash-lite</code>), and click <b>🔌 Test &amp; Connect</b>.</li>
-    </ol>
-  </div>
+  <details id="askGeminiSetup" class="ask-gemini-setup">
+    <summary>Connect AI / manage API key (optional)</summary>
+    <div id="askAiMount"></div>
+    <div class="ai-setup" id="askGeminiSteps">
+      <p class="ai-setup-title">Want full AI answers? Connect free Google Gemini in 30 seconds:</p>
+      <ol class="ai-setup-steps">
+        <li>Click <a class="btn small" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Open Google AI Studio API Keys ↗</a> (free tier available) and sign in with Google.</li>
+        <li>Click <b>Create API key</b> and copy it.</li>
+        <li>Click <button type="button" class="btn small" id="askConnectInSettings">Connect in Settings</button> (jumps straight to the AI Assistant section), paste your key into <b>API key</b>, leave <b>Model</b> at the default (<code>gemini-3.5-flash-lite</code>), and click <b>🔌 Test &amp; Connect</b>.</li>
+      </ol>
+    </div>
+  </details>
   <form class="ask-compose" id="askForm">
     <label class="visually-hidden" for="askInput">Ask a schedule question</label>
     <textarea id="askInput" rows="2" placeholder="Ask anything… e.g. Add a Fiber Optics class for Amanda Cullum"></textarea>
@@ -462,7 +486,8 @@
     <a href="#help-cohorts">7. Student cohorts</a>
     <a href="#help-print">8. View, print &amp; export</a>
     <a href="#help-ask">9. Ask Schedule</a>
-    <a href="#help-cheat">10. Cheat sheet</a>
+    <a href="#help-planner">10. Smart planner &amp; rebalance</a>
+    <a href="#help-cheat">11. Cheat sheet</a>
   </nav>
   <div class="help-body" id="helpBody">
 
@@ -599,8 +624,15 @@
       <div class="help-tip"><b>Tip:</b> Try the starter chips at the top of the drawer. Hybrid requests (for example “Add a 50% hybrid Fiber Optics class for Amanda”) automatically use a shorter in-person end time.</div>
     </section>
 
+
+    <section id="help-planner">
+      <h3>10. Smart planner &amp; faculty rebalance</h3>
+      <p>Use <b>🧭 Smart planner</b> after you import a schedule (or load the demo). It shows section counts, conflict warnings, unscheduled classroom rows, missing rooms, and each instructor’s hours. <b>Compare three timetable plans</b> then previews <b>Minimum changes</b>, <b>Morning preference</b>, and <b>Afternoon preference</b>. Those plans keep instructors, rooms, enrollment, evening (6:00–9:00 PM) classes, internships, online sections, and protected faculty in place — they only try to place unresolved or conflicting daytime classes. Review the list, then apply one plan (with <b>Undo</b>).</p>
+      <p><b>👥 Faculty rebalance</b> is for a last-minute departure. Pick the departing instructor, a target hour load (usually 15), Minimum changes or Balanced workload, and optional course-experience restrictions. Preview the assignment list and hour totals before you click <b>Apply assignments</b>. Times, rooms, and enrollments are not moved automatically. After you apply, that instructor is hidden from the palette; use <b>Undo</b> to restore them. From ✨ Ask Schedule you can also choose an instructor and run <b>Compare replacement plans</b> or open the same wizard.</p>
+    </section>
+
     <section id="help-cheat">
-      <h3>10. Quick cheat sheet</h3>
+      <h3>11. Quick cheat sheet</h3>
       <table class="help-cheat">
         <thead><tr><th>I want to…</th><th>Click this</th></tr></thead>
         <tbody>
@@ -665,8 +697,28 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=27"></script>
-<script src="js/demo.js?v=27"></script>
-<script src="js/app.js?v=27"></script>
+<dialog id="rebalanceDialog" style="max-width:640px;width:90%;max-height:85vh;overflow:auto;padding:24px">
+  <h2>Faculty departure &amp; rebalance</h2>
+  <p>Preview replacement assignments without deleting courses. Existing calendar conflicts are not automatically moved.</p>
+  <label>Departing instructor <select id="rbFrom"></select></label>
+  <label>Target hours <input id="rbTarget" type="number" min="1" value="15" style="width:70px"></label>
+  <p><label>Strategy <select id="rbStrategy"><option value="minimum">Minimum changes</option><option value="balanced">Balanced workload</option></select></label>
+     <label>Campus travel minutes <input id="rbTravel" type="number" min="0" value="60" style="width:70px"></label></p>
+  <p><label><input type="checkbox" id="rbApproved" checked> Restrict to prior course experience or explicit approvals</label></p>
+  <label>Additional approved courses (select only after verifying qualifications)
+    <div id="rbApprovalGrid"></div>
+    <textarea id="rbApprovals" hidden></textarea>
+  </label>
+  <button class="btn" id="rbPreview">Preview</button>
+  <div id="rbResult"></div>
+  <button class="btn" id="rbApply">Apply assignments</button>
+  <button class="btn" type="button" onclick="this.closest('dialog').close()">Close</button>
+</dialog>
+<script src="js/core.js?v=32"></script>
+<script src="js/demo.js?v=32"></script>
+<script src="js/rebalance.js?v=32"></script>
+<script src="js/offline-plus.js?v=32"></script>
+<script src="js/planner.js?v=32"></script>
+<script src="js/app.js?v=32"></script>
 </body>
 </html>
