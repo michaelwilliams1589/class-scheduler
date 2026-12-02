@@ -222,6 +222,25 @@ try {
     assert.match(await evaluate("document.querySelector('#degreeAuditSummary').textContent"), /3 missing/);
     assert.doesNotMatch(await evaluate("document.querySelector('#degreePlanResults').textContent"), /ETDE 4112/);
     assert.deepEqual(await evaluate(current), scheduleBeforeAudit);
+    await evaluate("document.querySelector('#degreePlanDialog').close()");
+    await command('Emulation.setDeviceMetricsOverride', {width: 375, height: 500, deviceScaleFactor: 1, mobile: true});
+    await click('btnSidebar');
+    assert.equal(await evaluate(`(async () => {
+      const sidebar = document.querySelector('#sidebar');
+      const trays = [...sidebar.querySelectorAll('details')];
+      for (const tray of trays) tray.open = true;
+      document.querySelector('#statusSeg [data-status="all"]').click();
+      await new Promise(resolve => setTimeout(resolve, 250));
+      const list = document.querySelector('#sectionList');
+      const card = list.lastElementChild;
+      if (!card || sidebar.scrollHeight <= sidebar.clientHeight) return false;
+      sidebar.scrollTop = sidebar.scrollHeight;
+      const cardBox = card.getBoundingClientRect();
+      const sidebarBox = sidebar.getBoundingClientRect();
+      return trays.every(tray => tray.scrollHeight <= tray.clientHeight + 1) &&
+        list.scrollHeight <= list.clientHeight + 1 &&
+        cardBox.top >= sidebarBox.top && cardBox.bottom <= sidebarBox.bottom;
+    })()`), true);
     console.log('Passed tablet-sized Chromium checks for ' + url + ': paste, undo, drag/drop, Carlos availability, Excel import/export, offline Ask follow-up, setup link, reload, rebalance.');
   }
 } finally {

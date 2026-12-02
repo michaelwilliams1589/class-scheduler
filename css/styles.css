@@ -51,26 +51,26 @@ code, kbd { background: var(--panel2); border: 1px solid var(--border); border-r
 
 /* layout */
 .app { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px minmax(0, 1fr) auto; }
-.sidebar { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; padding: 10px; gap: 8px; overflow-y: auto; }
+.sidebar { background: var(--panel); border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; padding: 10px; gap: 8px; overflow: hidden auto; }
 .main { min-width: 0; min-height: 0; overflow: auto; padding: 10px 14px 14px; }
 .editor { width: 390px; background: var(--panel); border-left: 1px solid var(--border); overflow-y: auto; min-height: 0; }
 .footer { text-align: center; font-size: 12px; color: var(--muted); padding: 6px 12px; border-top: 1px solid var(--border); background: var(--panel); }
 
 /* sidebar */
-.progress-box { background: var(--panel2); border-radius: 10px; padding: 8px 10px; }
+.progress-box { flex-shrink: 0; background: var(--panel2); border-radius: 10px; padding: 8px 10px; }
 .progress-text { font-size: 13px; margin-bottom: 5px; }
 .bar { height: 8px; background: var(--border); border-radius: 99px; overflow: hidden; }
 .bar-fill { height: 100%; background: var(--accent); width: 0; transition: width .25s; }
 .bar-fill.done { background: var(--ok); }
 .seg { display: inline-flex; background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px; }
-.sidebar .seg { display: flex; }
+.sidebar .seg { display: flex; flex-wrap: wrap; }
 .seg button { flex: 1; border: 0; background: transparent; padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 12.5px; white-space: nowrap; }
 .seg button.on { background: var(--panel); box-shadow: 0 1px 3px rgba(0,0,0,.18); font-weight: 600; color: var(--accent); }
 .search, .sidebar select, .toolbar select, .field input[type=text], .field input[type=number], .field select, .field textarea, .editor input[type=text], .editor input[type=time], .editor input[type=date], .editor input[type=number], .editor select {
   width: 100%; border: 1px solid var(--border); background: var(--panel); border-radius: 7px; padding: 6px 8px; }
 .search:focus, select:focus, input:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .filter-row { display: flex; gap: 6px; } .filter-row select { flex: 1; min-width: 0; }
-.list { flex: 1; overflow-y: auto; min-height: 140px; margin: 0 -4px; padding: 0 4px; display: flex; flex-direction: column; gap: 5px; min-height: 80px; }
+.list { margin: 0 -4px; padding: 0 4px; display: flex; flex-direction: column; gap: 5px; }
 .sidebar-foot { font-size: 11.5px; color: var(--muted); text-align: center; }
 .sec { border: 1px solid var(--border); border-left: 5px solid var(--muted); border-radius: 8px; padding: 6px 8px; cursor: grab; background: var(--panel); }
 .sec:hover { border-color: var(--accent); border-left-color: inherit; }
@@ -233,9 +233,8 @@ dialog h2 { margin: 0 0 8px; }
 
 /* ===== magnetic board upgrade ===== */
 .tray { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 7px 8px; display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
-.tray-classes { flex: 1 1 62%; min-height: 0; overflow: hidden; }
-.tray-h { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
-.pills { display: flex; flex-wrap: wrap; gap: 5px; max-height: 108px; overflow-y: auto; min-height: 6px; }
+.tray-h { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 6px; }
+.pills { display: flex; flex-wrap: wrap; gap: 5px; min-height: 6px; }
 .pills .none { font-size: 12px; color: var(--muted); padding: 2px 2px; }
 .pill-d { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px 3px 4px; border-radius: 99px; background: var(--panel); border: 1px solid var(--border); cursor: grab; user-select: none; font-size: 12.5px; box-shadow: 0 1px 2px rgba(0,0,0,.08); max-width: 100%; }
 .pill-d:hover { border-color: var(--accent); }
@@ -410,17 +409,12 @@ dialog .dialog-actions { flex-wrap: wrap; }
 .snap-bar .note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
 #btnSnapAnchors { white-space: nowrap; }
 
-/* ===== sidebar: Classes always gets the room; Instructors/Rooms collapse ===== */
-.sidebar { overflow-x: hidden; overflow-y: auto; }
-.tray-acc { flex: 0 1 auto; min-height: 0; }
+/* Sidebar trays expand within the sidebar’s single scroll area. */
 .tray-acc > summary.tray-h { cursor: pointer; list-style: none; display: flex; }
 .tray-acc > summary.tray-h::-webkit-details-marker { display: none; }
 .tray-acc > summary.tray-h::marker { content: ''; }
 .tray-acc > summary.tray-h::before { content: '▸'; color: var(--muted); font-size: 11px; margin-right: 4px; }
 .tray-acc[open] > summary.tray-h::before { content: '▾'; }
-.tray-acc .pills { max-height: 3.6em; overflow-y: auto; }
-.tray-classes { flex: 1 1 62%; min-height: 0; overflow: hidden; }
-.list { min-height: 0; }
 .auto-dot { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .02em; background: var(--accent-soft); color: var(--accent); border-radius: 99px; padding: 0 6px; line-height: 1.6; vertical-align: middle; }
 .pill.auto-dot { margin-left: 2px; }
 .board-cta { text-align: center; padding: 22px 16px; max-width: 520px; margin: 24px auto; background: var(--panel); border: 1px dashed var(--border); border-radius: 12px; }
@@ -513,7 +507,7 @@ body.whole-cal #btnWholeCal { font-weight: 700; }
 body.whole-cal .welcome { display: none; }
 
 /* ===== Course counts (left sidebar tray) ===== */
-#trayCounts .cc-list { max-height: 9.5em; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; padding: 2px 0 4px; }
+#trayCounts .cc-list { display: flex; flex-direction: column; gap: 1px; padding: 2px 0 4px; }
 #trayCounts .cc-tools { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 2px 3px; }
 #trayCounts .cc-empty { color: var(--muted); font-size: 12px; padding: 4px 2px; }
 #trayCounts .cc { display: flex; align-items: center; gap: 6px; width: 100%; max-width: none; padding: 3px 8px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; font: inherit; color: inherit; text-align: left; line-height: 1.25; }
@@ -586,7 +580,6 @@ body.whole-cal .welcome { display: none; }
 
 
 /* Course palette (PLC-style reusable catalog chips) */
-#trayCatalog .pills { max-height: 9.2em; }
 #trayCatalog .search { margin: 4px 0 6px; width: 100%; }
 #trayCatalog .sidebar-foot { padding: 4px 0 2px; font-size: 11px; color: var(--muted); }
 .pill-d.course { flex-direction: column; align-items: flex-start; gap: 1px; border-radius: 8px; border-left: 4px solid #0d9488; padding: 5px 8px; max-width: 100%; }

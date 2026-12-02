@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=33.6">
+  <link rel="stylesheet" href="css/styles.css?v=33.9">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -48,7 +48,7 @@
 </div>
 
 <div class="app" id="app">
-  <aside class="sidebar no-print" id="sidebar">
+  <aside class="sidebar no-print" id="sidebar" aria-label="Scheduling palettes and classes">
     <div class="progress-box">
       <div class="progress-text"><strong id="progressText">0 / 0</strong> scheduled</div>
       <div class="bar"><div class="bar-fill" id="progressFill"></div></div>
