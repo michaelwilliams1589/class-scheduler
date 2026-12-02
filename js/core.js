@@ -2243,12 +2243,15 @@
   }
   function matchInstructors(q, model, extras) {
     var nq = askNorm(q), people = knownInstructors(model, extras), hits = [];
+    function nameMatches(name) {
+      return new RegExp('\\b' + escapeRe(name) + '(?:s)?\\b').test(nq);
+    }
     people.forEach(function (p) {
       var full = askNorm(p.label), first = askNorm(p.first), last = askNorm(p.last), score = 0;
       if (full && nq.indexOf(full) >= 0) score = 100;
-      else if (first && last && new RegExp('\\b' + escapeRe(first) + '\\b').test(nq) && new RegExp('\\b' + escapeRe(last) + '\\b').test(nq)) score = 90;
-      else if (first && first.length > 2 && new RegExp('\\b' + escapeRe(first) + '\\b').test(nq)) score = 70;
-      else if (last && last.length > 2 && new RegExp('\\b' + escapeRe(last) + '\\b').test(nq)) score = 50;
+      else if (first && last && nameMatches(first) && nameMatches(last)) score = 90;
+      else if (first && first.length > 2 && nameMatches(first)) score = 70;
+      else if (last && last.length > 2 && nameMatches(last)) score = 50;
       if (score) hits.push({ score: score, first: p.first, last: p.last, instKey: p.instKey, label: p.label, key: p.key });
     });
     hits.sort(function (a, b) { return b.score - a.score || a.label.localeCompare(b.label); });
@@ -2589,6 +2592,9 @@
   }
   function possessiveInstructor(q, model, extras) {
     var nq = askNorm(q), people = knownInstructors(model, extras), hits = [];
+    function nameMatches(name) {
+      return new RegExp('\\b' + escapeRe(name) + '(?:s)?\\b').test(nq);
+    }
     people.forEach(function (p) {
       var first = askNorm(p.first), last = askNorm(p.last), score = 0;
       if (first && first.length > 2 && new RegExp('\\b' + escapeRe(first) + ' s\\b').test(nq)) score = 80;
