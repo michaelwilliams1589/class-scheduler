@@ -778,6 +778,33 @@
     var days = daysOf(pat);
     DAYS.forEach(function (d) { set(model, row, d, days.indexOf(d) >= 0 ? d : ''); });
   }
+  /** Sections whose meeting days are exactly Monday+Wednesday (no Friday). */
+  function isMwOnly(model, row) {
+    return meetingOf(model, row).days.join('') === 'MW';
+  }
+  function countMwSections(model) {
+    return (model && model.rows ? model.rows : []).filter(function (row) { return isMwOnly(model, row); }).length;
+  }
+  /** Flip every MW-only section to MWF. If opts.recalcEnd, shorten the end time for 3 days/wk. */
+  function convertMwToMwf(model, opts) {
+    opts = opts || {};
+    var rules = Object.assign({}, SEAT_DEFAULTS, opts.rules || {});
+    var ids = [];
+    (model && model.rows ? model.rows : []).forEach(function (row) {
+      if (!isMwOnly(model, row)) return;
+      var m0 = meetingOf(model, row);
+      applyDays(model, row, 'MWF');
+      if (opts.recalcEnd && m0.b != null) {
+        var info = catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'), get(model, row, 'SCHEDULE_DESC'));
+        var share = f2fShare(get(model, row, 'INSTRUCTION_METHOD_DESC'), null, rules);
+        var weeks = termWeeks(get(model, row, 'START_DATE'), get(model, row, 'END_DATE'), rules.weeks);
+        var calc = calcSeatEnd(m0.b, 3, info, { weeks: weeks, share: share, rules: rules, sd: get(model, row, 'START_DATE'), ed: get(model, row, 'END_DATE') });
+        if (calc && !calc.exempt && calc.end != null) set(model, row, 'END_TIME', toHHMM(calc.end));
+      }
+      ids.push(row.id);
+    });
+    return { converted: ids.length, ids: ids };
+  }
   function isInternshipRow(model, row) {
     var sched = String(get(model, row, 'SCHEDULE_DESC') || ''), mt = String(get(model, row, 'MEETING_TYPE') || '');
     var info = catalogInfo(get(model, row, 'SUBJECT'), get(model, row, 'COURSE_NUMBER'), sched);
@@ -1186,7 +1213,8 @@
       bld = maybeBld; room = rm[2].toUpperCase();
     }
     var intent = 'unknown';
-    if (/\bconflicts?\b/.test(q) && !action) intent = 'conflicts';
+    if (/\b(convert|change|make|turn|flip|switch)\b/.test(q) && /\bmw\b/.test(q) && /\bmwf\b/.test(q) && !/\badd\b/.test(q) && !/\bclass for\b/.test(q)) intent = 'convert_mw';
+    else if (/\bconflicts?\b/.test(q) && !action) intent = 'conflicts';
     else if (/\bseat\s*time\b|\bshort on minutes\b/.test(q)) intent = 'seat';
     else if (/\b(summary|overview|how many sections)\b/.test(q)) intent = 'summary';
     else if ((/\bhow many hours\b|\bhours does\b|\bteaching load\b|\bwho is over\b|\bwho has room\b|\bunder \d+\s*hours\b|\boverloaded\b|\bover 15\b/.test(q)) && !findFit) intent = 'load';
@@ -1196,7 +1224,7 @@
     else if (/\bmove\b/.test(q) && !action) intent = 'move';
     else if (/\b(remove|delete)\b/.test(q) && !/\badd\b/.test(q)) intent = 'delete';
     else if (action || findFit || /\bneed a\b|\bneed an\b|\bclass for\b/.test(q)) intent = 'place';
-    var autoApply = !!(action && intent === 'place') || intent === 'hybrid' || intent === 'move' || intent === 'delete';
+    var autoApply = !!(action && intent === 'place') || intent === 'hybrid' || intent === 'move' || intent === 'delete' || intent === 'convert_mw';
     return {
       raw: raw, q: q, intent: intent, autoApply: autoApply, action: action, findFit: findFit, change: change,
       hybrid: hybrid, fullTime: fullTime, online: online, share: share, pct: pct,
@@ -1424,6 +1452,19 @@
     var inst = insts.length === 1 ? insts[0] : null;
     var result = { intent: parsed.intent, autoApply: false, answer: '', options: [], action: null, facts: {}, engine: 'offline', parsed: { intent: parsed.intent, share: parsed.share, pattern: parsed.pattern, start: parsed.start } };
 
+    if (parsed.intent === 'convert_mw') {
+      var mwN = countMwSections(model);
+      result.facts = { count: mwN };
+      result.action = { type: 'convert_mw', count: mwN };
+      if (mwN) {
+        result.autoApply = true;
+        result.answer = 'I can convert ' + mwN + ' Monday/Wednesday-only section' + (mwN === 1 ? '' : 's') + ' to MWF (Monday, Wednesday, and Friday) and recalculate the end times.';
+      } else {
+        result.answer = 'There are no Monday/Wednesday-only (MW) sections on this schedule. Daytime classes already use MWF or TR.';
+      }
+      return result;
+    }
+
     if (parsed.intent === 'conflicts') {
       var cfs = model ? findConflicts(model) : [];
       result.answer = cfs.length ? ('There ' + (cfs.length === 1 ? 'is 1 conflict' : 'are ' + cfs.length + ' conflicts') + ': ' + cfs.map(function (c) {
@@ -1580,7 +1621,7 @@
     EVENING_START: EVENING_START, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,
     appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow,
     CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare, catalogList: catalogList, splitTag: splitTag, methodFromShare: methodFromShare, calcSeatEnd: calcSeatEnd, clearCrns: clearCrns,
-    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown, courseCounts: courseCounts, formatCourseCountTip: formatCourseCountTip,
+    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown, courseCounts: courseCounts, formatCourseCountTip: formatCourseCountTip, isMwOnly: isMwOnly, countMwSections: countMwSections, convertMwToMwf: convertMwToMwf,
     daysOf: daysOf, applyDays: applyDays, isInternshipRow: isInternshipRow, placementConflicts: placementConflicts,
     slotOccupancy: slotOccupancy, pickPattern: pickPattern, placeableBlank: placeableBlank, placeableTimed: placeableTimed,
     durationFor: durationFor, autoPlace: autoPlace,

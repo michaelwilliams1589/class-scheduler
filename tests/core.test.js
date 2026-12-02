@@ -737,4 +737,51 @@ t('parseAsk and askSchedule prefer MWF/TR, honor explicit MW, and use shorter MW
   assert.strictEqual(trAsk.action.conflicts, 0);
 });
 
+
+t('convertMwToMwf flips only MW sections to MWF, sets Friday, and can recalc a shorter end time', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (f) => C.addRow(m, Object.assign({ SUBJECT: 'DEMO', COURSE_NUMBER: '1013', TITLE_SHORT_DESC: 'Intro', START_DATE: '2027-01-11', END_DATE: '2027-05-07' }, f)).row;
+  const mw = add({ BEGIN_TIME: '0915', END_TIME: '1135' });
+  'MW'.split('').forEach(d => C.set(m, mw, d, d));
+  const tr = add({ COURSE_NUMBER: '1023', BEGIN_TIME: '0915', END_TIME: '1135' });
+  'TR'.split('').forEach(d => C.set(m, tr, d, d));
+  const already = add({ COURSE_NUMBER: '1033', BEGIN_TIME: '1010', END_TIME: '1100' });
+  'MWF'.split('').forEach(d => C.set(m, already, d, d));
+  const blank = add({ COURSE_NUMBER: '1043' });
+  assert.strictEqual(C.countMwSections(m), 1);
+  assert.ok(C.isMwOnly(m, mw));
+  const before = C.meetingOf(m, mw);
+  assert.strictEqual(before.e - before.b, 140);
+  const r = C.convertMwToMwf(m, { recalcEnd: true });
+  assert.strictEqual(r.converted, 1);
+  assert.deepStrictEqual(r.ids, [mw.id]);
+  assert.deepStrictEqual(C.meetingOf(m, mw).days, ['M', 'W', 'F']);
+  assert.strictEqual(C.get(m, mw, 'F'), 'F');
+  assert.deepStrictEqual(C.meetingOf(m, tr).days, ['T', 'R']);
+  assert.deepStrictEqual(C.meetingOf(m, already).days, ['M', 'W', 'F']);
+  assert.deepStrictEqual(C.meetingOf(m, blank).days, []);
+  const after = C.meetingOf(m, mw);
+  assert.ok(after.e - after.b < before.e - before.b, 'MWF end should be shorter than the original 2-day MW session');
+  assert.strictEqual(C.countMwSections(m), 0);
+  const again = C.convertMwToMwf(m, { recalcEnd: true });
+  assert.strictEqual(again.converted, 0);
+});
+
+t('askSchedule: "convert MW to MWF" returns a convert_mw action for MW-only sections', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const row = C.addRow(m, { SUBJECT: 'DEMO', COURSE_NUMBER: '1013', TITLE_SHORT_DESC: 'Intro', BEGIN_TIME: '0730', END_TIME: '0910', START_DATE: '2027-01-11', END_DATE: '2027-05-07' }).row;
+  'MW'.split('').forEach(d => C.set(m, row, d, d));
+  const parsed = C.parseAsk('convert MW to MWF');
+  assert.strictEqual(parsed.intent, 'convert_mw');
+  const res = C.askSchedule(m, 'convert MW to MWF');
+  assert.strictEqual(res.intent, 'convert_mw');
+  assert.strictEqual(res.autoApply, true);
+  assert.ok(res.action);
+  assert.strictEqual(res.action.type, 'convert_mw');
+  assert.strictEqual(res.action.count, 1);
+  const empty = C.askSchedule(C.modelFromAOA([C.HEADERS.slice()]), 'convert MW to MWF');
+  assert.strictEqual(empty.autoApply, false);
+  assert.strictEqual(empty.action.count, 0);
+});
+
 console.log(n + ' tests passed');

@@ -126,19 +126,36 @@
   }
   function renderCourseCounts() {
     var el = $('courseCounts'); if (!el) return;
-    if (!model || !model.rows.length) { el.hidden = true; el.innerHTML = ''; return; }
+    var sum = $('countsSummary');
+    if (!model || !model.rows.length) {
+      el.innerHTML = '<div class="cc-empty">No classes yet.</div>';
+      if (sum) sum.textContent = '';
+      return;
+    }
     var out = C.courseCounts(model);
-    el.hidden = false;
-    el.classList.toggle('collapsed', !ui.courseOpen);
-    var head = '<div class="cc-head"><span class="cc-title">Course counts <small>' + out.totalSections + ' section' + (out.totalSections === 1 ? '' : 's') + ' across ' + out.totalCourses + ' course' + (out.totalCourses === 1 ? '' : 's') + '</small></span>' +
-      (ui.gCourse ? '<button type="button" class="btn small" data-cc="">Show all</button>' : '') +
-      '<button type="button" class="btn small toggle" data-cc-toggle="1">' + (ui.courseOpen ? 'Hide' : 'Show') + '</button></div>';
-    var chips = out.courses.map(function (e) {
+    if (sum) sum.textContent = out.totalSections ? ('(' + out.totalSections + ' · ' + out.totalCourses + ' course' + (out.totalCourses === 1 ? '' : 's') + ')') : '';
+    var tools = ui.gCourse ? '<div class="cc-tools"><button type="button" class="btn small" data-cc="">Show all</button></div>' : '';
+    var rows = out.courses.map(function (e) {
       return '<button type="button" class="cc' + (ui.gCourse === e.key ? ' on' : '') + '" data-cc="' + esc(e.key) + '" title="' + esc(C.formatCourseCountTip(e)) + '"><span class="cc-code">' + esc(e.code) + '</span>' +
         (e.title && e.title !== e.code ? '<span class="cc-title-s">· ' + esc(e.title) + '</span>' : '') +
         '<span class="cc-n">' + e.count + '</span></button>';
     }).join('');
-    el.innerHTML = head + '<div class="cc-chips">' + chips + '</div>';
+    el.innerHTML = tools + (rows || '<div class="cc-empty">No classes yet.</div>');
+  }
+  function convertMwToMwfClick() {
+    if (!model) return;
+    var n = C.countMwSections(model);
+    if (!n) { toast('No Monday/Wednesday-only sections to convert.'); return; }
+    mutate(function () {
+      var r = C.convertMwToMwf(model);
+      if (settings.autoEnd) {
+        (r.ids || []).forEach(function (id) {
+          var row = rowById(id);
+          if (row && mt(row).b != null) applyCalculatedEnd(row, { force: true });
+        });
+      }
+    });
+    toast('Converted ' + n + ' MW section' + (n === 1 ? '' : 's') + ' to MWF (Mon/Wed/Fri)' + (settings.autoEnd ? ' and recalculated end times' : '') + '.', { undo: true });
   }
   function timeRange(m) { return m.b != null ? C.fmt12(m.b) + (m.e != null ? '–' + C.fmt12(m.e) : '') : ''; }
   function dayStr(m) { return m.days.join(''); }
@@ -269,8 +286,6 @@
   function renderViews() { renderBoard(); renderGrid(); renderTable(); }
   function setWholeCal(on) {
     on = !!on;
-    if (on && !ui.wholeCal) { ui._courseOpenSaved = ui.courseOpen; ui.courseOpen = false; }
-    if (!on && ui.wholeCal && ui._courseOpenSaved != null) ui.courseOpen = ui._courseOpenSaved;
     ui.wholeCal = on;
     if (!ui.wholeCal) document.body.classList.remove('hide-empty');
     applyWholeCal();
@@ -341,6 +356,11 @@
     document.querySelectorAll('#statusSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.status === ui.status); });
     document.querySelectorAll('#viewSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.view === ui.view); });
     document.querySelectorAll('#modeSeg button').forEach(function (b) { b.classList.toggle('on', b.dataset.mode === settings.dropMode); });
+    var mwBtn = $('btnMwToMwf'), mwN = model ? C.countMwSections(model) : 0;
+    if (mwBtn) {
+      mwBtn.hidden = !mwN;
+      mwBtn.textContent = mwN ? ('Convert ' + mwN + ' MW → MWF') : 'Convert MW → MWF';
+    }
   }
 
   // ---------- sidebar ----------
@@ -1060,7 +1080,7 @@
   var traysInited = false;
   var trayApplying = false;
   function initTrayToggles(instN, roomN) {
-    var inst = $('trayInst'), rooms = $('trayRooms'), cat = $('trayCatalog');
+    var inst = $('trayInst'), rooms = $('trayRooms'), cat = $('trayCatalog'), counts = $('trayCounts');
     if (!inst || !rooms) return;
     var pref = {};
     try { pref = JSON.parse(localStorage.getItem('class_scheduler_trays_v1') || '{}'); } catch (e) {}
@@ -1077,11 +1097,13 @@
       inst.addEventListener('toggle', function () { save(inst, 'inst'); });
       rooms.addEventListener('toggle', function () { save(rooms, 'rooms'); });
       if (cat) cat.addEventListener('toggle', function () { save(cat, 'catalog'); });
+      if (counts) counts.addEventListener('toggle', function () { save(counts, 'counts'); });
     }
     trayApplying = true;
     if (!inst.dataset.userSet) inst.open = pref.inst != null ? !!pref.inst : true;
     if (!rooms.dataset.userSet) rooms.open = pref.rooms != null ? !!pref.rooms : (roomN <= 4);
     if (cat && !cat.dataset.userSet) cat.open = pref.catalog != null ? !!pref.catalog : true;
+    if (counts && !counts.dataset.userSet) counts.open = pref.counts != null ? !!pref.counts : true;
     // details "toggle" fires asynchronously after setting .open — keep the guard until then
     setTimeout(function () { trayApplying = false; }, 0);
   }
@@ -1462,12 +1484,6 @@
       if (ui.hInst) { var h = hoursList().find(function (x) { return x.key === k; }); toast('Showing only ' + (h ? instLabel(h) : 'this instructor') + '’s classes. Click the name again to show all.'); }
     });
     $('courseCounts').addEventListener('click', function (e) {
-      if (e.target.closest('[data-cc-toggle]')) {
-        ui.courseOpen = !ui.courseOpen;
-        if (!ui.wholeCal) ui._courseOpenSaved = ui.courseOpen;
-        renderCourseCounts();
-        return;
-      }
       var b = e.target.closest('[data-cc]'); if (!b) return;
       var k = b.dataset.cc;
       ui.gCourse = (k && ui.gCourse !== k) ? k : '';
@@ -1543,6 +1559,7 @@
     if ($('btnWholeCal')) $('btnWholeCal').onclick = function () { setWholeCal(!ui.wholeCal); };
     if ($('hideEmptySlots')) $('hideEmptySlots').onchange = function (e) { ui.hideEmpty = e.target.checked; applyWholeCal(); };
     $('modeSeg').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; settings.dropMode = b.dataset.mode; saveSettings(); renderFilters(); };
+    if ($('btnMwToMwf')) $('btnMwToMwf').onclick = convertMwToMwfClick;
     $('gRoom').onchange = function (e) { ui.gRoom = e.target.value; refresh(); };
     $('gInstructor').onchange = function (e) { ui.gInst = e.target.value; refresh(); };
     $('gCampus').onchange = function (e) { ui.gCampus = e.target.value; refresh(); };
@@ -2031,7 +2048,8 @@
   function sanitizeAskAction(a) {
     if (!a || typeof a !== 'object') return null;
     var type = a.type;
-    if (['add_section', 'toggle_hybrid', 'delete_section', 'update_section'].indexOf(type) < 0) return null;
+    if (['add_section', 'toggle_hybrid', 'delete_section', 'update_section', 'convert_mw'].indexOf(type) < 0) return null;
+    if (type === 'convert_mw') return { type: 'convert_mw', count: +a.count || 0 };
     if (type === 'add_section') {
       var subj = String(a.subject || '').toUpperCase().trim(), num = String(a.number || a.num || '').trim();
       if (!num && a.course) {
@@ -2123,6 +2141,10 @@
       deleteClass(row.id);
       return row.id;
     }
+    if (action.type === 'convert_mw') {
+      convertMwToMwfClick();
+      return true;
+    }
     return null;
   }
   function optionButtonsHTML(options, verb) {
@@ -2152,7 +2174,7 @@
   }
   function parseAiResponse(text, offline) {
     var answer = String(text || '').trim(), action = null, m;
-    m = answer.match(/```json\s*([\s\S]*?)```/) || answer.match(/(\{[\s\S]*"type"\s*:\s*"(?:add_section|toggle_hybrid|delete_section|update_section)"[\s\S]*\})/);
+    m = answer.match(/```json\s*([\s\S]*?)```/) || answer.match(/(\{[\s\S]*"type"\s*:\s*"(?:add_section|toggle_hybrid|delete_section|update_section|convert_mw)"[\s\S]*\})/);
     if (m) {
       try { action = JSON.parse(m[1]); answer = answer.replace(m[0], '').trim(); } catch (err) { action = null; }
     }
@@ -2176,7 +2198,7 @@
     var provider = settings.aiProvider, key = loadAiKey(), modelName = (settings.aiModel || '').trim() || AI_MODELS[provider] || '';
     if (!provider || provider === 'off' || !key) return Promise.resolve(null);
     var summary = C.scheduleSummaryForAI(model, { anchors: settings.anchors, rules: settings.seat });
-    var system = 'You are a class scheduling assistant for an OSUIT Instrumentation & Automation department tool. Answer briefly in plain English. If you recommend placing or changing a class, also output one JSON object in a fenced json code block with type add_section, toggle_hybrid, or delete_section. For add_section include subject, number, title, first, last, days (prefer MWF or TR; MW or day letters only if the user asked for them), beginHHMM, endHHMM, building, room, and share (0 to 1). Never include CRNs or employee IDs. Prefer conflict-free 9/9/26 anchor times on MWF or TR (Monday/Wednesday/Friday or Tuesday/Thursday) unless the user explicitly asks for MW only.';
+    var system = 'You are a class scheduling assistant for an OSUIT Instrumentation & Automation department tool. Answer briefly in plain English. If you recommend placing or changing a class, also output one JSON object in a fenced json code block with type add_section, toggle_hybrid, delete_section, or convert_mw (to flip every Monday/Wednesday-only section to MWF). For add_section include subject, number, title, first, last, days (prefer MWF or TR; MW or day letters only if the user asked for them), beginHHMM, endHHMM, building, room, and share (0 to 1). Never include CRNs or employee IDs. Prefer conflict-free 9/9/26 anchor times on MWF or TR (Monday/Wednesday/Friday or Tuesday/Thursday) unless the user explicitly asks for MW only.';
     var user = 'Question: ' + question + '\n\nSchedule summary (no CRNs or IDs):\n' + JSON.stringify(summary) + (offline && offline.answer ? '\n\nOffline engine suggestion: ' + offline.answer : '');
     var req;
     if (provider === 'gemini') {

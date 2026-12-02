@@ -3,10 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=13">
+  <link rel="stylesheet" href="css/styles.css?v=14">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -17,7 +18,7 @@
   <div class="brand">
     <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><div class="app-name">Class Scheduler</div><div class="term-label" id="termLabel">Banner template</div></div>
+    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 14">v14</span></div><div class="term-label" id="termLabel">Banner template</div></div>
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
@@ -60,6 +61,11 @@
       <form class="add-form" id="formRoom" autocomplete="off"><input id="addRoom" type="text" placeholder="+ Add room (e.g. SET 11B)" aria-label="Add room"></form>
     </details>
 
+    <details class="tray tray-acc" id="trayCounts" data-tray="counts" open>
+      <summary class="tray-h"><span><b>📊 Course counts</b> <span class="muted small" id="countsSummary"></span></span><span class="muted small">click to filter</span></summary>
+      <div class="cc-list" id="courseCounts" aria-label="Course counts"></div>
+    </details>
+
     <details class="tray tray-acc" id="trayCatalog" data-tray="catalog" open>
       <summary class="tray-h"><span><b>📦 Course palette</b> <span class="muted small" id="catalogCount"></span></span><span class="muted small">drag onto a time slot</span></summary>
       <input class="search" id="catalogSearch" type="search" placeholder="Search catalog…" autocomplete="off" aria-label="Search course catalog">
@@ -90,7 +96,6 @@
   <main class="main" id="main">
     <div class="arm-bar no-print" id="armBar" hidden></div>
     <div class="hours-strip no-print" id="hoursStrip" aria-label="Instructor hours"></div>
-    <div class="course-counts no-print" id="courseCounts" hidden aria-label="Course counts"></div>
     <div class="toolbar no-print" id="toolbar">
       <div class="seg" id="viewSeg">
         <button data-view="board" class="on" title="One row per anchor time">Anchor slots</button>
@@ -104,6 +109,7 @@
         <div class="seg" id="modeSeg">
           <button data-mode="MWF" class="on" title="Monday, Wednesday, and Friday">MWF</button><button data-mode="TR" title="Tuesday and Thursday">TR</button><button data-mode="MW" title="Monday and Wednesday only">MW</button><button data-mode="single">Single day</button>
         </div>
+        <button type="button" class="btn small" id="btnMwToMwf" hidden title="Flip every Monday+Wednesday-only section to Monday, Wednesday, and Friday, and recalculate end times">Convert MW → MWF</button>
       </div>
       <label>Room <select id="gRoom"><option value="">All</option></select></label>
       <label>Instructor <select id="gInstructor"><option value="">All</option></select></label>
@@ -154,6 +160,7 @@
 </div>
 
 <footer class="footer no-print">
+  <span class="ver-tag" title="Class Scheduler version 14">v14</span>
   🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
@@ -381,9 +388,8 @@
       <h3>1. Quick tour of the screen</h3>
       <p>Everything stays in <b>your browser</b>. Nothing is uploaded to a server, and you can undo almost any change.</p>
       <ul>
-        <li><b>Left trays.</b> <b>👤 Instructors</b> and <b>🏫 Rooms</b> are collapsible lists of name and room pills. Drag a pill onto a class to assign it. <b>📦 Course palette</b> holds reusable catalog blocks (ETDE number + name) — drag one onto a time slot to spawn a new section; the chip stays in the palette. <b>📚 Classes</b> is your list of sections already on the schedule.</li>
-        <li><b>Instructor hours</b> (above the board) shows each person’s teaching load against the target (default 15 hours). Hover a card to see which classes add up to the total. Internships do <i>not</i> count as 9 or 12 teaching hours unless you change that in Settings.</li>
-        <li><b>Course counts</b> shows how many sections of each course you have (for example <b>ETDE 1293 · AC/DC Circuits II · 2</b>). Click a chip to see only that course. A second meeting with the same CRN is not counted twice.</li>
+        <li><b>Left trays.</b> <b>👤 Instructors</b> and <b>🏫 Rooms</b> are collapsible lists of name and room pills. Drag a pill onto a class to assign it. <b>📊 Course counts</b> is a compact, scrollable list of every course (for example <b>ETDE 1293 · AC/DC Circuits II [2]</b>) — click a row to filter the board to that course, or <b>Show all</b> to return. A second meeting with the same CRN is not counted twice. <b>📦 Course palette</b> holds reusable catalog blocks (ETDE number + name) — drag one onto a time slot to spawn a new section; the chip stays in the palette. <b>📚 Classes</b> is your list of sections already on the schedule.</li>
+        <li><b>Instructor hours</b> (a compact strip above the board) shows each person’s teaching load against the target (default 15 hours). Hover a card to see which classes add up to the total. Internships do <i>not</i> count as 9 or 12 teaching hours unless you change that in Settings.</li>
         <li><b>Anchor Slots</b> is the default calendar: one row per department start time (the 9/9/26 anchors) plus an <b>Evening / Custom</b> row, across Monday–Friday.</li>
         <li><b>⛶ Whole calendar</b> hides the left sidebar so the entire week fits on one screen. Press <kbd>Esc</kbd> or <b>✕ Exit whole calendar</b> to come back.</li>
       </ul>
@@ -421,7 +427,7 @@
     <section id="help-drag">
       <h3>4. Drag-and-drop basics</h3>
       <ul>
-        <li><b>Drop mode</b> (above the board) controls what happens when you drop a class on one day. The usual daytime patterns are <b>MWF</b> (Monday, Wednesday, and Friday) and <b>TR</b> (Tuesday and Thursday). <b>MW</b> (Monday and Wednesday only) and <b>Single day</b> are still there if you need them. The end time is calculated automatically (MWF sessions are shorter than TR or a single-day block) from lecture/lab hours, term length, and whether the class is Full-Time or Hybrid.</li>
+        <li><b>Drop mode</b> (above the board) controls what happens when you drop a class on one day. The usual daytime patterns are <b>MWF</b> (Monday, Wednesday, and Friday) and <b>TR</b> (Tuesday and Thursday). <b>MW</b> (Monday and Wednesday only) and <b>Single day</b> are still there if you need them. If a past schedule still has MW-only classes, a <b>Convert MW → MWF</b> button appears next to Drop Mode — one click flips them all to Mon/Wed/Fri, recalculates end times, and offers <b>Undo</b>. The end time is calculated automatically (MWF sessions are shorter than TR or a single-day block) from lecture/lab hours, term length, and whether the class is Full-Time or Hybrid.</li>
         <li>Each scheduled card has quick <b>MWF</b> / <b>TR</b> buttons. Tap one to flip the class between Monday/Wednesday/Friday and Tuesday/Thursday — when auto-calc is on, the end time updates for 3 days/wk vs. 2 days/wk.</li>
         <li>From the <b>📦 Course palette</b>, drag a catalog chip (for example <b>ETDE 2113 · Intro to PLCs</b>) onto an Anchor Slot. A brand-new section is created with a blank CRN and the current Drop Mode; the chip stays in the palette so you can drop a second or third section the same way. A toast shows the calculated start–end (rounded to 5 minutes).</li>
         <li>Drag a class from the left list onto a time slot. Hold <kbd>Shift</kbd> while dropping if you do <i>not</i> want it to snap to an anchor.</li>
@@ -446,7 +452,7 @@
       <h3>6. Check your work</h3>
       <ul>
         <li><b>Instructor hours.</b> Each name shows a live total. Internships such as <b>ETDE 4112</b> and <b>ETDE 2809</b> count as 0 teaching hours by default (change <b>Internship load hours</b> in Settings if they should count for a little). Hover for the breakdown; a muted <b>+2 intern</b> tag means internships were left out of the total.</li>
-        <li><b>Course counts.</b> Click a chip to filter the board to that course; click again or <b>Show all</b> to return.</li>
+        <li><b>Course counts.</b> In the left <b>📊 Course counts</b> tray, click a row to filter the board to that course; click again or <b>Show all</b> (or <b>Clear filters</b>) to return. Hover a row for the campus, seat, and instructor breakdown. The Print / Send package still includes a <b>Course Section Counts</b> summary.</li>
         <li><b>Conflicts.</b> If two classes share a room or an instructor at the same time, the cards turn red and the header badge lists them. Click the badge to jump to a conflict. Back-to-back classes and rooms named Online / TBA / Web are not treated as conflicts.</li>
         <li><b>Full-Time ↔ Hybrid.</b> Every scheduled card has a one-click <b>Full-Time</b> / <b>Hybrid</b> toggle. Hybrid uses the default in-person % from Settings (usually 50%) and immediately shortens (or lengthens) the end time, then rechecks conflicts and seat time.</li>
         <li><b>Seat time.</b> Each placed class shows whether weekly minutes meet the rule (50 min/week per lecture credit, 150 per lab credit, adjusted for term length and Full-Time / Hybrid / Online). Click <b>Auto-fill end</b> on a card, or leave <b>Auto-calculate end time when dropping or changing days/hybrid</b> on in Settings. You can edit those rules (and the default hybrid %) under <b>⚙ Settings → Seat time &amp; teaching load</b>. The header <b>⏱ Seat time</b> button is a standalone calculator.</li>
@@ -465,7 +471,7 @@
 
     <section id="help-ask">
       <h3>8. ✨ Ask Schedule</h3>
-      <p>Click <b>✨ Ask Schedule</b> (or press <kbd>Ctrl</kbd>+<kbd>/</kbd>) to open a chat drawer on the right. The calendar stays visible so you can watch a class land on the board. Daytime suggestions use <b>MWF</b> and <b>TR</b> first. If you type <b>MW</b> or “Monday Wednesday” without Friday, it will use Monday and Wednesday only.</p>
+      <p>Click <b>✨ Ask Schedule</b> (or press <kbd>Ctrl</kbd>+<kbd>/</kbd>) to open a chat drawer on the right. The calendar stays visible so you can watch a class land on the board. Daytime suggestions use <b>MWF</b> and <b>TR</b> first. If you type <b>MW</b> or “Monday Wednesday” without Friday, it will use Monday and Wednesday only. You can also say <b>convert MW to MWF</b> to flip every Monday/Wednesday-only section on the board.</p>
       <ul>
         <li><b>Offline Smart Engine</b> (green badge) works with no internet and no API key. It understands questions like “Where can Fiber Optics fit for Amanda Cullum?”, “Add a Fiber Optics class for Amanda”, “Who has room under 15 hours?”, “What rooms are open TR 9:15?”, and “Show conflicts.”</li>
         <li><b>Auto-place best match</b> is on by default. If you use an action verb (<b>add</b>, <b>put</b>, <b>place</b>, <b>schedule</b>) — or leave the toggle on — the best conflict-free slot is put on the calendar automatically, the new card flashes, and you get <b>Undo</b> plus 1-click <b>Swap</b> chips for the runner-up times.</li>
@@ -488,6 +494,7 @@
           <tr><td>Add a class from the catalog (like a PLC component)</td><td>Drag from the <b>📦 Course palette</b> onto a time slot (Drop Mode sets MWF / TR / MW)</td></tr>
           <tr><td>Add a class by typing (e.g. Fiber Optics)</td><td>Type in <b>+ Add class</b>, example <kbd>ETDE 2183 Fiber Optic Fundamentals</kbd></td></tr>
           <tr><td>Switch a class to Mon/Wed/Fri or Tue/Thu</td><td><b>MWF</b> / <b>TR</b> on the card (end time recalculates automatically)</td></tr>
+          <tr><td>Flip every old MW class to Mon/Wed/Fri</td><td><b>Convert MW → MWF</b> next to Drop Mode (or ask “convert MW to MWF”)</td></tr>
           <tr><td>Change Full-Time to Hybrid (or back)</td><td><b>Full-Time</b> / <b>Hybrid</b> on the card, or the Delivery box in the editor</td></tr>
           <tr><td>Remove a class completely</td><td><b>🗑 Delete class</b> — then <b>Undo</b> if you change your mind</td></tr>
           <tr><td>Clear a time but keep the class</td><td><b>×</b> on the calendar card, or drag it back to the tray</td></tr>
@@ -528,8 +535,8 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=13"></script>
-<script src="js/demo.js?v=13"></script>
-<script src="js/app.js?v=13"></script>
+<script src="js/core.js?v=14"></script>
+<script src="js/demo.js?v=14"></script>
+<script src="js/app.js?v=14"></script>
 </body>
 </html>
