@@ -1465,4 +1465,168 @@ t('object-form cohort entries migrate into the cohortStudents map', () => {
   assert.ok(!seeded.cohorts.some(c => c && typeof c === 'object'));
 });
 
+
+t('syncCohortSections: raising headcount 20 → 30 adds a 3rd section, places it, and increases instructor hours', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (crn, start, end, first) => C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls',
+    COURSE_REFERENCE_NUMBER: crn, MAXIMUM_ENROLLMENT: 12,
+    PRIMARY_INSTRUCTOR_FIRST_NAME: first, PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, BUILDING: 'CEC', ROOM: '101',
+    M: 'M', W: 'W', F: 'F', BEGIN_TIME: start, END_TIME: end
+  }).row;
+  add('4001', '0915', '1135', 'Amanda');
+  add('4002', '1300', '1520', 'Darrel');
+  C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '2113', TITLE_SHORT_DESC: 'Intro to PLCs',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Carlos', PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, M: 'M', W: 'W', F: 'F', BEGIN_TIME: '1010', END_TIME: '1230'
+  });
+  const settings = {
+    cohortMap: { 'ETDE 1343': 'Semester 2 (AAS)' },
+    cohortStudents: { 'Semester 2 (AAS)': 30 },
+    cohortCap: 12,
+    instructorRules: [{ name: 'Carlos', earliestStart: '09:00', protectFromTrim: true }],
+    seat: { target: 15, overload: 18 }
+  };
+  const beforeNeeds = C.cohortSectionNeeds(m, settings);
+  const c0 = beforeNeeds.courses.find(x => x.key === 'ETDE 1343');
+  assert.strictEqual(c0.needed, 3);
+  assert.strictEqual(c0.current, 2);
+  assert.strictEqual(c0.short, 1);
+  const hoursBefore = C.instructorTotals(m);
+  const totalBefore = Object.keys(hoursBefore).reduce((s, k) => s + hoursBefore[k].hours, 0);
+  const out = C.syncCohortSections(m, settings);
+  assert.strictEqual(out.addedCount, 1);
+  assert.strictEqual(out.removedCount, 0);
+  const added = out.added[0];
+  const row = m.rows.find(r => r.id === added.id);
+  assert.ok(row);
+  assert.strictEqual(C.get(m, row, 'COURSE_REFERENCE_NUMBER'), '');
+  assert.strictEqual(C.get(m, row, 'SUBJECT'), 'ETDE');
+  assert.strictEqual(C.get(m, row, 'COURSE_NUMBER'), '1343');
+  const meet = C.meetingOf(m, row);
+  assert.ok(meet.scheduled, 'new section should be placed on the calendar');
+  assert.ok(meet.b >= 9 * 60, 'Carlos (or anyone with a 9:00 AM rule) must not start before 9:00, got ' + meet.b);
+  assert.ok(meet.days.join('') === 'MWF' || meet.days.join('') === 'TR');
+  const hoursAfter = C.instructorTotals(m);
+  const totalAfter = Object.keys(hoursAfter).reduce((s, k) => s + hoursAfter[k].hours, 0);
+  assert.ok(totalAfter > totalBefore, 'instructor hours should increase, ' + totalBefore + ' → ' + totalAfter);
+  const afterNeeds = C.cohortSectionNeeds(m, settings);
+  assert.strictEqual(afterNeeds.courses.find(x => x.key === 'ETDE 1343').current, 3);
+  assert.strictEqual(afterNeeds.courses.find(x => x.key === 'ETDE 1343').short, 0);
+});
+
+t('syncCohortSections: lowering headcount 30 → 20 trims the latest unprotected daytime section and decreases hours', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (crn, start, end, first) => C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls',
+    COURSE_REFERENCE_NUMBER: crn, PRIMARY_INSTRUCTOR_FIRST_NAME: first, PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, M: 'M', W: 'W', F: 'F', BEGIN_TIME: start, END_TIME: end
+  }).row;
+  const early = add('5001', '0915', '1135', 'Amanda');
+  const mid = add('5002', '1300', '1520', 'Darrel');
+  const late = add('5003', '1530', '1750', 'Matthew');
+  const settings = {
+    cohortMap: { 'ETDE 1343': 'Semester 2 (AAS)' },
+    cohortStudents: { 'Semester 2 (AAS)': 20 },
+    cohortCap: 12,
+    instructorRules: [{ name: 'Carlos', earliestStart: '09:00', protectFromTrim: true }]
+  };
+  const hoursBefore = C.instructorTotals(m);
+  assert.ok(hoursBefore['|matthew'] && hoursBefore['|matthew'].hours === 3);
+  const out = C.syncCohortSections(m, settings);
+  assert.ok(out.removedCount >= 1);
+  assert.ok(!m.rows.some(r => r.id === late.id), 'latest 3:30 PM section should be trimmed');
+  assert.ok(m.rows.some(r => r.id === early.id) && m.rows.some(r => r.id === mid.id));
+  const hoursAfter = C.instructorTotals(m);
+  assert.ok(!hoursAfter['|matthew'] || hoursAfter['|matthew'].hours === 0, 'Matthew’s hours decrease after the trim');
+  const after = C.cohortSectionNeeds(m, settings).courses.find(x => x.key === 'ETDE 1343');
+  assert.strictEqual(after.current, 2);
+  assert.strictEqual(after.extra, 0);
+});
+
+t('askSchedule: "add a Circuits I class" / "add ETDE 2113" places the section and increases instructor hours', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, M: 'M', W: 'W', F: 'F', BEGIN_TIME: '0915', END_TIME: '1135'
+  });
+  const settings = { instructorRules: [{ name: 'Carlos', earliestStart: '09:00', protectFromTrim: true }] };
+  assert.strictEqual(C.parseAsk('add a Circuits I class').intent, 'place');
+  assert.strictEqual(C.parseAsk('schedule another PLC class').intent, 'place');
+  const before = C.instructorTotals(m);
+  const res = C.askSchedule(m, 'add a Circuits I class', { settings, autoPlace: true, instructors: [{ first: 'Amanda', last: '' }] });
+  assert.strictEqual(res.intent, 'place');
+  assert.ok(res.autoApply);
+  assert.ok(res.action && res.action.type === 'add_section');
+  assert.strictEqual(res.action.subject, 'ETDE');
+  assert.strictEqual(String(res.action.number), '1283');
+  assert.ok(!res.action.conflicts);
+  const applied = C.applyScheduleAction(m, res.action, { settings });
+  assert.ok(applied.ok);
+  const meet = C.meetingOf(m, applied.row);
+  assert.ok(meet.scheduled);
+  const after = C.instructorTotals(m);
+  const sum = obj => Object.keys(obj).reduce((s, k) => s + obj[k].hours, 0);
+  assert.ok(sum(after) > sum(before), 'hours should increase after adding Circuits I');
+
+  const beforePlc = sum(C.instructorTotals(m));
+  const plc = C.askSchedule(m, 'add ETDE 2113', { settings, autoPlace: true, instructors: [{ first: 'Amanda', last: '' }] });
+  assert.ok(plc.action && plc.action.type === 'add_section');
+  assert.strictEqual(String(plc.action.number), '2113');
+  assert.ok(C.applyScheduleAction(m, plc.action, { settings }).ok);
+  assert.ok(sum(C.instructorTotals(m)) > beforePlc);
+});
+
+t('mergeAskResult applies the local add-class action even when an external AI provider is active', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '2253', TITLE_SHORT_DESC: 'Hydraulics & Pneumatics',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Darrel', PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, M: 'M', W: 'W', F: 'F', BEGIN_TIME: '0915', END_TIME: '1135'
+  });
+  const settings = { instructorRules: [{ name: 'Carlos', earliestStart: '09:00', protectFromTrim: true }] };
+  const offline = C.askSchedule(m, 'I want to add a Circuits I class', { settings, autoPlace: true, instructors: [{ first: 'Darrel', last: '' }] });
+  assert.ok(offline.action && offline.action.type === 'add_section');
+  const aiOnlyText = { engine: 'ai', intent: 'place', autoApply: false, answer: 'Sure, I can add a Circuits I class for you.', action: null, options: [] };
+  const merged = C.mergeAskResult(offline, aiOnlyText, { autoPlace: true });
+  assert.ok(merged.autoApply, 'connected AI should still auto-apply the local calendar action');
+  assert.ok(merged.action && merged.action.type === 'add_section');
+  assert.strictEqual(String(merged.action.number), '1283');
+  const before = Object.keys(C.instructorTotals(m)).reduce((s, k) => s + C.instructorTotals(m)[k].hours, 0);
+  assert.ok(C.applyScheduleAction(m, merged.action, { settings }).ok);
+  const after = Object.keys(C.instructorTotals(m)).reduce((s, k) => s + C.instructorTotals(m)[k].hours, 0);
+  assert.ok(after > before);
+
+  // Auto-place off: action is ready but autoApply follows the flag only when offline didn't already auto-apply from "add"
+  const offlineAdd = C.askSchedule(m, 'add ETDE 2113', { settings, autoPlace: false, instructors: [{ first: 'Darrel', last: '' }] });
+  // "add" still sets autoApply in parseAsk; merge with autoPlace false should still keep a usable action
+  const mergedOff = C.mergeAskResult(offlineAdd, { engine: 'ai', answer: 'Here is a suggestion.', action: null }, { autoPlace: false });
+  assert.ok(mergedOff.action && mergedOff.action.type === 'add_section');
+});
+
+t('askSchedule drop/remove skips protected evening and Carlos sections', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const eve = C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Matthew', PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, M: 'M', BEGIN_TIME: '1800', END_TIME: '2100'
+  }).row;
+  const day = C.addRow(m, {
+    SUBJECT: 'ETDE', COURSE_NUMBER: '1343', TITLE_SHORT_DESC: 'Motors & Controls',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: '',
+    PERCENTAGE_OF_RESPONSIBILITY: 100, M: 'M', W: 'W', F: 'F', BEGIN_TIME: '1530', END_TIME: '1750'
+  }).row;
+  const settings = { instructorRules: [{ name: 'Carlos', earliestStart: '09:00', protectFromTrim: true }] };
+  const res = C.askSchedule(m, 'drop a section of Motors and Controls', { settings, autoPlace: true });
+  assert.strictEqual(res.intent, 'delete');
+  assert.ok(res.action && res.action.type === 'delete_section');
+  assert.strictEqual(res.action.rowId, day.id);
+  assert.ok(C.applyScheduleAction(m, res.action, { settings }).ok);
+  assert.ok(!m.rows.some(r => r.id === day.id));
+  assert.ok(m.rows.some(r => r.id === eve.id), 'evening section stays');
+});
+
 console.log(n + ' tests passed');

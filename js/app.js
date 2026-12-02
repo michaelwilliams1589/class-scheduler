@@ -955,23 +955,44 @@
       settings.cohortStudents[name] = Math.round(n);
     }
     persistCohortSettings();
-    if (opts.trim !== false && settings.autoTrimOnCount !== false && model) applyAutoTrimIfNeeded();
+    if (opts.trim !== false && settings.autoTrimOnCount !== false && model) applyAutoSyncIfNeeded();
     updateSizePanels();
   }
-  function applyAutoTrimIfNeeded() {
+  function cohortSyncPlan() { return model ? C.planCohortSync(model, settings, { anchors: settings.anchors, rules: settings.seat, instructors: paletteInstructors() }) : { remove: [], add: [] }; }
+  function applyAutoSyncIfNeeded() {
     if (!model) return;
-    var plan = C.planCohortTrim(model, settings);
-    if (!plan.remove.length) return;
-    applyCohortTrimPlan(plan);
+    var plan = cohortSyncPlan();
+    if (!(plan.remove && plan.remove.length) && !(plan.add && plan.add.length)) return;
+    applyCohortSyncPlan(plan);
   }
-  function applyCohortTrimPlan(plan) {
-    if (!plan || !plan.remove.length) return toast('Nothing to auto-trim — evening, Online, Internship, and protected instructors are left alone.', { ms: 5000 });
-    var n = 0;
-    mutate(function () { n = C.applyCohortTrim(model, plan).removed; }, { editor: true });
-    var labels = plan.remove.map(function (r) { return r.label || r.course; }).join(', ');
+  function applyCohortSyncPlan(plan) {
+    plan = plan || cohortSyncPlan();
+    var nAdd = (plan.add || []).length, nRem = (plan.remove || []).length;
+    if (!nAdd && !nRem) return toast('Nothing to sync — the calendar already matches your cohort sizes. Evening, Online, Internship, and protected instructors are left alone.', { ms: 5000 });
+    var out;
+    mutate(function () { out = C.applyCohortSync(model, plan, { settings: settings }); }, { editor: true });
+    var bits = [];
+    if (out && out.addedCount) bits.push('added ' + out.addedCount + ' section' + (out.addedCount === 1 ? '' : 's') + ((plan.add || []).filter(function (a) { return a.placed; }).length ? ' to the calendar' : ''));
+    if (out && out.removedCount) bits.push('removed ' + out.removedCount + ' extra daytime section' + (out.removedCount === 1 ? '' : 's'));
     var extra = (plan.skippedProtected && plan.skippedProtected.length) ? ' Protected sections were left alone (' + plan.skippedProtected.map(function (p) { return p.label || p.course; }).join(', ') + ').' : '';
-    toast('Removed ' + n + ' extra daytime section' + (n === 1 ? '' : 's') + ': ' + labels + '.' + extra, { undo: true, ms: 9000 });
+    var detail = [];
+    (plan.add || []).forEach(function (a) { detail.push(a.label || a.key); });
+    (plan.remove || []).forEach(function (r) { detail.push(r.label || r.course); });
+    toast((bits.join(' and ') || 'Calendar updated') + (detail.length ? ': ' + detail.join('; ') : '') + '. Instructor hours are up to date.' + extra, { undo: true, ms: 9000 });
     updateSizePanels();
+    return out;
+  }
+  function refreshCalendar(opts) {
+    opts = opts || {};
+    if (opts.sync && model) {
+      var plan = cohortSyncPlan();
+      if ((plan.add && plan.add.length) || (plan.remove && plan.remove.length)) {
+        applyCohortSyncPlan(plan);
+        if (!opts.silent) return;
+      }
+    }
+    refresh({ editor: true });
+    if (!opts.silent) toast('Calendar and instructor hours are up to date.', { ms: 3500 });
   }
   function cohortStudentInputsHTML(prefix) {
     prefix = prefix || 'cs';
@@ -1000,7 +1021,7 @@
   function sizeNeedsHTML() {
     if (!model) return '<p class="muted">Load or start a schedule to see how many sections each class needs.</p>';
     var needs = C.cohortSectionNeeds(model, settings);
-    var plan = C.planCohortTrim(model, settings);
+    var plan = C.planCohortSync(model, settings, { anchors: settings.anchors, rules: settings.seat, instructors: paletteInstructors() });
     var cap = needs.cap || settings.cohortCap || C.DEFAULT_COHORT_CAP;
     var head = '<p class="muted small">Default face-to-face cap is <b>' + cap + '</b> students per section. Online and Internship classes are <b>uncapped</b> (they are never auto-trimmed for headcount). Evening 6:00–9:00 PM classes and protected instructors (Carlos, after 9:00 AM) are also left alone.</p>';
     if (!needs.cohorts || !needs.cohorts.length) {
@@ -1019,13 +1040,16 @@
       }).join('') + '</tbody></table>';
     }
     var preview = '';
-    if (plan.remove.length) {
-      preview = '<div class="cs-preview"><h4>Auto-trim preview</h4><p class="muted small">These latest daytime extras would be removed. Evening, Online, Internship, and protected instructors stay.</p><ul>' +
-        plan.remove.map(function (r) { return '<li>' + esc(r.label || r.course) + '</li>'; }).join('') + '</ul>' +
-        (plan.skippedProtected.length ? '<p class="muted small">Left alone: ' + plan.skippedProtected.map(function (p) { return esc(p.label || p.course); }).join(', ') + '</p>' : '') +
-        '<button type="button" class="btn small primary" id="btnApplyTrimNow">Apply &amp; Trim Now</button></div>';
-    } else if ((needs.extras || 0) > 0) {
-      preview = '<div class="cs-preview"><p>Extra sections are all evening, Online, Internship, or protected (for example Carlos), so nothing will be auto-trimmed.</p></div>';
+    var nAdd = (plan.add || []).length, nRem = (plan.remove || []).length;
+    if (nAdd || nRem) {
+      preview = '<div class="cs-preview"><h4>Sync preview</h4><p class="muted small">Missing face-to-face sections will be created and placed on the calendar (MWF / TR, after each instructor’s earliest start). Extra latest daytime sections will be removed. Evening, Online, Internship, and protected instructors stay. Instructor hours update immediately. You can Undo.</p>';
+      if (nAdd) preview += '<p><b>Add ' + nAdd + ' section' + (nAdd === 1 ? '' : 's') + '</b></p><ul>' + plan.add.map(function (a) { return '<li>' + esc(a.label || a.key) + '</li>'; }).join('') + '</ul>';
+      if (nRem) preview += '<p><b>Remove ' + nRem + ' extra daytime section' + (nRem === 1 ? '' : 's') + '</b></p><ul>' + plan.remove.map(function (r) { return '<li>' + esc(r.label || r.course) + '</li>'; }).join('') + '</ul>';
+      if (plan.skippedProtected && plan.skippedProtected.length) preview += '<p class="muted small">Left alone: ' + plan.skippedProtected.map(function (p) { return esc(p.label || p.course); }).join(', ') + '</p>';
+      preview += '<button type="button" class="btn small primary" id="btnApplyRefresh">🔄 Apply &amp; Refresh Calendar</button></div>';
+    } else {
+      preview = '<div class="cs-preview"><p>The calendar already matches your cohort sizes (or leftover extras are evening, Online, Internship, or protected).</p>' +
+        '<button type="button" class="btn small" id="btnApplyRefresh">🔄 Apply &amp; Refresh Calendar</button></div>';
     }
     return head + table + preview;
   }
@@ -1034,7 +1058,7 @@
     var cap = settings.cohortCap > 0 ? settings.cohortCap : C.DEFAULT_COHORT_CAP;
     var html = '<section><p>Enter how many students are in each cohort. Face-to-face classes default to a cap of <b>12</b>, so 20 students need 2 sections of Motors &amp; Controls and 2 of Hydraulics. <b>Online and Internship classes are uncapped.</b></p>' +
       '<div class="two"><label class="field"><span>Default face-to-face section cap</span><input type="number" id="sizeCap" min="1" max="200" value="' + esc(cap) + '"></label>' +
-      '<label class="check" style="align-self:end"><input type="checkbox" id="sizeAutoTrim"' + (settings.autoTrimOnCount !== false ? ' checked' : '') + '> Auto-trim latest daytime sections when student counts change</label></div>' +
+      '<label class="check" style="align-self:end"><input type="checkbox" id="sizeAutoTrim"' + (settings.autoTrimOnCount !== false ? ' checked' : '') + '> Auto-sync sections when student counts change (add missing and trim extras)</label></div>' +
       '<h3>Students in each cohort</h3>' + cohortStudentInputsHTML('size') +
       '</section><section id="sizeNeeds">' + sizeNeedsHTML() + '</section>';
     body.innerHTML = html;
@@ -1046,7 +1070,7 @@
         if (!isFinite(n) || n < 1) return;
         settings.cohortCap = Math.round(n);
         persistCohortSettings();
-        if (settings.autoTrimOnCount !== false && model) applyAutoTrimIfNeeded();
+        if (settings.autoTrimOnCount !== false && model) applyAutoSyncIfNeeded();
         updateSizePanels();
       };
       capInp.addEventListener('change', saveCap);
@@ -1056,13 +1080,13 @@
       settings.autoTrimOnCount = e.target.checked;
       persistCohortSettings();
     };
-    if ($('btnApplyTrimNow')) $('btnApplyTrimNow').onclick = function () { applyCohortTrimPlan(C.planCohortTrim(model, settings)); };
+    if ($('btnApplyRefresh')) $('btnApplyRefresh').onclick = function () { refreshCalendar({ sync: true }); };
   }
   function updateSizePanels() {
     var needs = $('sizeNeeds');
     if (needs && $('sizeDrawer') && !$('sizeDrawer').hidden) {
       needs.innerHTML = sizeNeedsHTML();
-      if ($('btnApplyTrimNow')) $('btnApplyTrimNow').onclick = function () { applyCohortTrimPlan(C.planCohortTrim(model, settings)); };
+      if ($('btnApplyRefresh')) $('btnApplyRefresh').onclick = function () { refreshCalendar({ sync: true }); };
     }
     var setBox = $('cohortStudentBox');
     if (setBox && $('settingsDrawer') && !$('settingsDrawer').hidden) renderCohortStudentInputs();
@@ -1979,6 +2003,13 @@
       runAsk(b.dataset.ask);
     });
     if ($('askLog')) $('askLog').addEventListener('click', function (e) {
+      var applyBtn = e.target.closest('[data-ask-apply]');
+      if (applyBtn) {
+        var wrap = applyBtn.closest('.ask-msg');
+        var res = wrap && wrap._askResult;
+        if (res && res.action) applyAskAction(res.action);
+        return;
+      }
       var b = e.target.closest('[data-ask-place]'); if (!b) return;
       var msg = b.closest('.ask-msg'); if (!msg || !msg._askOptions) return;
       var opt = msg._askOptions[+b.dataset.askPlace]; if (!opt || !opt.action) return;
@@ -2044,6 +2075,8 @@
     $('btnSettings').onclick = function () { openSettings(); };
     if ($('btnCohortSizes')) $('btnCohortSizes').onclick = openSizeDrawer;
     if ($('btnCohortSizesBar')) $('btnCohortSizesBar').onclick = openSizeDrawer;
+    if ($('btnRefreshCal')) $('btnRefreshCal').onclick = function () { refreshCalendar({ sync: true }); };
+    if ($('btnRefreshCalBar')) $('btnRefreshCalBar').onclick = function () { refreshCalendar({ sync: true }); };
     $('btnTheme').onclick = function () {
       var dark = document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
       settings.theme = dark ? 'light' : 'dark'; saveSettings(); applyTheme();
@@ -2792,8 +2825,13 @@
   function renderAskResult(res, autoOn) {
     var html = '<div>' + esc(res.answer || 'I am not sure how to help with that.') + '</div>';
     var opts = res.options || [];
-    if (res.autoApply && res.action && autoOn) {
+    var applied = !!(res.autoApply && res.action && autoOn);
+    if (applied) {
       html += optionButtonsHTML(opts.slice(1), 'Swap to this slot');
+    } else if (res.action && C.isCalendarAskAction(res.action) && C.askActionConflicts(res.action) === 0) {
+      var verb = res.action.type === 'delete_section' ? '✅ Remove & Refresh Calendar' : (res.action.type === 'add_section' ? '✅ Add & Refresh Calendar' : '✅ Apply & Refresh Calendar');
+      html += '<div class="ask-opts"><button type="button" class="btn small primary" data-ask-apply="1">' + verb + '</button></div>';
+      if (opts.length && res.intent === 'place') html += optionButtonsHTML(opts, 'Place it here');
     } else if (opts.length && res.intent === 'place') {
       html += optionButtonsHTML(opts, 'Place it here');
     }
@@ -3007,8 +3045,9 @@
     var autoOn = !$('askAutoPlace') || $('askAutoPlace').checked;
     var offline = C.askSchedule(model, question, { anchors: settings.anchors, rules: settings.seat, autoPlace: autoOn, settings: settings, instructors: paletteInstructors() });
     var finish = function (res) {
-      if (!res) res = offline;
-      if ((res.autoApply || (autoOn && res.action && res.intent === 'place')) && res.action && res.action.conflicts === 0) {
+      var ai = (res && res.engine === 'ai') ? res : (res && res !== offline ? res : null);
+      res = C.mergeAskResult(offline, ai, { autoPlace: autoOn }) || res || offline;
+      if (res && res.action && C.isCalendarAskAction(res.action) && C.askActionConflicts(res.action) === 0 && (res.autoApply || autoOn)) {
         res.autoApply = true;
         applyAskAction(res.action);
       }
@@ -3135,7 +3174,7 @@
       if (!isFinite(n) || n < 1) return;
       settings.cohortCap = Math.round(n);
       persistCohortSettings();
-      if (settings.autoTrimOnCount !== false && model) applyAutoTrimIfNeeded();
+      if (settings.autoTrimOnCount !== false && model) applyAutoSyncIfNeeded();
       updateSizePanels();
     });
     if ($('setAutoTrim')) $('setAutoTrim').onchange = function (e) { settings.autoTrimOnCount = e.target.checked; persistCohortSettings(); };
