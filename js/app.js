@@ -2094,6 +2094,13 @@
         undoBtn.disabled = true;
         return;
       }
+      var next = e.target.closest('[data-ask-next-assignment]');
+      if (next) {
+        var step = next.closest('.ask-msg')._askResult.facts.nextAssignment;
+        next.disabled = true;
+        runAsk('Give one of ' + step.from.label + '’s ' + step.course + ' classes to ' + step.to.label, step);
+        return;
+      }
       var applyBtn = e.target.closest('[data-ask-apply]');
       if (applyBtn) {
         var wrap = applyBtn.closest('.ask-msg');
@@ -3146,6 +3153,9 @@
     } else if (opts.length) {
       html += optionButtonsHTML(opts, res.intent === 'place' ? 'Place it here' : 'Swap to this slot');
     }
+    if (res.facts?.nextAssignment) {
+      html += '<div class="ask-opts"><button type="button" class="btn small" data-ask-next-assignment>Review second change</button></div>';
+    }
     if (res.aiError) html += '<div class="muted small" style="margin-top:6px">AI unavailable: ' + esc(res.aiError) + ' Used the Offline Smart Engine instead.</div>';
     var el = appendAskMsg('bot', html);
     if (el) {
@@ -3350,7 +3360,7 @@
     }
     return req.then(function (text) { return parseAiResponse(text, offline); });
   }
-  function runAsk(question) {
+  function runAsk(question, compoundAssignment) {
     question = String(question || '').trim();
     if (!question) return;
     appendAskMsg('user', esc(question));
@@ -3361,14 +3371,14 @@
     var askOpts = {
       anchors: settings.anchors, rules: settings.seat, autoPlace: autoOn, settings: settings,
       instructors: paletteInstructors(), askHistory: askHistory.slice(), lastAskRowId: lastAskRowId,
-      lastAskSection: lastAskSectionForPrompt(), askContext: askContext
+      lastAskSection: lastAskSectionForPrompt(), askContext: askContext, compoundAssignment: compoundAssignment
     };
     var offline = (typeof OfflinePlus !== 'undefined' && OfflinePlus.ask && OfflinePlus.ask(model, question, askOpts)) || C.askSchedule(model, question, askOpts);
     var finish = function (res) {
       var ai = (res && res.engine === 'ai') ? res : (res && res !== offline ? res : null);
       res = C.mergeAskResult(offline, ai, { autoPlace: autoOn }) || res || offline;
       if (snapshot() !== askSnapshot) { appendAskMsg('bot', 'Schedule changed while preparing this answer. Please ask again.'); return; }
-      if (res && res.action && C.isCalendarAskAction(res.action) && C.askActionConflicts(res.action) === 0 && (res.action.type === 'filter_cohort' || (autoOn && res.action.type === 'add_section' &&
+      if (res && !res.facts?.localCompound && res.action && C.isCalendarAskAction(res.action) && C.askActionConflicts(res.action) === 0 && (res.action.type === 'filter_cohort' || (autoOn && res.action.type === 'add_section' &&
           C.parseAsk(question, settings, model).autoApply && res.engine === 'offline'))) {
         res.autoApply = true;
         res.applied = applyAskAction(res.action);
@@ -3380,7 +3390,7 @@
     var cloudOk = !$('askUseCloud') || $('askUseCloud').checked;
     var canAI = cloudOk && settings.aiProvider && settings.aiProvider !== 'off' && loadAiKey();
     var localReady = !!(offline && offline.autoApply && C.isCalendarAskAction(offline.action) && C.askActionConflicts(offline.action) === 0);
-    if (!canAI || localReady || offline?.facts?.localRemoval) return finish(offline);
+    if (!canAI || localReady || offline?.facts?.localRemoval || offline?.facts?.localCompound) return finish(offline);
     var pending = appendAskMsg('bot', '<span class="muted">Asking your AI provider…</span>');
     callAskAI(question, offline).then(function (ai) {
       if (pending && pending.parentNode) pending.parentNode.removeChild(pending);

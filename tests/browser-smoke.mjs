@@ -178,6 +178,10 @@ try {
           PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum',
           TITLE_SHORT_DESC: 'Synthetic Internship', SCHEDULE_DESC: 'Internship'});
       }
+      schedule.rows = schedule.rows.filter(row => row.v.COURSE_NUMBER !== '2183');
+      Core.addRow(schedule, {SUBJECT: 'ETDE', COURSE_NUMBER: '1363', TITLE_SHORT_DESC: 'Electronic Devices & Standards',
+        PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum',
+        M: 'M', BEGIN_TIME: '1030', END_TIME: '1130'});
       window.addEventListener('beforeunload', event => {
         event.stopImmediatePropagation();
         localStorage.setItem('class_scheduler_state_v1', JSON.stringify(schedule));
@@ -185,6 +189,17 @@ try {
     }`);
     await loaded('Page.reload', {ignoreCache: true});
     await click('btnAsk');
+    const compoundQuestion = 'I need to give Amanda one Fiber Optic class and Give Carlos one of her Electronic Devices and Standard classes';
+    const beforeCompound = await evaluate(current);
+    await evaluate(`document.querySelector('#askInput').value = ${JSON.stringify(compoundQuestion)}; document.querySelector('#askForm').requestSubmit()`);
+    assert.deepEqual(await evaluate(current), beforeCompound);
+    assert.match(await evaluate("document.querySelector('#askLog .ask-msg:last-child').textContent"), /First change:.*2183.*Amanda/);
+    await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-apply]').click()");
+    assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '2183').v.PRIMARY_INSTRUCTOR_FIRST_NAME"), 'Amanda');
+    await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-next-assignment]').click()");
+    assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '1363').v.PRIMARY_INSTRUCTOR_FIRST_NAME"), 'Amanda');
+    await evaluate("document.querySelector('#askLog .ask-msg:last-child [data-ask-apply]').click()");
+    assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '1363').v.PRIMARY_INSTRUCTOR_FIRST_NAME"), 'Carlos');
     const countBeforeRemoval = await evaluate(current + '.rows.length');
     for (const question of ['I need to take away one of Amandas internship classes',
       'I just need to delete one whole class', 'delete one of Amandas capstone classes', '4112', '90001']) {

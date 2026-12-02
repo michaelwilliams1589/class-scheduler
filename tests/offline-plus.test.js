@@ -89,3 +89,31 @@ const fiber = C.askSchedule(C.modelFromAOA([C.HEADERS]), 'I need to add a fiber 
 assert.equal(fiber.action?.first, 'Amanda');
 assert.equal(fiber.action?.number, '2183');
 console.log('Delegated removal, bare section numbers and possessive instructor requests passed.');
+
+const swapSchedule = C.modelFromAOA([C.HEADERS]);
+const devices = C.addRow(swapSchedule, {SUBJECT: 'ETDE', COURSE_NUMBER: '1363',
+  PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum',
+  M: 'M', BEGIN_TIME: '1000', END_TIME: '1100'}).row;
+const compoundQuestion = 'I need to give Amanda one Fiber Optic class and Give Carlos one of her Electronic Devices and Standard classes';
+const initialSwap = JSON.stringify(swapSchedule);
+const firstChange = O.ask(swapSchedule, compoundQuestion);
+assert.equal(firstChange.action?.type, 'add_section');
+assert.equal(firstChange.action.number, '2183');
+assert.equal(firstChange.action.first, 'Amanda');
+assert.equal(firstChange.autoApply, false);
+const transfer = {compoundAssignment: firstChange.facts.nextAssignment};
+const secondChange = O.ask(swapSchedule, '', transfer);
+assert.equal(secondChange.action?.type, 'reassign_section');
+assert.equal(secondChange.action.rowId, devices.id);
+assert.equal(secondChange.action.first, 'Carlos');
+assert.equal(secondChange.autoApply, false);
+assert.equal(JSON.stringify(swapSchedule), initialSwap);
+C.set(swapSchedule, devices, 'BEGIN_TIME', '0800');
+C.set(swapSchedule, devices, 'END_TIME', '0900');
+const earlyTransfer = O.ask(swapSchedule, '', transfer);
+assert.ok(!earlyTransfer.action || C.askActionConflicts(earlyTransfer.action) ||
+  earlyTransfer.action.begin >= 540);
+assert.ok((earlyTransfer.options || []).every(option => option.action.begin >= 540));
+C.removeRow(swapSchedule, devices.id);
+assert.match(O.ask(swapSchedule, '', transfer).answer, /has no ETDE 1363 section/);
+console.log('Compound schedule request previews both named assignments in order.');
