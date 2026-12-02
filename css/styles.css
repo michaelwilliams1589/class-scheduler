@@ -398,6 +398,7 @@ dialog .dialog-actions { flex-wrap: wrap; }
   .pp-note { font-size: 9px; color: #444; margin: 2px 0 0; }
   .pp-gridh { display: none; }
   .hours-strip { display: none !important; }
+  .inst-load { display: none !important; }
 }
 
 /* ===== Banner paste: quick-place days + snap to anchors ===== */
@@ -429,6 +430,44 @@ dialog .dialog-actions { flex-wrap: wrap; }
 /* internship load tag on instructor hours cards */
 .hs-n { display: flex; align-items: baseline; gap: 5px; }
 .hs-intern { font-size: 10.5px; font-weight: 600; color: var(--muted); background: var(--panel2); border: 1px solid var(--border); border-radius: 99px; padding: 0 6px; white-space: nowrap; }
+
+/* ===== instructor load breakdown (under hours strip) ===== */
+.inst-load { margin: 0 0 4px; padding: 6px 8px 7px; background: var(--panel); border: 1px solid var(--border); border-radius: 8px; }
+.inst-load-h { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
+.inst-load-name { font-weight: 700; font-size: 13.5px; line-height: 1.2; }
+.inst-load-name .il-hrs { font-weight: 800; }
+.inst-load-status { font-size: 11px; font-weight: 650; border-radius: 99px; padding: 2px 8px; white-space: nowrap; background: var(--panel2); color: var(--muted); }
+.inst-load-status.under { background: var(--panel2); color: var(--muted); }
+.inst-load-status.at { background: var(--ok-soft); color: var(--ok); }
+.inst-load-status.over { background: var(--warn-soft); color: var(--warn); }
+.inst-load-status.overload { background: var(--danger-soft); color: var(--danger); }
+.inst-load-n { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.inst-load-h .btn { margin-left: auto; }
+.inst-load-courses { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; max-height: 9.5em; overflow: auto; }
+.il-group { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: 100%; }
+.il-course { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; max-width: 100%; padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel2); color: var(--text); cursor: pointer; text-align: left; font: inherit; min-height: 32px; }
+.il-course:hover { border-color: var(--accent); }
+.il-course.on { outline: 2px solid var(--accent); background: var(--accent-soft); }
+.il-line { font-size: 12.5px; font-weight: 600; line-height: 1.25; }
+.il-tags { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.il-tag { font-size: 10px; font-weight: 700; letter-spacing: .01em; border-radius: 99px; padding: 1px 6px; background: var(--panel); border: 1px solid var(--border); color: var(--muted); white-space: nowrap; }
+.il-tag.intern { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.il-tag.online { background: #ede9fe; color: #6d28d9; border-color: transparent; }
+.il-tag.todo { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.il-secs { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 2px 2px 6px; }
+.il-sec { font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 99px; border: 1px solid var(--border); background: var(--panel); color: var(--text); cursor: pointer; min-height: 28px; }
+.il-sec:hover, .il-sec.on { border-color: var(--accent); background: var(--accent-soft); }
+.il-empty { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="auto"] .il-tag.online { background: #2a2150; color: #c4b5fd; }
+}
+:root[data-theme="dark"] .il-tag.online { background: #2a2150; color: #c4b5fd; }
+body.whole-cal .inst-load { padding: 4px 6px 5px; margin-bottom: 4px; }
+body.whole-cal .inst-load-courses { max-height: 6.5em; margin-top: 4px; gap: 4px; }
+body.whole-cal .il-course { padding: 3px 7px; min-height: 0; }
+@media print {
+  .inst-load { display: none !important; }
+}
 
 /* ===== Whole calendar: hide sidebar, fit the week on one screen ===== */
 body.whole-cal .sidebar { display: none !important; }

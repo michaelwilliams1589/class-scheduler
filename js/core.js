@@ -1045,6 +1045,103 @@
     return s || 'No sections';
   }
 
+  /** True when a section is offered online (0% face-to-face, or Online/Web/Internet in method, campus, schedule, or room). Hybrids/blended stay in-person unless delivery is explicitly 0%. */
+  function isOnlineRow(model, row, opts) {
+    opts = opts || {};
+    if (!model || !row) return false;
+    var method = String(get(model, row, 'INSTRUCTION_METHOD_DESC') || '');
+    var campus = String(get(model, row, 'CAMPUS_DESC') || '');
+    var sched = String(get(model, row, 'SCHEDULE_DESC') || '');
+    var room = String(get(model, row, 'ROOM') || '').trim();
+    var f2f = opts.f2f;
+    if (f2f == null && opts.deliveryPct != null) f2f = opts.deliveryPct;
+    if (f2f == null && model.ext && model.ext.f2f) f2f = model.ext.f2f[row.id];
+    if (f2f != null && f2f !== '' && !isNaN(+f2f) && +f2f === 0) return true;
+    if (f2fShare(method, f2f, opts.rules || {}) === 0) return true;
+    var fields = [method, campus, sched, room];
+    if (fields.some(function (t) { return /blend|hybrid/i.test(t); })) return false;
+    return fields.some(function (t) { return /\b(online|web|internet)\b/i.test(t); });
+  }
+
+  function formatInstructorCourseLine(g) {
+    g = g || {};
+    var n = g.count || 0;
+    var code = String(g.code || '').trim();
+    var title = String(g.title || '').trim();
+    var name = title && title !== code ? (title + (code ? ' (' + code + ')' : '')) : (code || title || 'Section');
+    var hrs = Math.round((+g.hours || 0) * 100) / 100;
+    var s = n + ' × ' + name + ' — ' + hrs + ' hr' + (hrs === 1 ? '' : 's');
+    var tags = [];
+    if (g.internCount) tags.push('Internship');
+    if (g.onlineCount) tags.push('Online');
+    if (g.unscheduledCount) tags.push('To place');
+    if (tags.length) s += ' (' + tags.join(' · ') + ')';
+    return s;
+  }
+
+  /** Group one instructor's sections (same CRN-dedupe as instructorTotals) by course, including internships, online, and unscheduled / To-place rows. Sum of course.hours equals instructorTotals()[key].hours. */
+  function instructorCourseSummary(model, instructorKey, opts) {
+    opts = opts || {};
+    var key = String(instructorKey || '').trim().toLowerCase();
+    var empty = { key: key, first: '', last: '', hours: 0, sections: 0, internCount: 0, onlineCount: 0, unscheduledCount: 0, courses: [] };
+    if (!key || !model) return empty;
+    var seen = {}, map = {}, list = [], first = '', last = '';
+    var hours = 0, sections = 0, internCount = 0, onlineCount = 0, unscheduledCount = 0;
+    (model.rows || []).forEach(function (row) {
+      var f = String(get(model, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME')).trim();
+      var l = String(get(model, row, 'PRIMARY_INSTRUCTOR_LAST_NAME')).trim();
+      if (!f && !l) return;
+      var k = (l + '|' + f).toLowerCase();
+      if (k !== key) return;
+      if (!first && !last) { first = f; last = l; }
+      var crn = String(get(model, row, 'COURSE_REFERENCE_NUMBER')).trim();
+      var dedupe = k + '#' + (crn || 'row' + row.id);
+      if (seen[dedupe]) return;
+      seen[dedupe] = 1;
+      var subj = get(model, row, 'SUBJECT'), num = get(model, row, 'COURSE_NUMBER'), sched = get(model, row, 'SCHEDULE_DESC');
+      var info = opts.infoFor ? opts.infoFor(row) : catalogInfo(subj, num, sched);
+      if (!(info && (info.kind === 'internship' || info.isInternship)) && isInternshipRow(model, row)) {
+        info = Object.assign({}, info || {}, { kind: 'internship', isInternship: true });
+      }
+      var hrs = loadHours(info, get(model, row, 'PERCENTAGE_OF_RESPONSIBILITY'), opts.rules);
+      var intern = !!(info && (info.kind === 'internship' || info.isInternship));
+      var f2f = (opts.f2fMap && opts.f2fMap[row.id] != null) ? opts.f2fMap[row.id] : undefined;
+      var online = isOnlineRow(model, row, { rules: opts.rules, f2f: f2f });
+      var m = meetingOf(model, row);
+      var scheduled = !!m.scheduled;
+      var title = String(get(model, row, 'TITLE_SHORT_DESC') || '').trim() || (info && info.title) || '';
+      var code = courseKey(subj, num);
+      var ckey = code || title || '(untitled)';
+      var pctRaw = get(model, row, 'PERCENTAGE_OF_RESPONSIBILITY');
+      var pct = (pctRaw === '' || pctRaw == null || isNaN(+pctRaw)) ? 100 : +pctRaw;
+      var loc = (m.bld + ' ' + m.room).trim();
+      var label = scheduled ? (m.days.join('') + ' ' + fmt12(m.b) + (m.e != null ? '–' + fmt12(m.e) : '') + (loc ? ' · ' + loc : '')).trim() : 'To place';
+      var tags = [];
+      if (intern) tags.push('Internship');
+      if (online) tags.push('Online');
+      if (!scheduled) tags.push('To place');
+      var g = map[ckey];
+      if (!g) {
+        g = map[ckey] = { key: ckey, code: code || ckey, title: title, count: 0, hours: 0, internCount: 0, onlineCount: 0, unscheduledCount: 0, scheduledCount: 0, sections: [] };
+        list.push(g);
+      }
+      if (title && title.length > (g.title || '').length) g.title = title;
+      g.count++;
+      g.hours = Math.round((g.hours + hrs) * 100) / 100;
+      if (intern) g.internCount++;
+      if (online) g.onlineCount++;
+      if (scheduled) g.scheduledCount++; else g.unscheduledCount++;
+      g.sections.push({ id: row.id, crn: crn, hours: hrs, intern: intern, online: online, scheduled: scheduled, days: m.days.slice(), start: m.b, end: m.e, room: loc, pct: pct, label: label, tags: tags });
+      hours = Math.round((hours + hrs) * 100) / 100;
+      sections++;
+      if (intern) internCount++;
+      if (online) onlineCount++;
+      if (!scheduled) unscheduledCount++;
+    });
+    list.sort(function (a, b) { return a.code.localeCompare(b.code, undefined, { numeric: true }); });
+    return { key: key, first: first, last: last, hours: hours, sections: sections, internCount: internCount, onlineCount: onlineCount, unscheduledCount: unscheduledCount, courses: list };
+  }
+
 
   function daysOf(pat) { return String(pat || '').split('').filter(function (d) { return DAYS.indexOf(d) >= 0; }); }
   function applyDays(model, row, pat) {
@@ -2098,7 +2195,7 @@
     EVENING_START: EVENING_START, EVENING_BLOCK_START: EVENING_BLOCK_START, EVENING_BLOCK_END: EVENING_BLOCK_END, isEveningStart: isEveningStart, isEveningMeeting: isEveningMeeting, eveningEndFor: eveningEndFor, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,
     appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow,
     CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare, catalogList: catalogList, splitTag: splitTag, methodFromShare: methodFromShare, calcSeatEnd: calcSeatEnd, clearCrns: clearCrns,
-    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown, internLoadHoursOf: internLoadHoursOf, formatInternTag: formatInternTag, usesCatalogInternLoad: usesCatalogInternLoad, internLoadIsExcluded: internLoadIsExcluded, migrateInternCatalogLoad: migrateInternCatalogLoad, courseCounts: courseCounts, formatCourseCountTip: formatCourseCountTip, isMwOnly: isMwOnly, countMwSections: countMwSections, convertMwToMwf: convertMwToMwf,
+    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown, internLoadHoursOf: internLoadHoursOf, formatInternTag: formatInternTag, usesCatalogInternLoad: usesCatalogInternLoad, internLoadIsExcluded: internLoadIsExcluded, migrateInternCatalogLoad: migrateInternCatalogLoad, isOnlineRow: isOnlineRow, instructorCourseSummary: instructorCourseSummary, formatInstructorCourseLine: formatInstructorCourseLine, courseCounts: courseCounts, formatCourseCountTip: formatCourseCountTip, isMwOnly: isMwOnly, countMwSections: countMwSections, convertMwToMwf: convertMwToMwf,
     daysOf: daysOf, applyDays: applyDays, isInternshipRow: isInternshipRow, placementConflicts: placementConflicts,
     slotOccupancy: slotOccupancy, pickPattern: pickPattern, placeableBlank: placeableBlank, placeableTimed: placeableTimed,
     durationFor: durationFor, autoPlace: autoPlace,

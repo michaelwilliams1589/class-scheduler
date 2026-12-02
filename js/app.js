@@ -17,7 +17,7 @@
   var model = null;     // {headers,map,rows,nextId,sheetName,fileName}
   var settings = loadSettings();
   var palette = loadPalette();   // hand-added instructor names and rooms (saved in localStorage)
-  var ui = { selected: null, view: 'board', armed: null, flashId: null, status: 'unscheduled', q: '', campus: '', subject: '', gRoom: '', gInst: '', gCampus: '', gCohort: '', hInst: '', gCourse: '', courseOpen: true, wholeCal: false, hideEmpty: false };
+  var ui = { selected: null, view: 'board', armed: null, flashId: null, status: 'unscheduled', q: '', campus: '', subject: '', gRoom: '', gInst: '', gCampus: '', gCohort: '', hInst: '', gCourse: '', instLoadOpen: '', courseOpen: true, wholeCal: false, hideEmpty: false };
   var undoStack = [], redoStack = [], lastCoalesce = { key: null, t: 0 };
   var conflicts = [], conflictIdx = {};
   var dragState = null, lastDown = { t: 0, target: null }, lastPasteSource = '';
@@ -227,6 +227,85 @@
         '<span class="hs-n">' + esc(instLabel(e)) + internTag + '</span><span class="hs-h">' + fmtH(e.hours) + '</span><span class="hs-bar"><i style="width:' + pct + '%"></i></span><span class="hs-s">' + esc(loadLabel(e.hours)) + '</span></button>';
     }).join('') + (ui.hInst ? '<button type="button" class="btn small" data-hinst="">Show all</button>' : '');
   }
+  function selectedInstructorKey() {
+    if (ui.hInst) return ui.hInst;
+    if (!ui.gInst) return '';
+    var people = knownInstructors(), i, rows, r;
+    for (i = 0; i < people.length; i++) {
+      if (people[i].v === ui.gInst) return nameKey(people[i].first, people[i].last);
+    }
+    if (ui.gInst.indexOf('nm:') === 0) return ui.gInst.slice(3);
+    rows = rowsOf();
+    for (i = 0; i < rows.length; i++) {
+      r = rows[i];
+      if (mt(r).instKey === ui.gInst) return nameKey(g(r, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), g(r, 'PRIMARY_INSTRUCTOR_LAST_NAME'));
+    }
+    return '';
+  }
+  function loadStatusPhrase(h) {
+    var r = settings.seat, st = C.loadStatus(h, r), t = fmtH(r.target);
+    if (st === 'overload') return { st: st, text: 'Overload (+' + fmtH(h - r.target) + 'h over ' + t + 'h target)' };
+    if (st === 'over') return { st: st, text: 'Over target (+' + fmtH(h - r.target) + 'h over ' + t + 'h target)' };
+    if (st === 'at') return { st: st, text: 'On target' };
+    return { st: st, text: 'Under target (' + fmtH(r.target - h) + 'h under ' + t + 'h target)' };
+  }
+  function instTagClass(tag) {
+    if (tag === 'Internship') return 'intern';
+    if (tag === 'Online') return 'online';
+    if (tag === 'To place') return 'todo';
+    return '';
+  }
+  function renderInstLoadPanel() {
+    var el = $('instLoadPanel'); if (!el) return;
+    var key = model ? selectedInstructorKey() : '';
+    if (!key) { el.hidden = true; el.innerHTML = ''; ui.instLoadOpen = ''; return; }
+    var f2fMap = (model.ext && model.ext.f2f) || null;
+    var sum = C.instructorCourseSummary(model, key, { infoFor: infoOf, rules: settings.seat, f2fMap: f2fMap });
+    var name = instLabel({ first: sum.first, last: sum.last }) || (hoursList().find(function (x) { return x.key === key; }) ? instLabel(hoursList().find(function (x) { return x.key === key; })) : key);
+    var st = loadStatusPhrase(sum.hours);
+    var n = sum.sections;
+    var head = '<div class="inst-load-h">' +
+      '<div class="inst-load-name">' + esc(name) + ' — ' + fmtH(sum.hours) + ' hrs</div>' +
+      '<span class="inst-load-status ' + st.st + '">' + esc(st.text) + '</span>' +
+      '<span class="inst-load-n">' + n + ' section' + (n === 1 ? '' : 's') + '</span>' +
+      '<button type="button" class="btn small" data-il-clear title="Show every instructor again">✕ Show all instructors</button>' +
+      '</div>';
+    var body;
+    if (!sum.courses.length) {
+      body = '<div class="il-empty">No classes assigned yet.</div>';
+    } else {
+      body = '<div class="inst-load-courses">' + sum.courses.map(function (c) {
+        var open = ui.instLoadOpen === c.key;
+        var tags = [];
+        if (c.internCount) tags.push('Internship');
+        if (c.onlineCount) tags.push('Online');
+        if (c.unscheduledCount) tags.push('To place');
+        var tagHtml = tags.length ? '<span class="il-tags">' + tags.map(function (t) { return '<span class="il-tag ' + instTagClass(t) + '">' + esc(t) + '</span>'; }).join('') + '</span>' : '';
+        var secs = '';
+        if (c.count > 1 && open) {
+          secs = '<div class="il-secs">' + c.sections.map(function (sec) {
+            var stags = (sec.tags || []).map(function (t) { return '<span class="il-tag ' + instTagClass(t) + '">' + esc(t) + '</span>'; }).join('');
+            var lab = sec.label + (sec.pct != null && sec.pct !== 100 ? ' · ' + sec.pct + '%' : '') + (sec.hours != null ? ' · ' + fmtH(sec.hours) + 'h' : '');
+            return '<button type="button" class="il-sec' + (ui.selected === sec.id ? ' on' : '') + '" data-il-row="' + sec.id + '" title="Open this section in the Quick Editor">' + esc(lab) + (stags ? ' ' + stags : '') + '</button>';
+          }).join('') + '</div>';
+        }
+        return '<div class="il-group">' +
+          '<button type="button" class="il-course' + (open ? ' on' : '') + '" data-il-course="' + esc(c.key) + '" title="' + (c.count === 1 ? 'Open this class in the Quick Editor' : 'Show each section') + '">' +
+          '<span class="il-line">' + esc(C.formatInstructorCourseLine({ count: c.count, title: c.title, code: c.code, hours: c.hours })) + '</span>' + tagHtml +
+          '</button>' + secs +
+          '</div>';
+      }).join('') + '</div>';
+    }
+    el.hidden = false;
+    el.innerHTML = head + body;
+  }
+  function openInstSection(id) {
+    if (!id) return;
+    flashLater(id);
+    select(id);
+    var card = document.querySelector('.card[data-id="' + id + '"], .blk[data-id="' + id + '"], #sectionList .sec[data-id="' + id + '"]');
+    if (card && card.scrollIntoView) card.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
   function renderCourseCounts() {
     var el = $('courseCounts'); if (!el) return;
     var sum = $('countsSummary');
@@ -291,7 +370,7 @@
   }
   function setModel(m) {
     undoStack = []; redoStack = []; model = m; ui.selected = null; ui.armed = null;
-    ui.gRoom = ui.gInst = ui.gCampus = ui.gCohort = ui.hInst = ui.gCourse = ui.q = ui.campus = ui.subject = '';
+    ui.gRoom = ui.gInst = ui.gCampus = ui.gCohort = ui.hInst = ui.gCourse = ui.instLoadOpen = ui.q = ui.campus = ui.subject = '';
     $('search').value = '';
     saveModel(); refresh({ editor: true });
   }
@@ -380,7 +459,7 @@
     $('btnExport').disabled = !has; $('btnPrint').disabled = !has;
     $('btnUndo').disabled = !undoStack.length; $('btnRedo').disabled = !redoStack.length;
     renderHeader(has);
-    renderFilters(); renderTrays(); renderHoursStrip(); renderCourseCounts(); renderSnapBar(); renderAutoPlaceBtn();
+    renderFilters(); renderTrays(); renderHoursStrip(); renderInstLoadPanel(); renderCourseCounts(); renderSnapBar(); renderAutoPlaceBtn();
     applyWholeCal();
     if (has) {
       renderViews(); renderPrintBits();
@@ -1628,7 +1707,20 @@
       var b = e.target.closest('[data-hinst]'); if (!b) return;
       var k = b.dataset.hinst; ui.hInst = (k && ui.hInst !== k) ? k : '';
       refresh();
-      if (ui.hInst) { var h = hoursList().find(function (x) { return x.key === k; }); toast('Showing only ' + (h ? instLabel(h) : 'this instructor') + '’s classes. Click the name again to show all.'); }
+      if (ui.hInst) { var h = hoursList().find(function (x) { return x.key === k; }); toast('Showing ' + (h ? instLabel(h) : 'this instructor') + '’s classes — the list under Instructor hours includes internships, online, and To-place sections. Click the name again to show all.'); }
+    });
+    if ($('instLoadPanel')) $('instLoadPanel').addEventListener('click', function (e) {
+      var clear = e.target.closest('[data-il-clear]');
+      if (clear) { ui.hInst = ''; ui.gInst = ''; ui.instLoadOpen = ''; refresh(); return; }
+      var sec = e.target.closest('[data-il-row]');
+      if (sec) { openInstSection(+sec.dataset.ilRow); renderInstLoadPanel(); return; }
+      var course = e.target.closest('[data-il-course]');
+      if (!course) return;
+      var ck = course.dataset.ilCourse, sum = C.instructorCourseSummary(model, selectedInstructorKey(), { infoFor: infoOf, rules: settings.seat, f2fMap: (model.ext && model.ext.f2f) || null });
+      var g = (sum.courses || []).find(function (c) { return c.key === ck; });
+      if (g && g.count === 1 && g.sections[0]) { ui.instLoadOpen = ck; openInstSection(g.sections[0].id); renderInstLoadPanel(); return; }
+      ui.instLoadOpen = (ui.instLoadOpen === ck) ? '' : ck;
+      renderInstLoadPanel();
     });
     $('courseCounts').addEventListener('click', function (e) {
       var b = e.target.closest('[data-cc]'); if (!b) return;
@@ -1642,7 +1734,7 @@
       var key = pill.dataset.pk, p = palette.instructors.find(function (x) { return nameKey(x.first, x.last) === key; });
       if (!p) return toast('Names that come from the loaded schedule are edited in the class editor.');
       var nv = prompt('Edit instructor name', instLabel(p)); if (nv == null || !nv.trim()) return;
-      var q = parseInstructorText(nv); p.first = q.first; p.last = q.last; savePalette(); renderTrays(); renderHoursStrip();
+      var q = parseInstructorText(nv); p.first = q.first; p.last = q.last; savePalette(); renderTrays(); renderHoursStrip(); renderInstLoadPanel();
     });
     $('btnUndo').onclick = undo; $('btnRedo').onclick = redo;
     $('btnSettings').onclick = function () { openSettings(); };

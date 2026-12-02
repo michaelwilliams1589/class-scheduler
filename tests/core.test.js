@@ -1107,4 +1107,97 @@ t('evening classes stay 6:00–9:00 PM and are not converted MW→MWF', () => {
   assert.ok(['M', 'T', 'W', 'R'].indexOf(ev.days.join('')) >= 0);
 });
 
+
+t('instructorCourseSummary groups classes, internships, online, and unscheduled hours', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  const add = (f) => C.addRow(m, Object.assign({
+    SUBJECT: 'ETDE',
+    CAMPUS_DESC: 'OSUIT-Okmulgee',
+    PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda',
+    PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum',
+    PERCENTAGE_OF_RESPONSIBILITY: 100
+  }, f)).row;
+
+  const c1 = add({ COURSE_REFERENCE_NUMBER: '101', COURSE_NUMBER: '1283', TITLE_SHORT_DESC: 'AC/DC Circuits I', SCHEDULE_DESC: 'Lecture', BEGIN_TIME: '0915', END_TIME: '1135', M: 'M', W: 'W', F: 'F' });
+  const c2 = add({ COURSE_REFERENCE_NUMBER: '102', COURSE_NUMBER: '1283', TITLE_SHORT_DESC: 'AC/DC Circuits I', SCHEDULE_DESC: 'Lecture', BEGIN_TIME: '0915', END_TIME: '1135', T: 'T', R: 'R' });
+  const i1 = add({ COURSE_REFERENCE_NUMBER: '201', COURSE_NUMBER: '4112', TITLE_SHORT_DESC: 'Electrical/Electronics Instrumentation Internship', SCHEDULE_DESC: 'Internship' });
+  const i2 = add({ COURSE_REFERENCE_NUMBER: '202', COURSE_NUMBER: '4112', TITLE_SHORT_DESC: 'Electrical/Electronics Instrumentation Internship', SCHEDULE_DESC: 'Internship' });
+  const onl = add({ COURSE_REFERENCE_NUMBER: '301', COURSE_NUMBER: '3223', TITLE_SHORT_DESC: 'Industrial Networks', SCHEDULE_DESC: 'Lecture', INSTRUCTION_METHOD_DESC: 'Online', CAMPUS_DESC: 'OSUIT-Online', ROOM: 'Web' });
+  const half = add({ COURSE_REFERENCE_NUMBER: '401', COURSE_NUMBER: '1363', TITLE_SHORT_DESC: 'Electronic Devices & Standards', SCHEDULE_DESC: 'Lecture', BEGIN_TIME: '1300', END_TIME: '1420', M: 'M', W: 'W', F: 'F', PERCENTAGE_OF_RESPONSIBILITY: 50 });
+  // Second meeting of Circuits I CRN 101 must not double-count hours
+  C.addRow(m, { COURSE_REFERENCE_NUMBER: '101', SUBJECT: 'ETDE', COURSE_NUMBER: '1283', TITLE_SHORT_DESC: 'AC/DC Circuits I', SCHEDULE_DESC: 'Lecture', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum', PERCENTAGE_OF_RESPONSIBILITY: 100, BEGIN_TIME: '1800', END_TIME: '2100', T: 'T' });
+  // Someone else's class is ignored
+  C.addRow(m, { COURSE_REFERENCE_NUMBER: '999', SUBJECT: 'ETDE', COURSE_NUMBER: '2113', TITLE_SHORT_DESC: 'Introduction to PLCs', SCHEDULE_DESC: 'Combined lecture and lab', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Darrel', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cunningham', PERCENTAGE_OF_RESPONSIBILITY: 100, BEGIN_TIME: '0915', END_TIME: '1135', M: 'M', W: 'W', F: 'F' });
+
+  const tot = C.instructorTotals(m);
+  const sum = C.instructorCourseSummary(m, 'cullum|amanda');
+  assert.strictEqual(sum.hours, tot['cullum|amanda'].hours);
+  // 2×1283 @ 3h + 2×4112 @ 12h + 3223 online @ 3h + 1363 @ 1.5h = 34.5
+  assert.strictEqual(sum.hours, 34.5);
+  assert.strictEqual(sum.sections, 6);
+  assert.strictEqual(sum.internCount, 2);
+  assert.strictEqual(sum.onlineCount, 1);
+  assert.strictEqual(sum.unscheduledCount, 3); // two internships + online (no days/times)
+  assert.strictEqual(sum.courses.length, 4);
+
+  const circuits = sum.courses.find((c) => c.key === 'ETDE 1283');
+  assert.ok(circuits);
+  assert.strictEqual(circuits.count, 2);
+  assert.strictEqual(circuits.hours, 6);
+  assert.strictEqual(circuits.scheduledCount, 2);
+  assert.strictEqual(C.formatInstructorCourseLine(circuits), '2 × AC/DC Circuits I (ETDE 1283) — 6 hrs');
+  assert.deepStrictEqual(circuits.sections.map((s) => s.id).sort(), [c1.id, c2.id].sort());
+
+  const interns = sum.courses.find((c) => c.key === 'ETDE 4112');
+  assert.ok(interns);
+  assert.strictEqual(interns.count, 2);
+  assert.strictEqual(interns.hours, 24);
+  assert.strictEqual(interns.internCount, 2);
+  assert.strictEqual(interns.unscheduledCount, 2);
+  assert.ok(interns.sections.every((s) => s.intern && !s.scheduled && s.tags.indexOf('Internship') >= 0 && s.tags.indexOf('To place') >= 0));
+  assert.strictEqual(C.formatInstructorCourseLine(interns), '2 × Electrical/Electronics Instrumentation Internship (ETDE 4112) — 24 hrs (Internship · To place)');
+
+  const online = sum.courses.find((c) => c.key === 'ETDE 3223');
+  assert.ok(online);
+  assert.strictEqual(online.count, 1);
+  assert.strictEqual(online.hours, 3);
+  assert.strictEqual(online.onlineCount, 1);
+  assert.ok(C.isOnlineRow(m, onl));
+  assert.ok(online.sections[0].online);
+  assert.ok(online.sections[0].tags.indexOf('Online') >= 0);
+  assert.ok(online.sections[0].tags.indexOf('To place') >= 0);
+  assert.ok(C.formatInstructorCourseLine(online).includes('Industrial Networks (ETDE 3223) — 3 hrs'));
+  assert.ok(C.formatInstructorCourseLine(online).includes('Online'));
+
+  const devices = sum.courses.find((c) => c.key === 'ETDE 1363');
+  assert.strictEqual(devices.hours, 1.5);
+  assert.strictEqual(devices.sections[0].pct, 50);
+  assert.strictEqual(C.formatInstructorCourseLine(devices), '1 × Electronic Devices & Standards (ETDE 1363) — 1.5 hrs');
+
+  // Online via campus / internet / 0% delivery also counts into hours
+  const m2 = C.modelFromAOA([C.HEADERS.slice()]);
+  const camp = C.addRow(m2, { SUBJECT: 'ETDE', COURSE_NUMBER: '3213', TITLE_SHORT_DESC: 'Project Management & Engineering Economics', SCHEDULE_DESC: 'Lecture', CAMPUS_DESC: 'Online', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum', PERCENTAGE_OF_RESPONSIBILITY: 100 }).row;
+  const net = C.addRow(m2, { SUBJECT: 'ETDE', COURSE_NUMBER: '3513', TITLE_SHORT_DESC: 'Programming for Instrumentation', SCHEDULE_DESC: 'Lecture', INSTRUCTION_METHOD_DESC: 'Internet', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum', PERCENTAGE_OF_RESPONSIBILITY: 100 }).row;
+  const zero = C.addRow(m2, { SUBJECT: 'ETDE', COURSE_NUMBER: '4133', TITLE_SHORT_DESC: 'Process Measurement & Control', SCHEDULE_DESC: 'Lecture', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum', PERCENTAGE_OF_RESPONSIBILITY: 100 }).row;
+  m2.ext = m2.ext || {}; m2.ext.f2f = {}; m2.ext.f2f[zero.id] = 0;
+  assert.ok(C.isOnlineRow(m2, camp));
+  assert.ok(C.isOnlineRow(m2, net));
+  assert.ok(C.isOnlineRow(m2, zero));
+  const sum2 = C.instructorCourseSummary(m2, 'cullum|amanda');
+  assert.strictEqual(sum2.hours, C.instructorTotals(m2)['cullum|amanda'].hours);
+  assert.strictEqual(sum2.hours, 9);
+  assert.strictEqual(sum2.onlineCount, 3);
+  assert.ok(sum2.courses.every((c) => c.onlineCount === 1));
+  assert.ok(C.formatInstructorCourseLine(sum2.courses[0]).includes('Online'));
+
+  // Hybrid is not treated as Online
+  const m3 = C.modelFromAOA([C.HEADERS.slice()]);
+  const hyb = C.addRow(m3, { SUBJECT: 'ETDE', COURSE_NUMBER: '2113', TITLE_SHORT_DESC: 'Introduction to PLCs', SCHEDULE_DESC: 'Combined lecture and lab', INSTRUCTION_METHOD_DESC: 'Blended / Hybrid', PRIMARY_INSTRUCTOR_FIRST_NAME: 'Amanda', PRIMARY_INSTRUCTOR_LAST_NAME: 'Cullum', PERCENTAGE_OF_RESPONSIBILITY: 100, BEGIN_TIME: '0915', END_TIME: '1135', M: 'M', W: 'W', F: 'F' }).row;
+  assert.ok(!C.isOnlineRow(m3, hyb));
+  const sum3 = C.instructorCourseSummary(m3, 'cullum|amanda');
+  assert.strictEqual(sum3.onlineCount, 0);
+  assert.strictEqual(sum3.hours, 3);
+  assert.strictEqual(sum3.hours, C.instructorTotals(m3)['cullum|amanda'].hours);
+});
+
 console.log(n + ' tests passed');
