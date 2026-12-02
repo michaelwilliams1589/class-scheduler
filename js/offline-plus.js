@@ -167,12 +167,24 @@ function askRemoval(model, question, opts, out) {
 function askCompoundAssignment(model, question, opts, out) {
  const next = opts.compoundAssignment;
  const parts = next ? null : question.match(/^(.+?)\s+and\s+((?:give|assign|transfer)\b.+)$/i);
- if (!next && (!parts || !/\bgive\b/i.test(parts[1]))) return null;
+ if (!next && (!parts || !/\b(?:give|create|add)\b/i.test(parts[1]))) return null;
+ const create = parts && /\b(?:create|add)\b/i.test(parts[1]);
  const facts = {localCompound: true};
  const getCourse = text => C.matchCourses(text, model).find(course => course.score >= 80);
  const getPerson = text => {
   const hits = C.matchInstructors(text, model, opts.instructors);
-  return hits.length === 1 ? hits[0] : null;
+  if (hits.length) return hits.length === 1 ? hits[0] : null;
+  // A one-letter-short first name is safe only when the recipient is unique.
+  const fragment = text.match(/\b(?:for|to)\s+([a-z]{4,})[.!?]?$/i)?.[1].toLowerCase();
+  if (!fragment) return null;
+  const people = [...C.DEFAULT_DEPT_INSTRUCTORS, ...(opts.instructors || []),
+   ...model.rows.map(row => C.sectionSnapshot(model, row))];
+  const candidates = new Set(people
+   .filter(person => person.first?.length === fragment.length + 1 && person.first.toLowerCase().startsWith(fragment))
+   .map(person => [person.first, person.last].filter(Boolean).join(' ').toLowerCase()));
+  if (candidates.size !== 1) return null;
+  const resolved = C.matchInstructors([...candidates][0], model, opts.instructors);
+  return resolved.length === 1 ? resolved[0] : null;
  };
  const codeFor = row => C.courseKey(C.get(model, row, 'SUBJECT'), C.get(model, row, 'COURSE_NUMBER'));
  const belongsTo = (row, person) => C.instKeysMatch(C.meetingOf(model, row).instKey, person.instKey,
@@ -197,14 +209,15 @@ function askCompoundAssignment(model, question, opts, out) {
  }
  facts.nextAssignment = {course: secondCourse.key, from: firstPerson, to: secondPerson};
  const firstRows = model.rows.filter(row => codeFor(row) === firstCourse.key);
- if (firstRows.some(row => belongsTo(row, firstPerson))) {
+ if (!create && firstRows.some(row => belongsTo(row, firstPerson))) {
   return out(firstPerson.label + ' already has a ' + firstCourse.key + ' section. Review the second change when you’re ready.', facts);
  }
- const result = preview(firstRows.length
+ const transferExisting = !create && firstRows.length > 0;
+ const result = preview(transferExisting
   ? 'Reassign ' + firstCourse.key + ' to ' + firstPerson.label
   : 'Add ' + firstCourse.key + ' for ' + firstPerson.label);
  const valid = action => action?.first === firstPerson.first && action.last === firstPerson.last &&
-  (firstRows.length ? action.type === 'reassign_section' && firstRows.some(row => row.id === action.rowId)
+  (transferExisting ? action.type === 'reassign_section' && firstRows.some(row => row.id === action.rowId)
    : action.type === 'add_section' && C.courseKey(action.subject, action.number) === firstCourse.key);
  if (!valid(result.action)) return out(result.answer + ' You can still review the second change.', facts);
  return {...result, answer: 'First change: ' + result.answer, autoApply: false,
