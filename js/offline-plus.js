@@ -87,10 +87,87 @@ function askScheduleDetails(model, q, opts, out) {
   + details.join('; ') + (match.length > details.length ? '; showing the first ' + details.length : '') + '.', facts);
 }
 
+function askRemoval(model, question, opts, out) {
+ const text = question.toLowerCase().replace(/[’‘]/g, "'");
+ const previous = opts.askContext?.kind === 'remove' ? opts.askContext : null;
+ const explicit = /\b(?:delete|remove|drop|take away)\b/.test(text) &&
+  (/\b(?:class(?:es)?|sections?|internships?|capstones?|crn)\b/.test(text) || /\b[a-z]{2,6}\s*\d{4}\b/.test(text));
+ const selection = text.match(/^\s*(?:(crn|section)\s*#?\s*)?(\d{1,8})[?.!]?\s*$/);
+ if (!explicit && !(previous && selection)) return null;
+ if (/\b(?:don't|do not|never)\s+(?:delete|remove|drop|take away)\b/.test(text)) {
+  return out('The schedule will stay as it is.', {localRemoval: true});
+ }
+ if (/\b(?:reassign|give it to|transfer|from (?:the |an )?instructor)\b/.test(text)) return null;
+
+ const assigned = new Set(model.rows.map(row => {
+  const section = C.sectionSnapshot(model, row);
+  return (section.last + '|' + section.first).toLowerCase();
+ }));
+ const findAssigned = value => C.matchInstructors(value, model, opts.instructors).filter(person => assigned.has(person.key));
+ const named = findAssigned(text);
+ const hits = named.length ? named : findAssigned(text.replace(/\b([a-z]{4,})s\b/g, '$1'));
+ const namedCourse = text.match(/\b([a-z]{2,6})\s*(\d{4})\b/);
+ const crn = text.match(/\bcrn\s*#?\s*(\d{4,8})\b/)?.[1] ||
+  (selection && (selection[1] === 'crn' || (selection[1] == null && selection[2].length >= 5)) ? selection[2] : '');
+ const rowId = selection?.[1] === 'section' ? Number(selection[2]) : null;
+ const number = selection && !crn && rowId == null ? selection[2] : '';
+ const allRows = model.rows;
+ const internship = /\binternships?\b/.test(text);
+ const capstone = /\bcapstones?\b/.test(text);
+ const scoped = hits.length || namedCourse || crn || internship || capstone;
+ const prior = !explicit || !scoped ? previous : null;
+ if (!scoped && !prior) {
+  return out('Which section should I remove? Reply with its course number or CRN.', {
+   localRemoval: true, askContext: {kind: 'remove', rowIds: allRows.map(row => row.id)}
+  });
+ }
+ if (hits.length > 1) return out('Which instructor did you mean: ' + hits.map(person => person.label).join(' or ') + '?',
+  {localRemoval: true});
+ const candidates = new Map();
+ for (const row of allRows) {
+  const section = C.sectionSnapshot(model, row);
+  const original = section.sourceCrn || section.crn;
+  const key = original ? [section.course, C.get(model, row, 'ACADEMIC_PERIOD'), original].join('|') : 'row|' + row.id;
+  if (!candidates.has(key)) candidates.set(key, []);
+  candidates.get(key).push({row, section});
+ }
+ const matched = [...candidates.values()].filter(group => {
+  if (prior && !group.some(entry => prior.rowIds.includes(entry.row.id))) return false;
+  if (rowId != null && !group.some(entry => entry.row.id === rowId)) return false;
+  return group.some(({row, section}) => {
+   if (hits.length && !hits.some(person => C.instKeysMatch(C.meetingOf(model, row).instKey, person.instKey, section.first, section.last))) return false;
+   if (crn && section.crn !== crn && section.sourceCrn !== crn) return false;
+   const courseNumber = String(C.get(model, row, 'COURSE_NUMBER'));
+   if (number && courseNumber !== number) return false;
+   if (namedCourse && namedCourse[1] !== 'crn' && section.course !== C.courseKey(namedCourse[1], namedCourse[2])) return false;
+   if (internship && !C.isInternshipRow(model, row)) return false;
+   if (capstone && !/\bcapstone\b/i.test(section.title) && courseNumber !== '4112') return false;
+   return true;
+  });
+ });
+ const facts = {localRemoval: true, askContext: {kind: 'remove', rowIds: matched.length ?
+  matched.flat().map(entry => entry.row.id) : (previous?.rowIds || [])}};
+ const label = ({row, section}) => [section.course, section.title, section.instructor,
+  section.crn ? 'CRN ' + section.crn : section.sourceCrn ? 'source CRN ' + section.sourceCrn : 'section ' + row.id,
+  section.actualEnrollment == null ? '' : section.actualEnrollment + ' enrolled'].filter(Boolean).join(' · ');
+ if (!matched.length) return out('I found no matching sections to remove. Check the course number, instructor, or CRN.', facts);
+ if (matched.length > 1) return out('I found ' + matched.length + ' matching sections. To remove just one, reply with its CRN or section number. ' +
+  matched.slice(0, 8).map(group => label(group[0])).join('; ') + '.', facts);
+ const group = matched[0];
+ if (group.some(({row}) => row.locked)) return out('That section is locked. Unlock it before removing it.', facts);
+ const description = label(group[0]);
+ const result = out('Review removal of ' + description + (group.length > 1 ? ' and all ' + group.length + ' meeting rows' : '') +
+  '. Select Remove this section to confirm. You can undo the removal.', facts);
+ result.action = {type: 'remove_whole_section', rowIds: group.map(({row}) => row.id), label: description};
+ return result;
+}
+
 function ask(model,q,opts={}){
  if(!model)return null;
  const s=opts.settings||{}, rules=opts.rules||s.seat||{}, people=opts.instructors||[], rows=model.rows||[], target=Number(rules.target)||15;
  const text=String(q).trim().toLowerCase(), out=(answer,facts={})=>({engine:'offline',intent:'analysis',answer,facts,options:[],action:null,autoApply:false});
+ const removal = askRemoval(model, String(q).trim(), opts, out);
+ if (removal) return removal;
  const details = askScheduleDetails(model, String(q).trim(), opts, out);
  if (details) return details;
  const totals=C.instructorTotals(model,{rules});

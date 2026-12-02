@@ -3013,6 +3013,17 @@
   function applyAskAction(action, o) {
     o = o || {};
     if (C.askActionConflicts(action)) return null;
+    if (action.type === 'remove_whole_section') {
+      var rows = action.rowIds.map(rowById);
+      if (!rows.length || rows.some(function (row) { return !row || row.locked; })) return null;
+      if (!mutate(function () {
+        rows.forEach(function (row) { C.removeRow(model, row.id); });
+        if (action.rowIds.includes(ui.selected)) ui.selected = null;
+      }, {editor: true})) return null;
+      askContext = null;
+      if (action.rowIds.includes(lastAskRowId)) lastAskRowId = null;
+      return {confirmHtml: 'Removed ' + action.label + '.'};
+    }
     action = sanitizeAskAction(action);
     if (!action) return null;
     var before = hoursSnapshot();
@@ -3126,6 +3137,8 @@
       html += '<div class="ask-confirm"><span>' + esc(res.applied.confirmHtml) + '</span><button type="button" class="btn small" data-ask-undo="1">Undo</button></div>';
       if (res.action.type === 'add_section') opts = opts.slice(1);
       if (opts.length) html += optionButtonsHTML(opts, 'Swap to this slot');
+    } else if (res.action?.type === 'remove_whole_section') {
+      html += '<div class="ask-opts"><button type="button" class="btn small primary" data-ask-apply="1">Remove this section</button></div>';
     } else if (res.action && C.isCalendarAskAction(res.action) && C.askActionConflicts(res.action) === 0) {
       var verb = res.action.type === 'delete_section' ? '✅ Remove & Refresh Calendar' : (res.action.type === 'add_section' ? '✅ Add & Refresh Calendar' : (res.action.type === 'reassign_section' ? '✅ Reassign & Refresh Calendar' : '✅ Apply & Refresh Calendar'));
       html += '<div class="ask-opts"><button type="button" class="btn small primary" data-ask-apply="1">' + verb + '</button></div>';
@@ -3367,7 +3380,7 @@
     var cloudOk = !$('askUseCloud') || $('askUseCloud').checked;
     var canAI = cloudOk && settings.aiProvider && settings.aiProvider !== 'off' && loadAiKey();
     var localReady = !!(offline && offline.autoApply && C.isCalendarAskAction(offline.action) && C.askActionConflicts(offline.action) === 0);
-    if (!canAI || localReady) return finish(offline);
+    if (!canAI || localReady || offline?.facts?.localRemoval) return finish(offline);
     var pending = appendAskMsg('bot', '<span class="muted">Asking your AI provider…</span>');
     callAskAI(question, offline).then(function (ai) {
       if (pending && pending.parentNode) pending.parentNode.removeChild(pending);
