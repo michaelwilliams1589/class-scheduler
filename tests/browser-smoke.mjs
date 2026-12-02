@@ -54,6 +54,12 @@ try {
     await loaded('Page.navigate', {url});
     assert.match(await evaluate("document.querySelector('.ver-tag').textContent"), /v33/);
     assert.equal(await evaluate('XLSX.version'), '0.20.3');
+    assert.equal(await evaluate("document.querySelector('#viewWhiteboard').hidden"), false);
+    assert.equal(await evaluate("getComputedStyle(document.querySelector('#btnAsk')).display"), 'none');
+    await click('wbMoreTools');
+    assert.notEqual(await evaluate("getComputedStyle(document.querySelector('#btnAsk')).display"), 'none');
+    await click('wbMoreTools');
+    await click('wbCalendar');
     const beforePaste = await evaluate(current + '?.fileName');
     await click('welcomePaste');
     await evaluate(`window.rows = [
@@ -167,6 +173,8 @@ try {
     assert.equal(await evaluate(current + '.rows.length'), beforeSwap + 1);
     assert.equal(await evaluate(current + '.rows.at(-1).v.BEGIN_TIME'), selected.beginHHMM);
     await loaded('Page.reload', {ignoreCache: true});
+    assert.equal(await evaluate("document.querySelector('#viewWhiteboard').hidden"), false);
+    await click('wbCalendar');
     assert.ok((await evaluate(courseNumbers)).includes('1004'));
     await click('btnRebalance');
     assert.equal(await evaluate("document.querySelector('#rbFrom').value"), '');
@@ -188,6 +196,8 @@ try {
       }, {capture: true, once: true});
     }`);
     await loaded('Page.reload', {ignoreCache: true});
+    assert.equal(await evaluate("document.querySelector('#viewWhiteboard').hidden"), false);
+    await click('wbCalendar');
     await click('btnAsk');
     await evaluate("document.querySelector('#statusSeg [data-status=unscheduled]').click()");
     await evaluate("const search = document.querySelector('#search'); search.value = 'Fiber Optics'; search.dispatchEvent(new Event('input'))");
@@ -253,6 +263,68 @@ try {
         list.scrollHeight <= list.clientHeight + 1 &&
         cardBox.top >= sidebarBox.top && cardBox.bottom <= sidebarBox.bottom;
     })()`), true);
+    await click('btnWhiteboard');
+    assert.equal(await evaluate("document.querySelector('#viewWhiteboard').hidden"), false);
+    assert.match(await evaluate("document.querySelector('#wbSections').textContent"), /Semester 5.*Fiber Optic/);
+    await evaluate("const wbSearch = document.querySelector('#wbSearch'); wbSearch.value = 'Fiber Optics'; wbSearch.dispatchEvent(new Event('input'))");
+    assert.match(await evaluate("document.querySelector('#wbSections').textContent"), /ETDE 2183.*1 section/);
+    assert.doesNotMatch(await evaluate("document.querySelector('#wbSections').textContent"), /ETDE 1363/);
+    await evaluate("document.querySelector('[data-whiteboard-add-course]').click()");
+    assert.match(await evaluate("document.querySelector('#wbCourse').value"), /^ETDE 2183/);
+    await click('wbCancel');
+    await evaluate("document.querySelector('#wbSearch').value = ''; document.querySelector('#wbSearch').dispatchEvent(new Event('input'))");
+
+    await click('wbAdd');
+    await evaluate(`{
+      document.querySelector('#wbCourse').value = 'Fiber Optics';
+      document.querySelector('#wbDays').value = 'M';
+      document.querySelector('#wbStart').value = '08:00';
+      document.querySelector('#wbInstructor').value = 'ize|carlos';
+      document.querySelector('#wbForm').requestSubmit();
+    }`);
+    assert.match(await evaluate("document.querySelector('#wbError').textContent"), /9:00 AM/);
+    assert.equal(await evaluate("document.querySelector('#whiteboardEdit').open"), true);
+    await evaluate("document.querySelector('#wbInstructor').value = ''");
+    await evaluate(`{
+      const days = document.querySelector('#wbDays');
+      days.value = 'MWF';
+      days.dispatchEvent(new Event('change'));
+      const anchors = document.querySelector('#wbAnchor');
+      anchors.selectedIndex = 1;
+      anchors.dispatchEvent(new Event('change'));
+    }`);
+    const fullEnd = await evaluate("document.querySelector('#wbEnd').value");
+    assert.match(fullEnd, /^\d\d:\d\d$/);
+    assert.match(await evaluate("document.querySelector('#wbSeatTime').textContent"), /Seat time met/);
+    await evaluate(`{
+      const percent = document.querySelector('#wbPercent');
+      percent.value = '50';
+      percent.dispatchEvent(new Event('input'));
+    }`);
+    assert.ok(await evaluate("document.querySelector('#wbEnd').value") < fullEnd);
+    assert.match(await evaluate("document.querySelector('#wbSeatTime').textContent"), /Seat time met/);
+
+    await evaluate(`{
+      document.querySelector('#wbCourse').value = 'DEMO 7773 Whiteboard fixture';
+      document.querySelector('#wbDays').value = 'M';
+      document.querySelector('#wbStart').value = '17:10';
+      document.querySelector('#wbEnd').value = '18:00';
+      document.querySelector('#wbEnd').dispatchEvent(new Event('input'));
+      document.querySelector('#wbForm').requestSubmit();
+    }`);
+    assert.equal(await evaluate("document.querySelector('#whiteboardEdit').open"), false);
+    assert.equal(await evaluate(current + ".ext.f2f[JSON.parse(localStorage.getItem('class_scheduler_state_v1')).rows.find(row => row.v.COURSE_NUMBER === '7773').id]"), 50);
+    const whiteboardId = await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '7773').id");
+    await evaluate(`document.querySelector('[data-whiteboard-row="${whiteboardId}"]').click()`);
+    await evaluate("document.querySelector('#wbDays').value = 'T'; document.querySelector('#wbForm').requestSubmit()");
+    assert.equal(await evaluate(current + ".rows.find(row => row.v.COURSE_NUMBER === '7773').v.T"), 'T');
+    await click('wbCalendar');
+    assert.equal(await evaluate(`Boolean(document.querySelector('#boardWrap [data-id="${whiteboardId}"]'))`), true);
+    await evaluate("document.querySelector('#boardWrap [data-calendar-add]').click()");
+    assert.equal(await evaluate("document.querySelector('#whiteboardEdit').open"), true);
+    assert.ok(await evaluate("document.querySelector('#wbDays').value"));
+    assert.match(await evaluate("document.querySelector('#wbStart').value"), /^\d\d:\d\d$/);
+    await click('wbCancel');
     console.log('Passed tablet-sized Chromium checks for ' + url + ': paste, undo, drag/drop, Carlos availability, Excel import/export, offline Ask follow-up, setup link, reload, rebalance.');
   }
 } finally {

@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=33.9">
+  <link rel="stylesheet" href="css/styles.css?v=33.15">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -35,10 +35,12 @@
     <button class="btn" id="btnHelp" title="Open the How-To Guide">❓ How-To Guide</button>
     <button class="btn" id="btnRefreshCal" title="Sync cohort sizes to the calendar and refresh instructor hours">🔄 Refresh</button>
     <button class="btn" id="btnCohortSizes" title="Enter cohort headcounts, add missing sections or trim extras, and refresh instructor hours">👥 Cohort Sizes</button>
+    <button class="btn primary" type="button" id="btnWhiteboard">Whiteboard</button>
     <button class="btn" type="button" id="btnDegreePlan">Degree plan</button>
     <button class="btn" id="btnPlanner" title="Review schedule health and compare three daytime timetable plans">🧭 Smart planner</button>
     <button class="btn" id="btnRebalance" title="Balance workloads or preview assignments when an instructor is leaving">👥 Faculty rebalance</button>
     <button class="btn" id="btnSettings">⚙ Settings</button>
+    <button class="btn" type="button" id="wbMoreTools" aria-expanded="false">More tools</button>
     <button class="icon-btn" id="btnTheme" title="Toggle light / dark" aria-label="Toggle theme">☾</button>
   </div>
 </header>
@@ -160,6 +162,20 @@
       </div>
     </section>
 
+    <section class="view whiteboard no-print" id="viewWhiteboard" hidden>
+      <div class="whiteboard-head">
+        <div><h1>Schedule whiteboard</h1><p class="muted">Add a section or click one to edit its days, time, instructor, and room.</p></div>
+        <div class="whiteboard-actions">
+          <button class="btn primary" type="button" id="wbAdd">+ Add section</button>
+          <button class="btn" type="button" id="wbCalendar">View calendar</button>
+        </div>
+      </div>
+      <div class="whiteboard-filters">
+        <label class="field"><span>Find a class</span><input class="search" type="search" id="wbSearch" placeholder="Course, instructor, or room"></label>
+        <label class="field"><span>Semester</span><select id="wbSemester"></select></label>
+      </div>
+      <div id="wbSections"></div>
+    </section>
     <section class="view" id="viewBoard"><div class="board-wrap" id="boardWrap"></div></section>
     <section class="view" id="viewWeek" hidden><div class="grid-wrap" id="gridWrap"></div></section>
     <section class="view" id="viewTable" hidden><div class="table-wrap" id="tableWrap"></div></section>
@@ -689,6 +705,35 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
+<dialog id="whiteboardEdit" class="no-print" aria-labelledby="wbTitle">
+  <form id="wbForm">
+    <h2 id="wbTitle">Add section</h2>
+    <label class="field" id="wbCourseField"><span>Course</span>
+      <input id="wbCourse" list="wbCatalog" placeholder="Course code or title" autocomplete="off">
+      <datalist id="wbCatalog"></datalist>
+    </label>
+    <div class="two">
+      <label class="field"><span>Days</span><select id="wbDays"></select></label>
+      <label class="field"><span>In-person %</span><input type="number" id="wbPercent" min="0" max="100" step="1" required></label>
+    </div>
+    <label class="field"><span>Anchor start</span><select id="wbAnchor"></select></label>
+    <div class="two">
+      <label class="field"><span>Start</span><input type="time" id="wbStart"></label>
+      <label class="field"><span>End</span><input type="time" id="wbEnd"></label>
+    </div>
+    <label class="check"><input type="checkbox" id="wbAutoEnd"> Calculate end from seat time</label>
+    <p class="small muted" id="wbSeatTime" aria-live="polite"></p>
+    <div class="two">
+      <label class="field"><span>Instructor</span><select id="wbInstructor"></select></label>
+      <label class="field"><span>Room</span><select id="wbRoom"></select></label>
+    </div>
+    <p id="wbError" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button type="button" class="btn" id="wbCancel">Cancel</button>
+      <button type="submit" class="btn primary">Save section</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="degreePlanDialog" class="no-print" aria-labelledby="degreePlanTitle">
   <form method="dialog">
     <h2 id="degreePlanTitle">OSUIT degree plan</h2>
@@ -723,6 +768,6 @@
 <script src="js/rebalance.js?v=33.2"></script>
 <script src="js/offline-plus.js?v=33.8"></script>
 <script src="js/planner.js?v=33.2"></script>
-<script src="js/app.js?v=33.11"></script>
+<script src="js/app.js?v=33.16"></script>
 </body>
 </html>
