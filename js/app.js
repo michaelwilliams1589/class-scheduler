@@ -217,7 +217,8 @@
     el.innerHTML = '<span class="hs-title" title="Teaching load = credit hours × % responsibility. Internships count as the Internship load hours setting (default 0). Target and overload are in Settings.">Instructor hours <small>target ' + r.target + '</small></span>' + list.map(function (e) {
       var st = C.loadStatus(e.hours, r), pct = Math.min(100, r.overload ? 100 * e.hours / r.overload : 0);
       var tip = instLabel(e) + ': ' + fmtH(e.hours) + ' hrs. ' + (e.breakdown ? e.breakdown + '. ' : '') + 'Click to show only their classes.';
-      var internTag = e.internCount ? '<span class="hs-intern" title="' + esc(e.breakdown) + '">+' + e.internCount + ' intern</span>' : '';
+      var internLabel = C.formatInternTag(e);
+      var internTag = internLabel ? '<span class="hs-intern" title="' + esc(e.breakdown) + '">' + esc(internLabel) + '</span>' : '';
       return '<button type="button" class="hs ' + st + (ui.hInst === e.key ? ' on' : '') + '" data-hinst="' + esc(e.key) + '" title="' + esc(tip) + '">' +
         '<span class="hs-n">' + esc(instLabel(e)) + internTag + '</span><span class="hs-h">' + fmtH(e.hours) + '</span><span class="hs-bar"><i style="width:' + pct + '%"></i></span><span class="hs-s">' + esc(loadLabel(e.hours)) + '</span></button>';
     }).join('') + (ui.hInst ? '<button type="button" class="btn small" data-hinst="">Show all</button>' : '');

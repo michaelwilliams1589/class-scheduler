@@ -1034,4 +1034,18 @@ t('askSchedule: intern classes are not counted in instructor hours by default', 
   assert.ok(/not the 9 or 12/.test(res2.answer));
 });
 
+
+t('formatInternTag never uses a plus sign and shows counted internship load hours', () => {
+  const zero = { internCount: 2, items: [{ course: 'ETDE 2809', hours: 0, intern: true }, { course: 'ETDE 4112', hours: 0, intern: true }, { course: 'ETDE 1363', hours: 3, intern: false }] };
+  assert.strictEqual(C.formatInternTag(zero), '2 interns (0h)');
+  assert.ok(!/^\+| \+/.test(C.formatInternTag(zero)));
+  assert.strictEqual(C.internLoadHoursOf(zero), 0);
+  const one = { internCount: 1, items: [{ course: 'ETDE 4112', hours: 0, intern: true }] };
+  assert.strictEqual(C.formatInternTag(one), '1 intern (0h)');
+  const counted = { internCount: 2, items: [{ course: 'ETDE 2809', hours: 2, intern: true }, { course: 'ETDE 4112', hours: 2, intern: true }] };
+  assert.strictEqual(C.formatInternTag(counted), '2 interns (4h)');
+  assert.strictEqual(C.internLoadHoursOf(counted), 4);
+  assert.strictEqual(C.formatInternTag({ internCount: 0, items: [] }), '');
+});
+
 console.log(n + ' tests passed');

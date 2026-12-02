@@ -967,6 +967,25 @@
     });
     return out;
   }
+  /** Total internship teaching-load hours for an instructorTotals entry (from item.hours). */
+  function internLoadHoursOf(e) {
+    var h = 0;
+    (e && e.items ? e.items : []).forEach(function (it) {
+      if (it && it.intern) h += +it.hours || 0;
+    });
+    return Math.round(h * 100) / 100;
+  }
+  /** Strip badge text, e.g. "2 interns (0h)" or "1 intern (2h)" — never a leading plus sign. */
+  function formatInternTag(e) {
+    var n = (e && e.internCount) || 0;
+    if (!n && e && e.items) {
+      n = 0;
+      e.items.forEach(function (it) { if (it && it.intern) n++; });
+    }
+    if (!n) return '';
+    var h = internLoadHoursOf(e);
+    return n + ' intern' + (n === 1 ? '' : 's') + ' (' + (Math.round(h * 100) / 100) + 'h)';
+  }
   /** Human-readable load breakdown, e.g. "ETDE 1363 (3h), ETDE 1363 (3h); 2 internships not counted". */
   function formatLoadBreakdown(e, rules) {
     var r = Object.assign({}, SEAT_DEFAULTS, rules || {});
@@ -2038,7 +2057,7 @@
     EVENING_START: EVENING_START, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,
     appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow,
     CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare, catalogList: catalogList, splitTag: splitTag, methodFromShare: methodFromShare, calcSeatEnd: calcSeatEnd, clearCrns: clearCrns,
-    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown, courseCounts: courseCounts, formatCourseCountTip: formatCourseCountTip, isMwOnly: isMwOnly, countMwSections: countMwSections, convertMwToMwf: convertMwToMwf,
+    seatTime: seatTime, seatCheck: seatCheck, endForSeat: endForSeat, loadHours: loadHours, loadStatus: loadStatus, plainHours: plainHours, instructorTotals: instructorTotals, formatLoadBreakdown: formatLoadBreakdown, internLoadHoursOf: internLoadHoursOf, formatInternTag: formatInternTag, courseCounts: courseCounts, formatCourseCountTip: formatCourseCountTip, isMwOnly: isMwOnly, countMwSections: countMwSections, convertMwToMwf: convertMwToMwf,
     daysOf: daysOf, applyDays: applyDays, isInternshipRow: isInternshipRow, placementConflicts: placementConflicts,
     slotOccupancy: slotOccupancy, pickPattern: pickPattern, placeableBlank: placeableBlank, placeableTimed: placeableTimed,
     durationFor: durationFor, autoPlace: autoPlace,

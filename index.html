@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=19">
+  <link rel="stylesheet" href="css/styles.css?v=20">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -18,7 +18,7 @@
   <div class="brand">
     <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 19">v19</span></div><div class="term-label" id="termLabel">Banner template</div></div>
+    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 20">v20</span></div><div class="term-label" id="termLabel">Banner template</div></div>
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
@@ -162,7 +162,7 @@
 </div>
 
 <footer class="footer no-print">
-  <span class="ver-tag" title="Class Scheduler version 19">v19</span>
+  <span class="ver-tag" title="Class Scheduler version 20">v20</span>
   🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
@@ -481,7 +481,7 @@
     <section id="help-check">
       <h3>6. Check your work</h3>
       <ul>
-        <li><b>Instructor hours.</b> Each name shows a live total. Official internships are <b>ETDE 2809 Electrical/Electronics Internship</b> (<b>9</b> student credit hours, AAS Electrical/Electronics Option) and <b>ETDE 4112 Electrical/Electronics Instrumentation Internship</b> (<b>12</b> student credit hours, BT Semester 9). The <b>AAS Instrumentation &amp; Automation Option has no internship</b>. Both still count as <b>0 teaching-load hours</b> by default (change <b>Internship load hours</b> under <b>⚙ Settings → Seat time &amp; teaching load</b> if they should count for a little). Hover for the breakdown; a muted <b>+2 intern</b> tag means internships were left out of the total.</li>
+        <li><b>Instructor hours.</b> Each name shows a live total. Official internships are <b>ETDE 2809 Electrical/Electronics Internship</b> (<b>9</b> student credit hours, AAS Electrical/Electronics Option) and <b>ETDE 4112 Electrical/Electronics Instrumentation Internship</b> (<b>12</b> student credit hours, BT Semester 9). The <b>AAS Instrumentation &amp; Automation Option has no internship</b>. Both still count as <b>0 teaching-load hours</b> by default (change <b>Internship load hours</b> under <b>⚙ Settings → Seat time &amp; teaching load</b> if they should count for a little). Hover for the breakdown; a muted <b>2 interns (0h)</b> tag means those internship sections are listed but not added to the teaching-load total.</li>
         <li><b>Course counts.</b> In the left <b>📊 Course counts</b> tray, click a row to filter the board to that course; click again or <b>Show all</b> (or <b>Clear filters</b>) to return. Hover a row for the campus, seat, and instructor breakdown. The Print / Send package still includes a <b>Course Section Counts</b> summary.</li>
         <li><b>Conflicts.</b> If two classes share a room, an instructor, or a <b>student cohort</b> at the same time (with no other section a student could take instead), the cards turn red and the header badge lists them, grouped as Instructor / Room / Student Cohort. Click the badge to jump to a conflict. Back-to-back classes, Online / TBA / Web, and internships are not treated as cohort conflicts. Two sections of the <i>same</i> course can overlap — a student only takes one.</li>
         <li><b>Full-Time ↔ Hybrid.</b> Every scheduled card has a one-click <b>Full-Time</b> / <b>Hybrid</b> toggle. Hybrid uses the default in-person % from Settings (usually 50%) and immediately shortens (or lengthens) the end time, then rechecks conflicts and seat time.</li>
@@ -599,8 +599,8 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=19"></script>
-<script src="js/demo.js?v=19"></script>
-<script src="js/app.js?v=19"></script>
+<script src="js/core.js?v=20"></script>
+<script src="js/demo.js?v=20"></script>
+<script src="js/app.js?v=20"></script>
 </body>
 </html>
