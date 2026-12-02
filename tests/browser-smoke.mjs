@@ -109,12 +109,33 @@ try {
     await evaluate("window.exported = null; XLSX.writeFile = (workbook) => { exported = workbook; }; undefined");
     await click('exGo');
     assert.deepEqual(await evaluate("XLSX.utils.sheet_to_json(exported.Sheets[exported.SheetNames[0]],{header:1})[0].slice(0,5)"), ['COLLEGE','ACADEMIC_PERIOD','COURSE_REFERENCE_NUMBER','SUBJECT','COURSE_NUMBER']);
+    await command('Emulation.setDeviceMetricsOverride', {width: 375, height: 420, deviceScaleFactor: 1, mobile: true});
     await click('btnAsk');
+    const visible = `(() => {
+      const input = document.querySelector('#askInput');
+      const rect = input.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= innerHeight &&
+        document.elementFromPoint(rect.left + 10, rect.top + 10) === input;
+    })()`;
+    assert.equal(await evaluate(visible), true);
+    assert.equal(await evaluate("document.querySelector('#askExamples').open"), false);
+    await evaluate("document.querySelector('#askInput').focus()");
+    await command('Input.insertText', {text: 'What does Pat teach on Monday?'});
+    await click('askSend');
+    assert.match(await evaluate("document.querySelector('#askLog .ask-msg:last-child').textContent"), /Pat Example.*Monday/);
+    await command('Input.insertText', {text: 'What about Tuesday?'});
+    await command('Input.dispatchKeyEvent', {type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13});
+    await command('Input.dispatchKeyEvent', {type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13});
+    assert.match(await evaluate("document.querySelector('#askLog .ask-msg:last-child').textContent"), /Tuesday/);
     await click('askOpenAiSettings');
     assert.equal(await evaluate("document.querySelector('#askGeminiSetup').open"), true);
     const link = await evaluate("document.querySelector('#askAiMount .ai-setup a').href");
     assert.equal(link, 'https://aistudio.google.com/app/apikey');
-    await evaluate("document.querySelector('#askGeminiSetup').open=false");
+    assert.equal(await evaluate(visible), true);
+    assert.equal(await evaluate("document.querySelector('#askOpenAiSettings').getAttribute('aria-expanded')"), 'true');
+    await click('askOpenAiSettings');
+    assert.equal(await evaluate("document.querySelector('#askGeminiSetup').open"), false);
+    await command('Emulation.setDeviceMetricsOverride', {width: 768, height: 1024, deviceScaleFactor: 1, mobile: true});
     const beforePreview = await evaluate(current + '.rows.length');
     await evaluate("document.querySelector('#askInput').value = 'Add a Circuits I class'; document.querySelector('#askForm').requestSubmit()");
     assert.equal(await evaluate(current + '.rows.length'), beforePreview);

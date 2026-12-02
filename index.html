@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=33.1">
+  <link rel="stylesheet" href="css/styles.css?v=33.2">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -184,52 +184,52 @@
   <div class="drawer-head">
     <div>
       <h2>✨ Ask Schedule</h2>
-      <div class="ask-mode"><span class="ask-badge offline" id="askBadge" role="status">Offline Smart Engine</span> <button type="button" class="btn-link" id="askOpenAiSettings">⚙ AI Settings</button></div>
+      <div class="ask-mode"><span class="ask-badge offline" id="askBadge" role="status">Offline Smart Engine</span> <button type="button" class="btn-link" id="askOpenAiSettings" aria-controls="askGeminiSetup" aria-expanded="false">⚙ AI Settings</button></div>
     </div>
     <button class="icon-btn" id="askClose" title="Close (Esc)" aria-label="Close">✕</button>
   </div>
-  <div class="ask-toolbar">
-    <label class="radio"><input type="checkbox" id="askAutoPlace"> Auto-add when I explicitly ask to add a class</label>
-    <label class="radio"><input type="checkbox" id="askUseCloud"> Send questions and a schedule summary to connected AI for this session</label>
-    <button type="button" class="btn small" id="btnAskCopyExternal" title="Copy your question plus a schedule summary (no CRNs or IDs) to paste into ChatGPT, Grok, Claude, or Gemini">📋 Copy for any AI</button>
-    <button type="button" class="btn small" id="btnAskClear" title="Clear the chat (keeps the schedule)">Clear chat</button>
-  </div>
-  <section class="ask-start">
-    <strong>What would you like to do?</strong>
-    <p>1. Import your schedule. 2. Choose a task below or type a question. 3. Review suggestions before applying.</p>
-    <label for="askFaculty">Faculty departure or workload review</label>
-    <div class="ask-task-row">
-      <select id="askFaculty"><option value="">Choose instructor</option></select>
-      <button type="button" class="btn small" id="askDeparture">Compare replacement plans</button>
-      <button type="button" class="btn small" id="askRebalanceOpen">Open rebalance wizard</button>
-    </div>
-    <p>Offline by default. No API key needed. Connected AI is used only when a provider is set up and “Use connected AI” is checked.</p>
-  </section>
-  <div class="ask-chips" id="askChips">
-    <button type="button" class="chip" data-ask="Audit schedule health">Check schedule health</button>
-    <button type="button" class="chip" data-ask="Compare faculty workloads">Faculty workloads</button>
-    <button type="button" class="chip" data-ask="Show conflicts">Find conflicts</button>
-    <button type="button" class="chip" data-ask="Combine sections with capacity 12">Find possible combinations</button>
-    <button type="button" class="chip" data-ask="Check seat time">Check instructional minutes</button>
-    <button type="button" class="chip" data-ask="Show cohort sizes">Review cohort needs</button>
-    <button type="button" class="chip" data-ask="What can you do?">Help / examples</button>
-    <button type="button" class="chip" data-ask="Where can Fiber Optics fit for Amanda Cullum?">Where can Fiber Optics fit for Amanda Cullum?</button>
-    <button type="button" class="chip" data-ask="Add a Fiber Optics class for Amanda Cullum">Add a Fiber Optics class for Amanda Cullum</button>
-    <button type="button" class="chip" data-ask="Add a Circuits I class">Add a Circuits I class</button>
-    <button type="button" class="chip" data-ask="Who has room under 15 hours?">Who has room under 15 hours?</button>
-    <button type="button" class="chip" data-ask="What rooms are open TR 9:15?">What rooms are open TR 9:15?</button>
-    <button type="button" class="chip" data-ask="can you give it to Matthew">Give it to Matthew</button>
-  </div>
-  <div class="ask-log" id="askLog" role="log" aria-live="polite"></div>
+  <form class="ask-compose" id="askForm">
+    <label class="visually-hidden" for="askInput">Ask a schedule question</label>
+    <textarea id="askInput" rows="2" placeholder="Type your question or follow-up…"></textarea>
+    <button class="btn primary" id="askSend" type="submit">Send</button>
+  </form>
   <details id="askGeminiSetup" class="ask-gemini-setup">
     <summary>Connect AI / manage API key (optional)</summary>
     <div id="askAiMount"></div>
   </details>
-  <form class="ask-compose" id="askForm">
-    <label class="visually-hidden" for="askInput">Ask a schedule question</label>
-    <textarea id="askInput" rows="2" placeholder="Ask anything… e.g. Add a Fiber Optics class for Amanda Cullum"></textarea>
-    <button class="btn primary" id="askSend" type="submit">Ask</button>
-  </form>
+  <details class="ask-examples" id="askExamples">
+    <summary>Suggested questions and options</summary>
+    <div class="ask-toolbar">
+      <label class="radio"><input type="checkbox" id="askAutoPlace"> Auto-add when I explicitly ask to add a class</label>
+      <label class="radio"><input type="checkbox" id="askUseCloud"> Send questions and a schedule summary to connected AI for this session</label>
+      <button type="button" class="btn small" id="btnAskCopyExternal" title="Copy your question plus a schedule summary (no CRNs or IDs) to paste into ChatGPT, Grok, Claude, or Gemini">📋 Copy for any AI</button>
+      <button type="button" class="btn small" id="btnAskClear" title="Clear the chat (keeps the schedule)">Clear chat</button>
+    </div>
+    <section class="ask-start">
+      <label for="askFaculty">Faculty departure or workload review</label>
+      <div class="ask-task-row">
+        <select id="askFaculty"><option value="">Choose instructor</option></select>
+        <button type="button" class="btn small" id="askDeparture">Compare replacement plans</button>
+        <button type="button" class="btn small" id="askRebalanceOpen">Open rebalance wizard</button>
+      </div>
+    </section>
+    <div class="ask-chips" id="askChips">
+      <button type="button" class="chip" data-ask="Audit schedule health">Check schedule health</button>
+      <button type="button" class="chip" data-ask="Compare faculty workloads">Faculty workloads</button>
+      <button type="button" class="chip" data-ask="Show conflicts">Find conflicts</button>
+      <button type="button" class="chip" data-ask="Combine sections with capacity 12">Find possible combinations</button>
+      <button type="button" class="chip" data-ask="Check seat time">Check instructional minutes</button>
+      <button type="button" class="chip" data-ask="Show cohort sizes">Review cohort needs</button>
+      <button type="button" class="chip" data-ask="What can you do?">Help / examples</button>
+      <button type="button" class="chip" data-ask="Where can Fiber Optics fit for Amanda Cullum?">Where can Fiber Optics fit for Amanda Cullum?</button>
+      <button type="button" class="chip" data-ask="Add a Fiber Optics class for Amanda Cullum">Add a Fiber Optics class for Amanda Cullum</button>
+      <button type="button" class="chip" data-ask="Add a Circuits I class">Add a Circuits I class</button>
+      <button type="button" class="chip" data-ask="Who has room under 15 hours?">Who has room under 15 hours?</button>
+      <button type="button" class="chip" data-ask="What rooms are open TR 9:15?">What rooms are open TR 9:15?</button>
+      <button type="button" class="chip" data-ask="can you give it to Matthew">Give it to Matthew</button>
+    </div>
+  </details>
+  <div class="ask-log" id="askLog" role="log" aria-live="polite"></div>
 </aside>
 
 <aside class="drawer no-print" id="settingsDrawer" hidden aria-label="Settings">
@@ -705,11 +705,11 @@
   <button class="btn" id="rbApply">Apply assignments</button>
   <button class="btn" type="button" onclick="this.closest('dialog').close()">Close</button>
 </dialog>
-<script src="js/core.js?v=33.1"></script>
-<script src="js/demo.js?v=33.1"></script>
-<script src="js/rebalance.js?v=33.1"></script>
-<script src="js/offline-plus.js?v=33.1"></script>
-<script src="js/planner.js?v=33.1"></script>
-<script src="js/app.js?v=33.1"></script>
+<script src="js/core.js?v=33.2"></script>
+<script src="js/demo.js?v=33.2"></script>
+<script src="js/rebalance.js?v=33.2"></script>
+<script src="js/offline-plus.js?v=33.2"></script>
+<script src="js/planner.js?v=33.2"></script>
+<script src="js/app.js?v=33.2"></script>
 </body>
 </html>

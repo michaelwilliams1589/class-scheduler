@@ -2051,7 +2051,14 @@
     if ($('btnAsk')) $('btnAsk').onclick = function () { openAsk(); };
     if ($('welcomeAsk')) $('welcomeAsk').onclick = function () { openAsk(); };
     if ($('askClose')) $('askClose').onclick = closeAsk;
-    if ($('askOpenAiSettings')) $('askOpenAiSettings').onclick = showInlineAi;
+    if ($('askOpenAiSettings')) $('askOpenAiSettings').onclick = function () {
+      if ($('askGeminiSetup').open) { $('askGeminiSetup').open = false; return; }
+      showInlineAi();
+    };
+    $('askGeminiSetup').addEventListener('toggle', function () {
+      $('askOpenAiSettings').setAttribute('aria-expanded', String(this.open));
+      if (!this.open && this.contains(document.activeElement)) $('askOpenAiSettings').focus();
+    });
     if ($('askBadge')) {
       $('askBadge').onclick = function () { if (this.classList.contains('clickable')) showInlineAi(); };
       $('askBadge').addEventListener('keydown', function (e) { if ((e.key === 'Enter' || e.key === ' ') && this.classList.contains('clickable')) { e.preventDefault(); showInlineAi(); } });
@@ -2068,10 +2075,12 @@
     };
     if ($('btnAskCopyExternal')) $('btnAskCopyExternal').onclick = copyAskForExternalAI;
     if ($('askForm')) $('askForm').onsubmit = function (e) { e.preventDefault(); var q = ($('askInput') && $('askInput').value) || ''; runAsk(q); if ($('askInput')) $('askInput').value = ''; };
-    if ($('askInput')) $('askInput').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if ($('askForm')) $('askForm').requestSubmit(); } });
+    if ($('askInput')) $('askInput').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if ($('askForm')) $('askForm').requestSubmit(); } });
     if ($('askChips')) $('askChips').addEventListener('click', function (e) {
       var b = e.target.closest('[data-ask]'); if (!b) return;
+      $('askExamples').open = false;
       runAsk(b.dataset.ask);
+      $('askInput').focus();
     });
     if ($('btnAskClear')) $('btnAskClear').onclick = function () { clearAskChat(); toast('Chat cleared.'); };
     if ($('askLog')) $('askLog').addEventListener('click', function (e) {
@@ -2810,12 +2819,14 @@
     var details = $('askGeminiSetup');
     if (details) {
       details.open = true;
-      details.scrollIntoView({ block: 'nearest' });
+      $('askExamples').open = false;
+      details.scrollTop = 0;
       details.querySelector('summary').focus({ preventScroll: true });
     }
   }
   function closeAsk() {
     var d = $('askDrawer'); if (d) d.hidden = true;
+    $('askGeminiSetup').open = false;
     document.body.classList.remove('ask-open');
     restoreAiSection();
   }
