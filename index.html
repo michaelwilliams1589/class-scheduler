@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=26">
+  <link rel="stylesheet" href="css/styles.css?v=27">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -18,11 +18,11 @@
   <div class="brand">
     <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 26">v26</span></div><div class="term-label" id="termLabel">Banner template</div></div>
+    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 27">v27</span></div><div class="term-label" id="termLabel">Banner template</div></div>
   </div>
   <div class="top-actions">
-    <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls or .csv">⬆ Import</button>
-    <button class="btn" id="btnPaste" title="Paste rows copied from Excel or Banner Class Search">📋 Paste from Excel / Banner</button>
+    <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls, .csv, or a master teaching schedule .txt">⬆ Import</button>
+    <button class="btn" id="btnPaste" title="Paste rows copied from Excel, Banner Class Search, or a master teaching schedule">📋 Paste from Excel / Banner</button>
     <button class="btn" id="btnDemo" title="Load fake demo courses">Load demo</button>
     <button class="btn primary" id="btnExport" title="Download the Banner .xlsx">⬇ Export Banner .xlsx</button>
     <button class="btn" id="btnPrint" title="Print or send off the complete course schedule">🖨 Print / Send schedule</button>
@@ -143,7 +143,7 @@
         <p>Type a class in the <b>Classes</b> tray to start from scratch, or import your Banner template. Then drag classes into time slots and drop instructor names and rooms right onto them.</p>
         <div class="drop-zone" id="dropZone">
           <div class="dz-icon">📄</div>
-          <div><strong>Drop your Banner .xlsx here</strong></div>
+          <div><strong>Drop a Banner .xlsx or master schedule .txt here</strong></div>
           <div class="muted">or</div>
           <div class="welcome-actions">
             <button class="btn primary" id="welcomeImport">Choose a file…</button>
@@ -167,7 +167,7 @@
 </div>
 
 <footer class="footer no-print">
-  <span class="ver-tag" title="Class Scheduler version 26">v26</span>
+  <span class="ver-tag" title="Class Scheduler version 27">v27</span>
   🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
@@ -279,7 +279,8 @@
       </div>
       <label class="radio"><input type="checkbox" id="setAutoEnd"> Auto-calculate end time when dropping or changing days/hybrid</label>
       <label class="radio"><input type="checkbox" id="setClearCrns" checked> Clear CRNs when importing a past schedule <span class="muted">(new schedules do not have CRN numbers yet)</span></label>
-      <div class="row-gap"><button class="btn small" id="btnSeatReset">Reset seat-time rules</button></div>
+      <label class="radio"><input type="checkbox" id="setIgnoreTulsa" checked> Ignore Tulsa classes (recommended) <span class="muted">We do not teach Tulsa sections; they are skipped on import</span></label>
+      <div class="row-gap"><button class="btn small" id="btnRemoveTulsa" type="button">Remove Tulsa classes from this schedule</button> <button class="btn small" id="btnSeatReset">Reset seat-time rules</button></div>
     </section>
     <section>
       <h3>Export format</h3>
@@ -420,8 +421,8 @@
 <dialog id="pasteDialog" class="no-print">
   <form method="dialog" id="pasteForm">
     <h2>Paste from Excel / Banner</h2>
-    <p class="muted small">Paste a Banner template from Excel (with or without the header row), or paste text copied from Banner <b>Class Search</b>. Press <kbd>Ctrl</kbd>+<kbd>V</kbd> in the box.</p>
-    <textarea id="pasteText" rows="10" placeholder="Paste your Banner schedule here…" spellcheck="false"></textarea>
+    <p class="muted small">Paste a Banner template from Excel (with or without the header row), text copied from Banner <b>Class Search</b>, or a <b>Revised master teaching schedule</b> (instructor blocks with Course, CRN, Time, Room, and Enrolled). Press <kbd>Ctrl</kbd>+<kbd>V</kbd> in the box. Tulsa classes are skipped by default (change this in Settings).</p>
+    <textarea id="pasteText" rows="10" placeholder="Paste a Banner schedule or master teaching schedule here…" spellcheck="false"></textarea>
     <div id="pastePreview" class="export-summary"><div class="note muted">Waiting for a paste…</div></div>
     <div class="field" id="pasteModeBox">
       <span>What should happen</span>
@@ -482,7 +483,7 @@
       <h3>2. Bring in a whole schedule from Excel</h3>
       <ol>
         <li>Click <b>⬆ Import</b> (or <b>Choose a file…</b> on the welcome screen), or drag the file onto the page.</li>
-        <li>Pick your Banner <b>.xlsx</b>, <b>.xls</b>, or <b>.csv</b>. All 34 Banner columns are kept.</li>
+        <li>Pick your Banner <b>.xlsx</b>, <b>.xls</b>, <b>.csv</b>, or a <b>Revised master teaching schedule</b> <b>.txt</b> / <b>.tsv</b>. Banner files keep all 34 columns. A master schedule is read as instructor blocks of Course, CRN, Time, Room, and Enrolled — course titles are matched to official ETDE catalog codes, internships stay Off campus, and Tulsa classes are skipped by default (⚙ Settings → <b>Ignore Tulsa classes</b>).</li>
         <li>If the sheet already has days and times, those classes appear on the calendar right away.</li>
         <li>If the days and times are blank, the classes land in <b>To place</b> on the left. Click <b>✨ Auto-place classes</b> to spread them across open 9/9/26 anchor slots on MWF / TR, avoiding instructor, room, and student-cohort clashes. Then drag anything that isn’t quite right.</li>
         <li>Because a <i>new</i> term does not have CRN numbers yet, <b>Clear CRNs when importing a past schedule</b> is on by default in Settings. After an import you’ll see a toast: use <b>Keep CRNs</b> if this is the same term and you still need those numbers, or <b>Undo</b> to go back. You can also click <b>Clear all CRNs</b> any time in <b>⚙ Settings → Backup &amp; data</b>.</li>
@@ -493,7 +494,7 @@
     <section id="help-paste">
       <h3>3. Copy &amp; paste from Banner Class Search or Excel</h3>
       <ol>
-        <li>In Banner Class Search or Excel, select the results and copy (<kbd>Ctrl</kbd>+<kbd>C</kbd>).</li>
+        <li>In Banner Class Search, Excel, or a <b>Revised master teaching schedule</b>, select the results and copy (<kbd>Ctrl</kbd>+<kbd>C</kbd>).</li>
         <li>In Class Scheduler, click <b>📋 Paste from Excel / Banner</b>.</li>
         <li>Click in the box and paste (<kbd>Ctrl</kbd>+<kbd>V</kbd>). A preview will say how many sections were found. If the text includes <b>Term: Spring 2027</b> (or another term), that name is saved on the schedule.</li>
         <li>Choose <b>Replace</b> the current schedule or <b>Append</b> to add these classes to what you already have.</li>
@@ -645,7 +646,7 @@
 <div class="popover slotpop no-print" id="slotPop" hidden></div>
 <div class="toast-wrap no-print" id="toasts" aria-live="polite"></div>
 <div class="file-overlay no-print" id="fileOverlay" hidden><div>Drop your Banner schedule here</div></div>
-<input type="file" id="fileInput" accept=".xlsx,.xls,.csv" hidden>
+<input type="file" id="fileInput" accept=".xlsx,.xls,.csv,.txt,.tsv" hidden>
 <input type="file" id="restoreInput" accept=".json,application/json" hidden>
 
 <script src="js/xlsx.full.min.js"></script>
@@ -664,8 +665,8 @@
   'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js'
 ], 0);
 </script>
-<script src="js/core.js?v=26"></script>
-<script src="js/demo.js?v=26"></script>
-<script src="js/app.js?v=26"></script>
+<script src="js/core.js?v=27"></script>
+<script src="js/demo.js?v=27"></script>
+<script src="js/app.js?v=27"></script>
 </body>
 </html>

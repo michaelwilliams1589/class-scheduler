@@ -1925,4 +1925,174 @@ t('formatAskPromptForExternalAI includes conversation history, last acted-on sec
   assert.ok(/Last acted-on section/.test(prompt) && /ETDE 2183/.test(prompt) && /rowId 12/.test(prompt));
 });
 
+
+t('catalogCourseFromTitle maps official OSUIT short titles, including internships and Fiber Optics', () => {
+  const m = (title) => C.catalogCourseFromTitle(title);
+  assert.strictEqual(m('Motors & Controls').key, 'ETDE 1343');
+  assert.strictEqual(m('Motors and Controls').key, 'ETDE 1343');
+  assert.strictEqual(m('Electronic Devices').key, 'ETDE 1363');
+  assert.strictEqual(m('Electronic Devices & Standards').info.cr, 3);
+  assert.strictEqual(m('PLC Applications').key, 'ETDE 3143');
+  assert.strictEqual(m('AC/DC Circuits II').key, 'ETDE 1293');
+  assert.strictEqual(m('Circuits II').key, 'ETDE 1293');
+  assert.strictEqual(m('Electrical Power Distribution').key, 'ETDE 2223');
+  assert.strictEqual(m('Hydraulics & Pneumatics').key, 'ETDE 2253');
+  assert.strictEqual(m('Industrial Networks').key, 'ETDE 3223');
+  assert.strictEqual(m('Heat Transfer & Fluid Mechanics').key, 'ETDE 3313');
+  assert.strictEqual(m('Instrumentation').key, 'ETDE 2133');
+  assert.strictEqual(m('Fiber Optics').key, 'ETDE 2183');
+  assert.strictEqual(m('Fiber Optic Fundamentals').info.cr, 3);
+  assert.strictEqual(m('AAS Internship').key, 'ETDE 2809');
+  assert.strictEqual(m('AAS Internship').info.cr, 9);
+  assert.strictEqual(m('BT Internship').key, 'ETDE 4112');
+  assert.strictEqual(m('BT Internship').info.cr, 12);
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 2809'], 'AAS Electrical/Electronics');
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 4112'], 'Semester 9 (BT)');
+  assert.strictEqual(C.DEFAULT_COHORT_MAP['ETDE 2183'], 'Semester 5 (AAS)');
+});
+
+t('parseMasterTimeRange infers AM/PM and preserves evening 6:00–9:00 PM', () => {
+  const a = C.parseMasterTimeRange('8:00–10:10 AM');
+  assert.strictEqual(a.beginHHMM, '0800'); assert.strictEqual(a.endHHMM, '1010');
+  const b = C.parseMasterTimeRange('10:30 AM–12:40 PM');
+  assert.strictEqual(b.beginHHMM, '1030'); assert.strictEqual(b.endHHMM, '1240');
+  const c = C.parseMasterTimeRange('12:00–2:15 PM');
+  assert.strictEqual(c.beginHHMM, '1200'); assert.strictEqual(c.endHHMM, '1415');
+  const d = C.parseMasterTimeRange('6:00–9:00 PM');
+  assert.strictEqual(d.beginHHMM, '1800'); assert.strictEqual(d.endHHMM, '2100');
+  const e = C.parseMasterTimeRange('11:00-12:30 PM');
+  assert.strictEqual(e.beginHHMM, '1100'); assert.strictEqual(e.endHHMM, '1230');
+  const off = C.parseMasterTimeRange('Off campus');
+  assert.ok(off.offCampus && off.begin == null && off.end == null);
+  assert.ok(C.isTulsaText('Electronic Devices – Tulsa') && C.isTulsaText('Instrumentation (Tulsa)') && !C.isTulsaText('Motors & Controls'));
+});
+
+t('parseMasterSchedule detects instructor blocks, maps catalog hours, parses enrollment, and skips Tulsa classes', () => {
+  const text = [
+    'Revised master teaching schedule',
+    'Alex Rivera',
+    '',
+    'Course\tCRN\tTime\tRoom\tEnrolled',
+    'Motors & Controls\t10001\t8:00–10:10 AM\t009\t6/10',
+    'Electronic Devices\t10002\t6:00–9:00 PM\t011\t10/10',
+    'PLC Applications\t10003\t8:00–9:50 AM\t11B\t7/7',
+    'AAS Internship\t10004\tOff campus\t—\t3/3',
+    'BT Internship\t10005\tOff campus\t—\t12/21',
+    'Electronic Devices – Tulsa\t10006\t6:00–8:20 PM\t1303\t7/10',
+    'AC/DC Circuits II\t10007\t10:30 AM–12:40 PM\t007\t8/10',
+    '',
+    'Total: 6 sections · 18 credit hours · 43 course enrollments',
+    'Jordan Blake',
+    'Course\tCRN\tTime\tRoom\tEnrolled',
+    'Electrical Power Distribution\t10009\t8:00–9:25 AM\t210\t9/12',
+    'Industrial Networks\t10010\t10:00–11:25 AM\t005\t6/10',
+    'Heat Transfer & Fluid Mechanics\t10011\t1:00–2:40 PM\t007\t4/8',
+    'Instrumentation – Tulsa\t10012\t6:00–8:20 PM\t1322\t7/10',
+    'Fiber Optics\t10013\t9:15–10:10 AM\t210\t8/12'
+  ].join('\n');
+  assert.ok(C.looksLikeMasterSchedule(text));
+  const p = C.parsePaste(text);
+  assert.strictEqual(p.source, 'master-schedule');
+  assert.strictEqual(p.skippedTulsa, 2);
+  assert.strictEqual(p.rows, 10);
+  assert.ok(!p.model.rows.some(r => /Tulsa/i.test(C.get(p.model, r, 'TITLE_SHORT_DESC'))));
+  const byCrn = {};
+  p.model.rows.forEach(r => { byCrn[C.get(p.model, r, 'COURSE_REFERENCE_NUMBER')] = r; });
+  assert.ok(!byCrn['10006'] && !byCrn['10012']);
+  const motors = byCrn['10001'];
+  assert.strictEqual(C.courseKey(C.get(p.model, motors, 'SUBJECT'), C.get(p.model, motors, 'COURSE_NUMBER')), 'ETDE 1343');
+  assert.strictEqual(C.get(p.model, motors, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), 'Alex');
+  assert.strictEqual(C.get(p.model, motors, 'BEGIN_TIME'), '0800');
+  assert.strictEqual(C.get(p.model, motors, 'END_TIME'), '1010');
+  assert.strictEqual(C.get(p.model, motors, 'ROOM'), '009');
+  assert.strictEqual(C.get(p.model, motors, 'MAXIMUM_ENROLLMENT'), '10');
+  assert.strictEqual(motors.enrolled, 6);
+  const eve = byCrn['10002'];
+  assert.strictEqual(C.get(p.model, eve, 'BEGIN_TIME'), '1800');
+  assert.strictEqual(C.get(p.model, eve, 'END_TIME'), '2100');
+  assert.strictEqual(C.catalogInfo('ETDE', '1363').title, 'Electronic Devices & Standards');
+  const aas = byCrn['10004'], bt = byCrn['10005'];
+  assert.ok(C.isInternshipRow(p.model, aas) && C.isInternshipRow(p.model, bt));
+  assert.strictEqual(C.courseKey(C.get(p.model, aas, 'SUBJECT'), C.get(p.model, aas, 'COURSE_NUMBER')), 'ETDE 2809');
+  assert.strictEqual(C.courseKey(C.get(p.model, bt, 'SUBJECT'), C.get(p.model, bt, 'COURSE_NUMBER')), 'ETDE 4112');
+  assert.ok(!C.meetingOf(p.model, aas).scheduled && !C.meetingOf(p.model, bt).scheduled);
+  assert.strictEqual(C.get(p.model, byCrn['10007'], 'BEGIN_TIME'), '1030');
+  assert.strictEqual(C.get(p.model, byCrn['10007'], 'END_TIME'), '1240');
+  assert.strictEqual(C.get(p.model, byCrn['10013'], 'PRIMARY_INSTRUCTOR_FIRST_NAME'), 'Jordan');
+  assert.strictEqual(C.courseKey(C.get(p.model, byCrn['10013'], 'SUBJECT'), C.get(p.model, byCrn['10013'], 'COURSE_NUMBER')), 'ETDE 2183');
+  const hours = C.instructorTotals(p.model, {});
+  // Alex: Motors 3 + Devices 3 + PLC 3 + Circuits II 3 + intern 9 + intern 12 = 33
+  const alex = C.hoursOfTotals(hours, 'Alex', 'Rivera');
+  assert.strictEqual(alex, 33);
+  const jordan = C.hoursOfTotals(hours, 'Jordan', 'Blake');
+  assert.strictEqual(jordan, 12); // power 3 + networks 3 + heat 3 + fiber 3
+
+  const kept = C.parsePaste(text, { ignoreTulsa: false });
+  assert.strictEqual(kept.skippedTulsa, 0);
+  assert.strictEqual(kept.rows, 12);
+  assert.ok(kept.model.rows.some(r => /Tulsa/i.test(C.get(kept.model, r, 'TITLE_SHORT_DESC'))));
+});
+
+t('assignImportedDays gives overlapping dayless sections MWF vs TR and leaves evening times alone', () => {
+  const text = [
+    'Revised master teaching schedule',
+    'Sam Chen',
+    'Course\tCRN\tTime\tRoom\tEnrolled',
+    'Motors & Controls\t20001\t8:00–10:10 AM\t009\t6/10',
+    'PLC Applications\t20002\t8:00–9:50 AM\t11B\t7/7',
+    'Electronic Devices\t20003\t6:00–9:00 PM\t011\t8/10',
+    'AAS Internship\t20004\tOff campus\t—\t2/3'
+  ].join('\n');
+  const p = C.parsePaste(text);
+  const days = C.assignImportedDays(p.model, { settings: {} });
+  assert.ok(days.assigned >= 3);
+  const byCrn = {};
+  p.model.rows.forEach(r => { byCrn[C.get(p.model, r, 'COURSE_REFERENCE_NUMBER')] = r; });
+  const motors = C.meetingOf(p.model, byCrn['20001']);
+  const plc = C.meetingOf(p.model, byCrn['20002']);
+  const eve = C.meetingOf(p.model, byCrn['20003']);
+  const intern = C.meetingOf(p.model, byCrn['20004']);
+  assert.ok(motors.scheduled && plc.scheduled);
+  assert.ok(motors.days.join('') !== plc.days.join(''), 'overlapping same-instructor sections must not share a day pattern');
+  assert.ok(['MWF', 'TR'].indexOf(motors.days.join('')) >= 0 && ['MWF', 'TR'].indexOf(plc.days.join('')) >= 0);
+  assert.strictEqual(motors.b, 8 * 60);
+  assert.strictEqual(motors.e, 10 * 60 + 10);
+  assert.strictEqual(eve.b, 18 * 60);
+  assert.strictEqual(eve.e, 21 * 60);
+  assert.ok(eve.days.length === 1, 'evening class uses a single night');
+  assert.ok(!intern.scheduled, 'internship stays off the weekly grid');
+  const conflicts = C.findConflicts(p.model, {}).filter(c => c.type === 'instructor' || c.type === 'room');
+  assert.strictEqual(conflicts.length, 0);
+});
+
+t('stripTulsaRows removes Tulsa sections from a Banner-style model and is toggleable', () => {
+  const m = C.modelFromAOA([C.HEADERS.slice()]);
+  C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '1363', TITLE_SHORT_DESC: 'Electronic Devices & Standards', COURSE_REFERENCE_NUMBER: '30001', CAMPUS_DESC: 'Okmulgee', BEGIN_TIME: '1800', END_TIME: '2100', M: 'M' });
+  C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '1363', TITLE_SHORT_DESC: 'Electronic Devices – Tulsa', COURSE_REFERENCE_NUMBER: '30002', CAMPUS_DESC: 'Tulsa', BEGIN_TIME: '1800', END_TIME: '2020', M: 'T' });
+  C.addRow(m, { SUBJECT: 'ETDE', COURSE_NUMBER: '2133', TITLE_SHORT_DESC: 'Instrumentation', COURSE_REFERENCE_NUMBER: '30003', CAMPUS_DESC: 'Tulsa', BUILDING: 'TMH', ROOM: '9901' });
+  assert.ok(C.isTulsaRow(m, m.rows[1]) && C.isTulsaRow(m, m.rows[2]) && !C.isTulsaRow(m, m.rows[0]));
+  const skipped = C.stripTulsaRows(m);
+  assert.strictEqual(skipped, 2);
+  assert.strictEqual(m.rows.length, 1);
+  assert.strictEqual(C.get(m, m.rows[0], 'COURSE_REFERENCE_NUMBER'), '30001');
+});
+
+t('multi-space master schedule rows still parse when tabs became spaces', () => {
+  const text = [
+    'Riley Patel',
+    'Course  CRN  Time  Room  Enrolled',
+    'Hydraulics & Pneumatics  40001  12:00–2:15 PM  005  5/10',
+    'Instrumentation  40002  9:15–10:40 AM  11A  8/12'
+  ].join('\n');
+  const p = C.parseMasterSchedule(text);
+  assert.ok(!p.error && p.rows === 2, p.error);
+  const hyd = p.model.rows[0], inst = p.model.rows[1];
+  assert.strictEqual(C.courseKey(C.get(p.model, hyd, 'SUBJECT'), C.get(p.model, hyd, 'COURSE_NUMBER')), 'ETDE 2253');
+  assert.strictEqual(C.get(p.model, hyd, 'BEGIN_TIME'), '1200');
+  assert.strictEqual(C.get(p.model, hyd, 'END_TIME'), '1415');
+  assert.strictEqual(hyd.enrolled, 5);
+  assert.strictEqual(C.courseKey(C.get(p.model, inst, 'SUBJECT'), C.get(p.model, inst, 'COURSE_NUMBER')), 'ETDE 2133');
+  assert.strictEqual(C.get(p.model, inst, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), 'Riley');
+});
+
 console.log(n + ' tests passed');
