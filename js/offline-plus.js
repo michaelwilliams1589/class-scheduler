@@ -93,7 +93,8 @@ function askRemoval(model, question, opts, out) {
  const explicit = /\b(?:delete|remove|drop|take away)\b/.test(text) &&
   (/\b(?:class(?:es)?|sections?|internships?|capstones?|crn)\b/.test(text) || /\b[a-z]{2,6}\s*\d{4}\b/.test(text));
  const selection = text.match(/^\s*(?:(crn|section)\s*#?\s*)?(\d{1,8})[?.!]?\s*$/);
- if (!explicit && !(previous && selection)) return null;
+ const anySection = /\b(?:does(?:n't| not) matter (?:which|what)(?: one)?|any one|either one|whichever(?: one)?|you (?:choose|pick))\b/.test(text);
+ if (!explicit && !(previous && (selection || anySection))) return null;
  if (/\b(?:don't|do not|never)\s+(?:delete|remove|drop|take away)\b/.test(text)) {
   return out('The schedule will stay as it is.', {localRemoval: true});
  }
@@ -109,7 +110,7 @@ function askRemoval(model, question, opts, out) {
  const namedCourse = text.match(/\b([a-z]{2,6})\s*(\d{4})\b/);
  const crn = text.match(/\bcrn\s*#?\s*(\d{4,8})\b/)?.[1] ||
   (selection && (selection[1] === 'crn' || (selection[1] == null && selection[2].length >= 5)) ? selection[2] : '');
- const rowId = selection?.[1] === 'section' ? Number(selection[2]) : null;
+ const rowId = selection && (selection[1] === 'section' || (!selection[1] && selection[2].length < 4)) ? Number(selection[2]) : null;
  const number = selection && !crn && rowId == null ? selection[2] : '';
  const allRows = model.rows;
  const internship = /\binternships?\b/.test(text);
@@ -151,10 +152,11 @@ function askRemoval(model, question, opts, out) {
   section.crn ? 'CRN ' + section.crn : section.sourceCrn ? 'source CRN ' + section.sourceCrn : 'section ' + row.id,
   section.actualEnrollment == null ? '' : section.actualEnrollment + ' enrolled'].filter(Boolean).join(' · ');
  if (!matched.length) return out('I found no matching sections to remove. Check the course number, instructor, or CRN.', facts);
- if (matched.length > 1) return out('I found ' + matched.length + ' matching sections. To remove just one, reply with its CRN or section number. ' +
+ const removable = matched.filter(group => !group.some(({row}) => row.locked));
+ if (matched.length > 1 && !anySection) return out('I found ' + matched.length + ' matching sections. To remove just one, reply with its CRN or section number. ' +
   matched.slice(0, 8).map(group => label(group[0])).join('; ') + '.', facts);
- const group = matched[0];
- if (group.some(({row}) => row.locked)) return out('That section is locked. Unlock it before removing it.', facts);
+ const group = (anySection ? removable : matched)[0];
+ if (!group || group.some(({row}) => row.locked)) return out('The matching section is locked. Unlock it before removing it.', facts);
  const description = label(group[0]);
  const result = out('Review removal of ' + description + (group.length > 1 ? ' and all ' + group.length + ' meeting rows' : '') +
   '. Select Remove this section to confirm. You can undo the removal.', facts);

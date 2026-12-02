@@ -76,3 +76,16 @@ assert.equal(JSON.stringify(internships), originalInternships);
 secondMeeting.locked = true;
 assert.equal(O.ask(internships, 'Delete CRN 90001').action, null);
 console.log('Whole-section removal conversation and locked meeting checks passed.');
+
+const choices = O.ask(internships, 'please remove one of Amandas ETDE 4112 classes');
+const removalContext = {askContext: choices.facts.askContext};
+const delegated = O.ask(internships, 'does not matter which one', removalContext);
+assert.deepEqual(delegated.action.rowIds, [internships.rows[2].id]);
+assert.equal(delegated.autoApply, false);
+const bareSection = O.ask(internships, String(internships.rows[2].id), removalContext);
+assert.deepEqual(bareSection.action.rowIds, [internships.rows[2].id]);
+assert.deepEqual(O.ask(internships, 'please remove one of Amandas ETDE 4112 classes, does not matter which one').action.rowIds, [internships.rows[2].id]);
+const fiber = C.askSchedule(C.modelFromAOA([C.HEADERS]), 'I need to add a fiber optic class to amandas schedule for the tech elective', {autoPlace: false});
+assert.equal(fiber.action?.first, 'Amanda');
+assert.equal(fiber.action?.number, '2183');
+console.log('Delegated removal, bare section numbers and possessive instructor requests passed.');
