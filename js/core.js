@@ -336,11 +336,14 @@
     return new RegExp('(?:^|\\s)' + want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?:\\s|$)', 'i').test(full);
   }
   function instructorRuleFor(settings, first, last) {
-    var rules = instructorRulesOf(settings), i;
-    for (i = 0; i < rules.length; i++) {
-      if (ruleMatchesInstructor(rules[i], first, last)) return rules[i];
+    var rule = instructorRulesOf(settings).find(function (candidate) {
+      return ruleMatchesInstructor(candidate, first, last);
+    });
+    var carlos = DEFAULT_INSTRUCTOR_RULES[0];
+    if (ruleMatchesInstructor(carlos, first, last) && !(earliestStartMin(rule) >= 9 * 60)) {
+      return Object.assign({}, rule || carlos, { earliestStart: carlos.earliestStart });
     }
-    return null;
+    return rule || null;
   }
   function earliestStartMin(rule) {
     if (!rule || !rule.earliestStart) return null;
@@ -1007,6 +1010,22 @@
     });
     if (model) model.rows = kept;
     return skipped;
+  }
+  function isExcludedInstructor(first, last) {
+    var words = ((first || '') + ' ' + (last || '')).toLowerCase().match(/[a-z]+/g) || [];
+    return words.indexOf('tadd') !== -1 && words.some(function (word) {
+      return /^(?:schowengerdt|schowengert)$/.test(word);
+    });
+  }
+  function excludeImportedRows(model) {
+    var counts = { skippedTulsa: 0, skippedInstructor: 0 };
+    model.rows = model.rows.filter(function (row) {
+      if (isTulsaRow(model, row)) { counts.skippedTulsa++; return false; }
+      if (isExcludedInstructor(get(model, row, 'PRIMARY_INSTRUCTOR_FIRST_NAME'),
+        get(model, row, 'PRIMARY_INSTRUCTOR_LAST_NAME'))) { counts.skippedInstructor++; return false; }
+      return true;
+    });
+    return counts;
   }
   function normCourseTitle(s) {
     return String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[–—]/g, ' ').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -3697,7 +3716,7 @@
     modelFromAOA: modelFromAOA, normalizeRow: normalizeRow, get: get, set: set, meetingOf: meetingOf, courseName: courseName,
     DEFAULT_COHORTS: DEFAULT_COHORTS, DEFAULT_COHORT_MAP: DEFAULT_COHORT_MAP, officialCohortName: officialCohortName, isEmptyCohortMap: isEmptyCohortMap, seedCohortSettings: seedCohortSettings, cohortNameList: cohortNameList, cohortNameOf: cohortNameOf, canonicalCohortName: canonicalCohortName, shortCohort: shortCohort, cohortOf: cohortOf, DEFAULT_COHORT_CAP: DEFAULT_COHORT_CAP, DEFAULT_INSTRUCTOR_RULES: DEFAULT_INSTRUCTOR_RULES, cohortStudentsMap: cohortStudentsMap, studentsInCohort: studentsInCohort, cohortCapOf: cohortCapOf, sectionsNeeded: sectionsNeeded, seedInstructorRules: seedInstructorRules, instructorRulesOf: instructorRulesOf, ruleMatchesInstructor: ruleMatchesInstructor, instructorRuleFor: instructorRuleFor, earliestStartMin: earliestStartMin, availabilityConflictN: availabilityConflictN, availabilityMessage: availabilityMessage, sectionIsProtectedFromTrim: sectionIsProtectedFromTrim, uniqueCourseSections: uniqueCourseSections, cohortSectionNeeds: cohortSectionNeeds, planCohortTrim: planCohortTrim, applyCohortTrim: applyCohortTrim, planCohortSync: planCohortSync, applyCohortSync: applyCohortSync, syncCohortSections: syncCohortSections, rankedInstructorsForCourse: rankedInstructorsForCourse, mergeAskResult: mergeAskResult, applyScheduleAction: applyScheduleAction, isCalendarAskAction: isCalendarAskAction, askActionConflicts: askActionConflicts, askSectionSnapshot: askSectionSnapshot, extractSchedulerAction: extractSchedulerAction, formatHoursDelta: formatHoursDelta, hoursOfTotals: hoursOfTotals, instKeysMatch: instKeysMatch, formatAskActionConfirm: formatAskActionConfirm, isReassignAsk: isReassignAsk, instructorsForReassign: instructorsForReassign, planReassignForInstructor: planReassignForInstructor, combineSections: combineSections, otherSectionsOfCourse: otherSectionsOfCourse, sectionSnapshot: sectionSnapshot, autoCohortForNumber: autoCohortForNumber, autoGroupCohorts: autoGroupCohorts, extractCohortFromQuestion: extractCohortFromQuestion, resolveCohortSettings: resolveCohortSettings, canCohortTakeBoth: canCohortTakeBoth, findConflicts: findConflicts, overlaps: overlaps, isAnchor: isAnchor, nearestAnchor: nearestAnchor, modelToAOA: modelToAOA, stats: stats, isBlank: isBlank,
     parseDelimited: parseDelimited, looksLikeHeader: looksLikeHeader, parsePaste: parsePaste, modelToTSV: modelToTSV,
-    looksLikeBannerSearch: looksLikeBannerSearch, parseBannerSearch: parseBannerSearch, shortBuilding: shortBuilding, decodeHtml: decodeHtml, isTulsaText: isTulsaText, isTulsaRow: isTulsaRow, stripTulsaRows: stripTulsaRows, looksLikeMasterSchedule: looksLikeMasterSchedule, looksLikeMasterScheduleAOA: looksLikeMasterScheduleAOA, parseMasterSchedule: parseMasterSchedule, parseMasterScheduleFromAOA: parseMasterScheduleFromAOA, parseMasterTimeRange: parseMasterTimeRange, catalogCourseFromTitle: catalogCourseFromTitle, assignImportedDays: assignImportedDays,
+    looksLikeBannerSearch: looksLikeBannerSearch, parseBannerSearch: parseBannerSearch, shortBuilding: shortBuilding, decodeHtml: decodeHtml, isTulsaText: isTulsaText, isTulsaRow: isTulsaRow, stripTulsaRows: stripTulsaRows, excludeImportedRows: excludeImportedRows, looksLikeMasterSchedule: looksLikeMasterSchedule, looksLikeMasterScheduleAOA: looksLikeMasterScheduleAOA, parseMasterSchedule: parseMasterSchedule, parseMasterScheduleFromAOA: parseMasterScheduleFromAOA, parseMasterTimeRange: parseMasterTimeRange, catalogCourseFromTitle: catalogCourseFromTitle, assignImportedDays: assignImportedDays,
     EVENING_START: EVENING_START, EVENING_BLOCK_START: EVENING_BLOCK_START, EVENING_BLOCK_END: EVENING_BLOCK_END, isEveningStart: isEveningStart, isEveningMeeting: isEveningMeeting, eveningEndFor: eveningEndFor, needsAnchorSnap: needsAnchorSnap, snapTimes: snapTimes,
     appendModel: appendModel, termDefaults: termDefaults, addRow: addRow, removeRow: removeRow,
     CATALOG: CATALOG, SEAT_DEFAULTS: SEAT_DEFAULTS, courseKey: courseKey, catalogInfo: catalogInfo, termWeeks: termWeeks, f2fShare: f2fShare, catalogList: catalogList, splitTag: splitTag, methodFromShare: methodFromShare, calcSeatEnd: calcSeatEnd, clearCrns: clearCrns,

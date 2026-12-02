@@ -10,7 +10,32 @@ function ask(model,q,opts={}){
  const label=p=>[p.first,p.last].filter(Boolean).join(' ');
  const hits=C.matchInstructors(q,model,people);
  const load=p=>C.hoursOfTotals(totals,p.first,p.last);
- if(/^(help|what can you do|how do i use this)[?!.]*$/.test(text))return out('Choose a task above or ask: Check schedule health; Show conflicts; Compare faculty workloads; Compare replacement plans for [full name]; Combine sections with capacity 12; Where can ETDE 2183 fit?; Check seat time. Review all proposed changes before applying.');
+ if(/^(help|what can you do|how do i use this)[?!.]*$/.test(text))return out('Choose a task above or ask: Check schedule health; Show conflicts; Compare faculty workloads; Balance faculty workloads; Compare replacement plans for [full name]; Combine sections with capacity 12; Where can ETDE 2183 fit?; Check seat time. Review all proposed changes before applying.');
+ const balanceRequest = /\b(?:balance|rebalance|optimi[sz]e)\b.*\b(?:workloads?|teaching loads?|current faculty)\b/;
+ const targetQuestion = /^(?:(?:what about|how about|try|use|target)\s+)?(\d+(?:\.\d+)?)\s*(?:hours?|h)[?!.]*$/;
+ const targetFollowUp = text.match(targetQuestion);
+ const priorQuestions = (opts.askHistory || []).filter(turn => turn.role === 'user').map(turn => turn.text.trim().toLowerCase());
+ if (priorQuestions[priorQuestions.length - 1] === text) priorQuestions.pop();
+ let priorQuestion = priorQuestions.pop() || '';
+ while (targetFollowUp && targetQuestion.test(priorQuestion)) {
+  priorQuestion = priorQuestions.pop() || '';
+ }
+ if (balanceRequest.test(text) || (targetFollowUp && balanceRequest.test(priorQuestion))) {
+  const number = targetFollowUp || text.match(/(\d+(?:\.\d+)?)\s*(?:hours?|h)\b/);
+  const requested = number ? Number(number[1]) : target;
+  if (!(requested > 0)) return out('Enter a workload target above zero hours.');
+  const plan = R.plan(model, people, '', s, {target: requested, approvedOnly: true});
+  const after = C.instructorTotals(plan.model, {rules});
+  const loads = people.map(person => {
+   const next = C.hoursOfTotals(after, person.first, person.last);
+   return label(person) + ': ' + load(person) + ' → ' + next + 'h';
+  });
+  return out('Target ' + requested + 'h. ' + (plan.changes.length
+   ? plan.changes.length + ' meeting rows could be reassigned. '
+   : 'No eligible reassignment improved the workload balance. ')
+   + loads.join(', ') + '. Open Faculty Rebalance to review and apply a plan.', {target: requested, changes: plan.changes});
+ }
+
  if(/\b(compare replacement plans|faculty departure|instructor leaving)\b/.test(text)){
   if(hits.length!==1)return out('Choose one instructor by full name using the faculty selector above.');
   const from=people.find(p=>label(p).toLowerCase()===label(hits[0]).toLowerCase());if(!from)return out('Choose an assigned instructor.');

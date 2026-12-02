@@ -7,7 +7,7 @@
   <title>Class Scheduler</title>
   <meta name="description" content="Schedule class sections on a weekly grid using anchor times, then export the Banner Excel template. Everything stays in your browser.">
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="css/styles.css?v=32">
+  <link rel="stylesheet" href="css/styles.css?v=33">
   <script>
     // apply saved theme before paint
     try { var s = JSON.parse(localStorage.getItem('class_scheduler_settings_v1') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) {}
@@ -18,7 +18,7 @@
   <div class="brand">
     <button class="icon-btn only-narrow" id="btnSidebar" title="Show sections" aria-label="Show sections">☰</button>
     <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="var(--accent)"/><path d="M8 11h16M8 16h10M8 21h13" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
-    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 32">v32</span></div><div class="term-label" id="termLabel">Banner template</div></div>
+    <div><div class="app-name">Class Scheduler <span class="ver-tag" title="Class Scheduler version 33">v33</span></div><div class="term-label" id="termLabel">Banner template</div></div>
   </div>
   <div class="top-actions">
     <button class="btn" id="btnImport" title="Import a Banner .xlsx, .xls, .csv, or a master teaching schedule .txt">⬆ Import</button>
@@ -36,7 +36,7 @@
     <button class="btn" id="btnRefreshCal" title="Sync cohort sizes to the calendar and refresh instructor hours">🔄 Refresh</button>
     <button class="btn" id="btnCohortSizes" title="Enter cohort headcounts, add missing sections or trim extras, and refresh instructor hours">👥 Cohort Sizes</button>
     <button class="btn" id="btnPlanner" title="Review schedule health and compare three daytime timetable plans">🧭 Smart planner</button>
-    <button class="btn" id="btnRebalance" title="Preview replacement assignments when an instructor is leaving">👥 Faculty rebalance</button>
+    <button class="btn" id="btnRebalance" title="Balance workloads or preview assignments when an instructor is leaving">👥 Faculty rebalance</button>
     <button class="btn" id="btnSettings">⚙ Settings</button>
     <button class="icon-btn" id="btnTheme" title="Toggle light / dark" aria-label="Toggle theme">☾</button>
   </div>
@@ -169,7 +169,7 @@
 </div>
 
 <footer class="footer no-print">
-  <span class="ver-tag" title="Class Scheduler version 32">v32</span>
+  <span class="ver-tag" title="Class Scheduler version 33">v33</span>
   🔒 Private by design: your spreadsheet is processed entirely in this browser. Nothing is sent anywhere unless you turn on the optional AI assistant in Settings. Work is auto-saved on this device only.
 </footer>
 
@@ -190,7 +190,7 @@
   </div>
   <div class="ask-toolbar">
     <label class="radio"><input type="checkbox" id="askAutoPlace" checked> Auto-place best match</label>
-    <label class="radio"><input type="checkbox" id="askUseCloud" checked> Use connected AI for this session</label>
+    <label class="radio"><input type="checkbox" id="askUseCloud"> Send questions and a schedule summary to connected AI for this session</label>
     <button type="button" class="btn small" id="btnAskCopyExternal" title="Copy your question plus a schedule summary (no CRNs or IDs) to paste into ChatGPT, Grok, Claude, or Gemini">📋 Copy for any AI</button>
     <button type="button" class="btn small" id="btnAskClear" title="Clear the chat (keeps the schedule)">Clear chat</button>
   </div>
@@ -224,14 +224,6 @@
   <details id="askGeminiSetup" class="ask-gemini-setup">
     <summary>Connect AI / manage API key (optional)</summary>
     <div id="askAiMount"></div>
-    <div class="ai-setup" id="askGeminiSteps">
-      <p class="ai-setup-title">Want full AI answers? Connect free Google Gemini in 30 seconds:</p>
-      <ol class="ai-setup-steps">
-        <li>Click <a class="btn small" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Open Google AI Studio API Keys ↗</a> (free tier available) and sign in with Google.</li>
-        <li>Click <b>Create API key</b> and copy it.</li>
-        <li>Click <button type="button" class="btn small" id="askConnectInSettings">Connect in Settings</button> (jumps straight to the AI Assistant section), paste your key into <b>API key</b>, leave <b>Model</b> at the default (<code>gemini-3.5-flash-lite</code>), and click <b>🔌 Test &amp; Connect</b>.</li>
-      </ol>
-    </div>
   </details>
   <form class="ask-compose" id="askForm">
     <label class="visually-hidden" for="askInput">Ask a schedule question</label>
@@ -303,7 +295,7 @@
       </div>
       <label class="radio"><input type="checkbox" id="setAutoEnd"> Auto-calculate end time when dropping or changing days/hybrid</label>
       <label class="radio"><input type="checkbox" id="setClearCrns" checked> Clear CRNs when importing a past schedule <span class="muted">(new schedules do not have CRN numbers yet)</span></label>
-      <label class="radio"><input type="checkbox" id="setIgnoreTulsa" checked> Ignore Tulsa classes (recommended) <span class="muted">We do not teach Tulsa sections; they are skipped on import</span></label>
+      <p class="muted small">Imports exclude Tulsa classes and sections assigned to Tadd Schowengerdt.</p>
       <div class="row-gap"><button class="btn small" id="btnRemoveTulsa" type="button">Remove Tulsa classes from this schedule</button> <button class="btn small" id="btnSeatReset">Reset seat-time rules</button></div>
     </section>
     <section>
@@ -323,11 +315,11 @@
       <h3>✨ AI Assistant (Optional)</h3>
       <p class="muted small">Leave this off to stay 100% offline. When an API key is set, your question and a stripped summary of the current schedule (no CRNs or instructor IDs) are sent to your chosen provider. The key is saved only in this browser and is <b>never</b> included in JSON backups or uploaded to GitHub.</p>
       <div class="ai-setup" id="aiSetupGuide">
-        <p class="ai-setup-title">Connect free Google Gemini in 30 seconds:</p>
+        <p class="ai-setup-title">Set up Google Gemini (optional)</p>
         <ol class="ai-setup-steps">
           <li>Click <a class="btn small" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener">Open Google AI Studio API Keys ↗</a> <span class="muted small">(free tier available)</span> and sign in with Google.</li>
           <li>Click <b>Create API key</b> and copy it.</li>
-          <li>Paste your key into <b>API key</b> below, leave <b>Model</b> at the default (<code>gemini-3.5-flash-lite</code>), and click <b>🔌 Test &amp; Connect</b>.</li>
+          <li>Select <b>Google Gemini</b> in <b>Provider</b>, paste your key into <b>API key</b>, leave <b>Model</b> at the default (<code>gemini-3.5-flash-lite</code>), and click <b>🔌 Test &amp; Connect</b>.</li>
         </ol>
       </div>
       <label class="field"><span>Provider</span>
@@ -445,7 +437,7 @@
 <dialog id="pasteDialog" class="no-print">
   <form method="dialog" id="pasteForm">
     <h2>Paste from Excel / Banner</h2>
-    <p class="muted small">Paste a Banner template from Excel (with or without the header row), text copied from Banner <b>Class Search</b>, or a <b>Revised master teaching schedule</b> (instructor blocks with Course, CRN, Time, Room, and Enrolled). Press <kbd>Ctrl</kbd>+<kbd>V</kbd> in the box. Tulsa classes are skipped by default (change this in Settings).</p>
+    <p class="muted small">Paste a Banner template from Excel (with or without the header row), text copied from Banner <b>Class Search</b>, or a <b>Revised master teaching schedule</b> (instructor blocks with Course, CRN, Time, Room, and Enrolled). Press <kbd>Ctrl</kbd>+<kbd>V</kbd> in the box. The import excludes Tulsa classes and sections assigned to Tadd Schowengerdt.</p>
     <textarea id="pasteText" rows="10" placeholder="Paste a Banner schedule or master teaching schedule here…" spellcheck="false"></textarea>
     <div id="pastePreview" class="export-summary"><div class="note muted">Waiting for a paste…</div></div>
     <div class="field" id="pasteModeBox">
@@ -508,7 +500,7 @@
       <h3>2. Bring in a whole schedule from Excel</h3>
       <ol>
         <li>Click <b>⬆ Import</b> (or <b>Choose a file…</b> on the welcome screen), or drag the file onto the page.</li>
-        <li>Pick your Banner <b>.xlsx</b>, <b>.xls</b>, <b>.csv</b>, or a <b>Revised master teaching schedule</b> <b>.txt</b> / <b>.tsv</b>. Banner files keep all 34 columns. A master schedule is read as instructor blocks of Course, CRN, Time, Room, and Enrolled — course titles are matched to official ETDE catalog codes, internships stay Off campus, and Tulsa classes are skipped by default (⚙ Settings → <b>Ignore Tulsa classes</b>).</li>
+        <li>Pick your Banner <b>.xlsx</b>, <b>.xls</b>, <b>.csv</b>, or a <b>Revised master teaching schedule</b> <b>.txt</b> / <b>.tsv</b>. Banner files keep all 34 columns. A master schedule is read as instructor blocks of Course, CRN, Time, Room, and Enrolled — course titles are matched to official ETDE catalog codes, internships stay Off campus, and the import excludes Tulsa classes and sections assigned to Tadd Schowengerdt.</li>
         <li>If the sheet already has days and times, those classes appear on the calendar right away.</li>
         <li>If the days and times are blank, the classes land in <b>To place</b> on the left. Click <b>✨ Auto-place classes</b> to spread them across open 9/9/26 anchor slots on MWF / TR, avoiding instructor, room, and student-cohort clashes. Then drag anything that isn’t quite right.</li>
         <li>Because a <i>new</i> term does not have CRN numbers yet, <b>Clear CRNs when importing a past schedule</b> is on by default in Settings. After an import you’ll see a toast: use <b>Keep CRNs</b> if this is the same term and you still need those numbers, or <b>Undo</b> to go back. You can also click <b>Clear all CRNs</b> any time in <b>⚙ Settings → Backup &amp; data</b>.</li>
@@ -618,7 +610,7 @@
         <li><b>Offline Smart Engine</b> (green badge) works with no internet and no API key. It understands questions like “Where can Fiber Optics fit for Amanda Cullum?”, “Add a Fiber Optics class for Amanda”, “Who has room under 15 hours?”, “What rooms are open TR 9:15?”, and “Show conflicts.”</li>
         <li><b>Auto-place best match</b> is on by default. If you use an action verb (<b>add</b>, <b>put</b>, <b>place</b>, <b>schedule</b>, <b>give</b>, <b>move</b>, <b>remove</b>) — or leave the toggle on — the change is put on the calendar automatically, the card flashes, instructor hours update immediately, and you get <b>Undo</b> plus 1-click <b>Swap</b> chips when there are runner-up times.</li>
         <li>If you only ask “where will it fit” and turn Auto-place <i>off</i>, you get the top 5 open slots with a <b>Place it here</b> button on each one.</li>
-        <li><b>Optional Full AI:</b> In the Ask Schedule drawer (when Gemini is not connected) and in <b>⚙ Settings → ✨ AI Assistant</b>, a box walks you through connecting free Google Gemini in three steps: (1) open <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener"><b>Open Google AI Studio API Keys ↗</b></a> (free tier available) and sign in with Google, (2) click <b>Create API key</b> and copy it, (3) click <b>Connect in Settings</b> (or stay in Settings), paste the key into <b>API key</b>, leave <b>Model</b> at the default <code>gemini-3.5-flash-lite</code> (or pick <code>gemini-3.8-flash</code>), and click <b>🔌 Test &amp; Connect</b>. You can also choose OpenAI, Claude, or Grok — the key-page link updates with the provider. A green <b>✓ Connected</b> badge means you are signed in — it stays after a reload until you change the key or click <b>Disconnect</b>. The key stays in this browser only and is never written into a JSON backup. If the AI call fails (CORS, a busy 500/503, a bad key, or no network), the Offline Smart Engine answers instead and tells you why (for a temporary Gemini outage, try again or switch between <code>gemini-3.5-flash-lite</code> and <code>gemini-3.8-flash</code>).</li>
+        <li><b>Optional Full AI:</b> In the Ask Schedule drawer (when Gemini is not connected) and in <b>⚙ Settings → ✨ AI Assistant</b>, a box walks you through connecting free Google Gemini in three steps: (1) open <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener"><b>Open Google AI Studio API Keys ↗</b></a> (free tier available) and sign in with Google, (2) click <b>Create API key</b> and copy it, (3) select <b>Google Gemini</b> in <b>Provider</b> and paste the key into <b>API key</b>, leave <b>Model</b> at the default <code>gemini-3.5-flash-lite</code> (or pick <code>gemini-3.8-flash</code>), and click <b>🔌 Test &amp; Connect</b>. You can also choose OpenAI, Claude, or Grok — the key-page link updates with the provider. A green <b>✓ Connected</b> badge means you are signed in — it stays after a reload until you change the key or click <b>Disconnect</b>. The key stays in this browser only and is never written into a JSON backup. If the AI call fails (CORS, a busy 500/503, a bad key, or no network), the Offline Smart Engine answers instead and tells you why (for a temporary Gemini outage, try again or switch between <code>gemini-3.5-flash-lite</code> and <code>gemini-3.8-flash</code>).</li>
         <li><b>📋 Copy for any AI:</b> In the Ask Schedule drawer, this copies your question plus a stripped schedule summary (no CRNs or employee IDs) so you can paste it into ChatGPT, Grok, Claude, or Gemini where you are already signed in — no API key needed.</li>
       </ul>
       <div class="help-tip"><b>Tip:</b> Try the starter chips at the top of the drawer. Hybrid requests (for example “Add a 50% hybrid Fiber Optics class for Amanda”) automatically use a shorter in-person end time.</div>
@@ -698,9 +690,9 @@
 ], 0);
 </script>
 <dialog id="rebalanceDialog" style="max-width:640px;width:90%;max-height:85vh;overflow:auto;padding:24px">
-  <h2>Faculty departure &amp; rebalance</h2>
-  <p>Preview replacement assignments without deleting courses. Existing calendar conflicts are not automatically moved.</p>
-  <label>Departing instructor <select id="rbFrom"></select></label>
+  <h2>Faculty workload &amp; rebalance</h2>
+  <p>Preview workload changes toward the target or select a departing instructor to replace their assignments. Use Smart planner to resolve timetable conflicts.</p>
+  <label>Faculty plan <select id="rbFrom"></select></label>
   <label>Target hours <input id="rbTarget" type="number" min="1" value="15" style="width:70px"></label>
   <p><label>Strategy <select id="rbStrategy"><option value="minimum">Minimum changes</option><option value="balanced">Balanced workload</option></select></label>
      <label>Campus travel minutes <input id="rbTravel" type="number" min="0" value="60" style="width:70px"></label></p>
@@ -714,11 +706,11 @@
   <button class="btn" id="rbApply">Apply assignments</button>
   <button class="btn" type="button" onclick="this.closest('dialog').close()">Close</button>
 </dialog>
-<script src="js/core.js?v=32"></script>
-<script src="js/demo.js?v=32"></script>
-<script src="js/rebalance.js?v=32"></script>
-<script src="js/offline-plus.js?v=32"></script>
-<script src="js/planner.js?v=32"></script>
-<script src="js/app.js?v=32"></script>
+<script src="js/core.js?v=33"></script>
+<script src="js/demo.js?v=33"></script>
+<script src="js/rebalance.js?v=33"></script>
+<script src="js/offline-plus.js?v=33"></script>
+<script src="js/planner.js?v=33"></script>
+<script src="js/app.js?v=33"></script>
 </body>
 </html>

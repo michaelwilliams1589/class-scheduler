@@ -4,7 +4,7 @@ A fast, private, zero-build web app for scheduling class sections with OSUIT's *
 
 **Live:** https://michaelwilliams1589.github.io/class-scheduler/
 
-A magnetic scheduling board: **drag classes into anchor time slots, then drag instructor names and rooms right onto the classes**. Start from scratch by typing a class, or import a Banner `.xlsx` or a Revised master teaching schedule (`.txt` / paste). Tulsa classes are skipped by default. Room and instructor conflicts light up in real time, and the finished file exports in the exact same 34-column Banner format.
+A magnetic scheduling board: **drag classes into anchor time slots, then drag instructor names and rooms right onto the classes**. Start from scratch by typing a class, or import a Banner `.xlsx` or a Revised master teaching schedule (`.txt` / paste). Imports exclude Tulsa classes and sections assigned to Tadd Schowengerdt. Room and instructor conflicts light up in real time, and the finished file exports in the exact same 34-column Banner format.
 
 ## Privacy
 
@@ -59,7 +59,7 @@ The left side is a four-part **drag palette** (Instructors, Rooms, **Course pale
 
 ## Banner Class Search paste and snap to anchors
 
-- **Paste from Excel / Banner / master schedule:** The paste box auto-detects text copied from Banner Class Search, a Banner Excel/TSV table, or a **Revised master teaching schedule** (instructor blocks with Course, CRN, Time, Room, and Enrolled). Course titles are mapped to official ETDE catalog codes (including AAS Internship `ETDE 2809` at 9 cr and BT Internship `ETDE 4112` at 12 cr). Days are not in that file, so Auto-place assigns `MWF` or `TR` (and a single evening night) to avoid overlaps while keeping the imported times. Tulsa classes are skipped by default (**⚙ Settings → Ignore Tulsa classes**). It fills in course, CRN, credit hours, instructor, building/room, start/end times, dates, campus and max enrollment. Banner Class Search copies every row as `SMTWTFS` with no highlight, so **Import auto-places** every timed class on the calendar (MWF or TR for daytime, a single night for evening, skipping internships) and, by default, snaps daytime starts to the nearest 9/9/26 anchor. Drag any card or click **MWF** / **TR** to adjust. A blank Excel sheet (no days or times) stays in **To place** until you click **✨ Auto-place classes**.
+- **Paste from Excel / Banner / master schedule:** The paste box auto-detects text copied from Banner Class Search, a Banner Excel/TSV table, or a **Revised master teaching schedule** (instructor blocks with Course, CRN, Time, Room, and Enrolled). Course titles are mapped to official ETDE catalog codes (including AAS Internship `ETDE 2809` at 9 cr and BT Internship `ETDE 4112` at 12 cr). Days are not in that file, so Auto-place assigns `MWF` or `TR` (and a single evening night) to avoid overlaps while keeping the imported times. Imports exclude Tulsa classes and sections assigned to Tadd Schowengerdt. It fills in course, CRN, credit hours, instructor, building/room, start/end times, dates, campus and max enrollment. Banner Class Search copies every row as `SMTWTFS` with no highlight, so **Import auto-places** every timed class on the calendar (MWF or TR for daytime, a single night for evening, skipping internships) and, by default, snaps daytime starts to the nearest 9/9/26 anchor. Drag any card or click **MWF** / **TR** to adjust. A blank Excel sheet (no days or times) stays in **To place** until you click **✨ Auto-place classes**.
 - **ETDE 2809 Electrical/Electronics Internship** is 9 credit hours (AAS Electrical/Electronics Option). **ETDE 4112 Electrical/Electronics Instrumentation Internship** is 12 credit hours (BT Semester 9). The Instrumentation AAS option has no internship. **ETDE 2183 Fiber Optic Fundamentals** is in the catalog as 3 credits (2 lecture + 1 lab). The Banner building **Health & Environmental Tech** maps to `HET` (e.g. Capstone in HET 140).
 - **Blended Banner rows:** If Class Search lists a classroom meeting and a second `Type: Web/Online` line, paste keeps the classroom time, building and room and sets `INSTRUCTION_METHOD_DESC` to `Blended` (it will not overwrite the room with Online). A `Term: Spring 2027` line at the top of the paste is saved as the schedule’s term name.
 - **Clear CRNs for a new schedule:** Pasting has a **Clear CRN numbers (new schedule)** checkbox (on by default). File import uses the Settings option **Clear CRNs when importing a past schedule** (default on) and the import toast offers **Undo** plus **Keep CRNs**. **⚙ Settings → Backup & data → Clear all CRNs** strips them anytime. Banner `.xlsx` export leaves the CRN column blank.
@@ -73,7 +73,7 @@ The left side is a four-part **drag palette** (Instructors, Rooms, **Course pale
 
 ## Features
 
-- **Import** `.xlsx`, `.xls`, `.csv`, `.txt`, or `.tsv` (drag and drop anywhere, or the Import button). Banner files keep all 34 columns in their original order; a Revised master teaching schedule is recognized and converted automatically. Tulsa classes are skipped by default.
+- **Import** `.xlsx`, `.xls`, `.csv`, `.txt`, or `.tsv` (drag and drop anywhere, or the Import button). Banner files keep all 34 columns in their original order; a Revised master teaching schedule is recognized and converted automatically. Imports exclude Tulsa classes and sections assigned to Tadd Schowengerdt.
 - **Paste from Excel**: the **Paste from Excel** button (also on the welcome screen) opens a box where you can Ctrl+V rows copied from Excel, with or without the header row. A live preview shows “Detected 22 sections, 34 columns.” Choose **Replace** the current schedule or **Append** extra classes to it. Tab-separated (Excel) and comma-separated (CSV, including quoted fields) both work.
 - **Copy for Excel (TSV)** in the Export dialog copies the 34-column tab-separated table to the clipboard so you can paste it straight back into Excel. The usual **Export Banner .xlsx** download is still there.
 - **Timeline grid** (Mon–Fri, Sat/Sun optional) with dashed lines on every anchor time, zoom, and blocks colored by course, room, instructor or campus.
@@ -136,8 +136,38 @@ No build step. Open `index.html` in a browser, or serve the folder:
 
 ```
 python3 -m http.server 8000   # then visit http://localhost:8000
-node tests/core.test.js       # optional: run the logic tests
+node --test tests/*.test.js   # run all repository tests
 ```
+
+## Workload and conflict review
+
+Open **Faculty rebalance → Balance current faculty** to preview qualified reassignments
+toward the default 15-hour target. Review each instructor's before-and-after hours
+and apply the plan when it fits your department's needs. Use **Smart planner** to
+preview timetable changes for instructor, room, cohort, and availability conflicts.
+
+## Standalone HTML
+
+Build the single-file edition from the same sources as GitHub Pages:
+
+```sh
+python3 scripts/build-standalone.py /tmp/class-scheduler-standalone.html
+```
+
+Open the generated file directly in a browser. It includes the styles, application,
+and Excel library, so local scheduling and Excel import/export work offline.
+Rebuild it whenever the hosted source changes. Browser storage for a local file is
+separate from the hosted site. Use JSON backup and restore to move a schedule between editions.
+
+## Browser regression smoke test
+
+Run `node tests/browser-smoke.mjs DEBUG_ENDPOINT HOSTED_URL STANDALONE_URL` with
+Node 24 and an isolated Chromium instance exposing a local DevTools endpoint.
+Start Chromium with a temporary profile and one `about:blank` tab. Pass the URL
+of a locally served repository, and open the generated file directly or serve
+it from a separate local URL. The smoke test uses a tablet viewport and fictional
+data to check import filters, Undo, drag-and-drop, Carlos's availability, Excel
+export, offline Ask follow-ups, AI setup, reload persistence, and rebalance.
 
 ## Deploy
 

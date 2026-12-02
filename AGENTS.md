@@ -3,7 +3,7 @@
 ## Workflow and release safety
 - Audit current default branch, versions, open changes and existing tests before editing. Never overwrite newer code or downgrade versions. Target v35 only if newer code does not supersede it.
 - Fix existing defects before adding features; preserve working behavior and saved schedules. Use a separate development branch and pull request. Never merge or publish to the live site without explicit owner approval.
-- Maintain GitHub-hosted and standalone HTML editions from the same source; verify feature parity and offline operation.
+- Maintain GitHub-hosted and standalone HTML editions from the same source; rebuild with `python3 scripts/build-standalone.py <output.html>` and verify feature parity and offline operation.
 
 ## Functional requirements
 - Automatically exclude Tadd Schowengerdt and all Tulsa classes from imported schedules, including pasted and Excel imports. Handle spelling/format variants carefully; report exclusions and preserve source data.

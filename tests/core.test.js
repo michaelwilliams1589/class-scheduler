@@ -2095,4 +2095,23 @@ t('multi-space master schedule rows still parse when tabs became spaces', () => 
   assert.strictEqual(C.get(p.model, inst, 'PRIMARY_INSTRUCTOR_FIRST_NAME'), 'Riley');
 });
 
+t('import exclusions match Tulsa and Tadd without mutating the source rows', () => {
+  const headers = ['SUBJECT', 'COURSE_NUMBER', 'CAMPUS_DESC', 'PRIMARY_INSTRUCTOR_FIRST_NAME', 'PRIMARY_INSTRUCTOR_LAST_NAME'];
+  const rows = [headers, ['DEMO', '1001', 'Tulsa Campus', 'Pat', 'Example'],
+    ['DEMO', '1002', 'Okmulgee', 'Tadd A.', 'Schowengerdt'], ['DEMO', '1003', 'Okmulgee', '', 'SCHOWENGERT, TADD'],
+    ['DEMO', '1004', 'Okmulgee', 'Pat', 'Schowengerdt'], ['DEMO', '1005', 'Okmulgee', 'Tadd', 'Example']];
+  const before = JSON.stringify(rows);
+  const model = C.modelFromAOA(rows);
+  assert.deepStrictEqual(C.excludeImportedRows(model), { skippedTulsa: 1, skippedInstructor: 2 });
+  assert.deepStrictEqual(model.rows.map(row => C.get(model, row, 'COURSE_NUMBER')), ['1004', '1005']);
+  assert.strictEqual(JSON.stringify(rows), before);
+});
+
+t('Carlos keeps a 9 AM minimum even with missing or earlier settings', () => {
+  assert.strictEqual(C.availabilityConflictN({ instructorRules: [] }, 'Carlos', 'Ize', 539), 1);
+  const settings = { instructorRules: [{ name: 'Carlos Ize', earliestStart: '08:00' }] };
+  assert.strictEqual(C.availabilityConflictN(settings, 'Carlos', 'Ize', 539), 1);
+  assert.strictEqual(C.availabilityConflictN(settings, 'Carlos', 'Ize', 540), 0);
+});
+
 console.log(n + ' tests passed');
